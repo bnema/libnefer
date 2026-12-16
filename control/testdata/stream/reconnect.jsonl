@@ -1,0 +1,17 @@
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":3,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"state","rev":4,"prev":3,"changed":["window"],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]},"windows":[{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]}],"workspaces":[],"stash_scope":"workspace"}}
+# drop
+# connect
+{"id":1,"ok":false,"done":"","diff":{},"late":null,"error":"busy"}
+# drop
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":4,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]},"windows":[{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]}],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"state","rev":6,"prev":4,"changed":["workspace"],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":{"id":1,"app_id":"foot","workspace":2,"marks":["agent"]},"windows":[{"id":1,"app_id":"foot","workspace":2,"marks":["agent"]}],"workspaces":[],"stash_scope":"workspace"}}
+# drop
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":2,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+# hold

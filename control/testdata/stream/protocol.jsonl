@@ -1,0 +1,19 @@
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":3,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"state","rev":3,"prev":3,"changed":["window"],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+# hold
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":3,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"state","rev":5,"prev":4,"changed":["focus"],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+# hold
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":6,"prev":3,"changed":[],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+# hold
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":7,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"state","rev":8,"prev":7,"changed":["focus"],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+# hold

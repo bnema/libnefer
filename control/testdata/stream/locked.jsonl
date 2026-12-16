@@ -1,0 +1,8 @@
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":5,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"locked"}
+{"event":"locked"}
+{"event":"state","rev":6,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]},"windows":[{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]}],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"state","rev":7,"prev":6,"changed":["focus"],"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]},"windows":[{"id":1,"app_id":"foot","workspace":1,"marks":["agent"]}],"workspaces":[],"stash_scope":"workspace"}}
+# hold

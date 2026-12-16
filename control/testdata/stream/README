@@ -1,0 +1,15 @@
+Subscription stream fixtures. Authored by hand from the NeferWL docs
+(docs/dev/control.md, "Subscriptions" and "Replies", at neferwl b2a4780c);
+they are not recorded from a server.
+
+Format (*.jsonl):
+- Blank lines are ignored.
+- A line that is exactly "# connect" starts a connection. The first JSON line
+  after it is the reply to the subscribe request (its id is replaced by the
+  request's id; null is kept). Further JSON lines are event lines, sent in
+  order.
+- A line that is exactly "# drop" or "# hold" ends the connection. drop: the
+  server closes it after the lines. hold: with a successful reply, the
+  connection stays open and input is discarded; with a failed reply, the
+  connection returns to request mode.
+- Any other line starting with "#" is a comment.

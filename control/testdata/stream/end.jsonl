@@ -1,0 +1,9 @@
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":1,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+{"event":"end","error":"forbidden"}
+# drop
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":2,"reset":true,"state":{"output":"HEADLESS-1","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"}}
+# hold
