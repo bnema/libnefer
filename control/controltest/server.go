@@ -39,6 +39,13 @@ func WithBehavior(op string, b Behavior) Option {
 	return func(s *Server) { s.behaviors[op] = b }
 }
 
+// WithRuntimeDir places the socket under dir instead of a fresh temp dir, so
+// several servers can share one runtime directory. The directory must be
+// short enough for a unix socket path.
+func WithRuntimeDir(dir string) Option {
+	return func(s *Server) { s.runtimeDir = dir }
+}
+
 // Server is a fake NeferWL control socket for one session.
 type Server struct {
 	t          testing.TB
@@ -64,17 +71,8 @@ func NewServer(t testing.TB, id string, opts ...Option) *Server {
 	if err != nil {
 		t.Fatalf("controltest: %v", err)
 	}
-	dir := shortTempDir(t, sid)
-	path := control.SocketPath(dir, sid)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatalf("controltest: %v", err)
-	}
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatalf("controltest: listen: %v", err)
-	}
 	s := &Server{
-		t: t, runtimeDir: dir, path: path, ln: ln,
+		t:         t,
 		done:      make(chan struct{}),
 		handlers:  map[string]Handler{control.OpHello: defaultHello},
 		behaviors: map[string]Behavior{},
@@ -83,6 +81,18 @@ func NewServer(t testing.TB, id string, opts ...Option) *Server {
 	for _, o := range opts {
 		o(s)
 	}
+	if s.runtimeDir == "" {
+		s.runtimeDir = shortTempDir(t, sid)
+	}
+	s.path = control.SocketPath(s.runtimeDir, sid)
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		t.Fatalf("controltest: %v", err)
+	}
+	ln, err := net.Listen("unix", s.path)
+	if err != nil {
+		t.Fatalf("controltest: listen: %v", err)
+	}
+	s.ln = ln
 	s.wg.Add(1)
 	go s.accept()
 	t.Cleanup(s.Close)
