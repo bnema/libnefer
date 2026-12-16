@@ -595,3 +595,19 @@ func TestRealtimePublishedFinalAtGraceBoundary(t *testing.T) {
 	grace <- time.Time{}
 	require.True(t, realtimeResultReady(t.Context(), done, grace))
 }
+
+func TestStreamUpgradeFailureIsHTTPError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "secret-body")
+	}))
+	defer srv.Close()
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: "tok"}, nil)
+	tr := &Transcriber{Credentials: creds, RealtimeURL: "ws" + strings.TrimPrefix(srv.URL, "http")}
+	_, err := tr.Stream(streamTestContext(t), bytes.NewReader(nil), "", nil)
+	var he *ai.HTTPError
+	require.ErrorAs(t, err, &he)
+	assert.Equal(t, http.StatusServiceUnavailable, he.Status)
+	assert.NotContains(t, err.Error(), "secret-body")
+}

@@ -91,7 +91,7 @@ func Do(ctx context.Context, r Request) (string, error) {
 		return "", fmt.Errorf("%w (HTTP %d)", ai.ErrLoginExpired, resp.StatusCode)
 	case resp.StatusCode/100 != 2:
 		// The body is not kept: it may echo the request or a token.
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "", &ai.HTTPError{Status: resp.StatusCode}
 	}
 	var out struct {
 		Text string `json:"text"`

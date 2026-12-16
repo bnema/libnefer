@@ -22,5 +22,8 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: make check
       - run: make race
-      - name: go.sum must be unchanged
-        run: test -z "$(git status --porcelain go.sum)"
+      - name: go.mod and go.sum must be tidy
+        run: |
+          for m in . ai; do
+            (cd "$m" && go mod tidy -diff) || exit 1
+          done

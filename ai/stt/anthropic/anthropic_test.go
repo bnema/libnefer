@@ -126,7 +126,9 @@ func TestUpgradeRejected(t *testing.T) {
 					assert.ErrorIs(t, err, ai.ErrLoginExpired)
 					assert.ErrorContains(t, err, "log in again")
 				} else {
-					assert.ErrorContains(t, err, "500")
+					var he *ai.HTTPError
+					require.ErrorAs(t, err, &he)
+					assert.Equal(t, 500, he.Status)
 				}
 			})
 		})

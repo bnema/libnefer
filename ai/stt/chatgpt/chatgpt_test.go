@@ -81,6 +81,12 @@ func TestTranscribeErrorsHoldNoToken(t *testing.T) {
 		assert.Equal(t, tc.expired, errors.Is(err, ai.ErrLoginExpired), "status %d", tc.status)
 		assert.NotContains(t, err.Error(), token)
 		assert.Contains(t, err.Error(), strconv.Itoa(tc.status))
+		if !tc.expired {
+			var he *ai.HTTPError
+			require.ErrorAs(t, err, &he)
+			assert.Equal(t, tc.status, he.Status)
+			assert.Empty(t, he.Code, "no body, so no provider code")
+		}
 	}
 }
 

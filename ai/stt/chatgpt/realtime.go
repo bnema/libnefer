@@ -50,7 +50,7 @@ func (t *Transcriber) Stream(ctx context.Context, pcm io.Reader, language string
 			if resp.StatusCode == 401 || resp.StatusCode == 403 {
 				return "", fmt.Errorf("chatgpt: HTTP %d: %w", resp.StatusCode, ai.ErrLoginExpired)
 			}
-			return "", fmt.Errorf("chatgpt: WebSocket upgrade HTTP %d", resp.StatusCode)
+			return "", fmt.Errorf("chatgpt: WebSocket upgrade: %w", &ai.HTTPError{Status: resp.StatusCode})
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()

@@ -146,11 +146,12 @@ says the capability does not exist.
   `ai.StoredCredential` serialize in clear on purpose: that is the `auth.json`
   format the store writes. Redaction does not cover unexported fields of your
   own types that copy a token, or a secret you format yourself.
-- The token only travels in the `Authorization` header. The ChatGPT account id
-  is sent in the `ChatGPT-Account-Id` header. Neither appears in URLs, request
-  bodies or errors.
-- Errors never carry response bodies or request URLs: HTTP failures are
-  `*ai.HTTPError` with the status and the provider's error code, kept only when
+- Access tokens only travel in the `Authorization` header (the ChatGPT account
+  id in `ChatGPT-Account-Id`); refresh tokens and authorization codes go to the
+  provider's token endpoint. None of them appears in URLs, request bodies or
+  errors.
+- Errors never carry response bodies or request URLs: HTTP failures, in chat
+  and in transcription (upload and WebSocket upgrade), are `*ai.HTTPError` with the status and the provider's error code, kept only when
   it is a plain identifier (`[a-z0-9_.-]`, up to 64 characters). A 401 is
   `ai.ErrLoginExpired`. A redirect is never followed (it would forward the
   token) and surfaces as an `*ai.HTTPError` with the 3xx status.
