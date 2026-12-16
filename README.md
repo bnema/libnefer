@@ -85,12 +85,91 @@ Errors are checked in this order: argument validation (`ErrInvalidArgument`,
 and the call's context; then transport and protocol failures; then the
 server's own error code.
 
+## Follow state
+
+`unixsock.Subscribe` opens the session's state stream (it needs the `read`
+capability). `Next` returns one event at a time; there are no goroutines and no
+channels.
+
+```go
+sub, err := unixsock.Subscribe(ctx, "demo")
+if err != nil {
+	log.Fatal(err) // ErrForbidden, ErrBusy, ErrBadRequest (older server), ...
+}
+defer sub.Close()
+
+for {
+	ev, err := sub.Next(ctx)
+	if err != nil {
+		log.Fatal(err) // ctx error, ErrClosed, or a terminal error
+	}
+	switch ev.Kind {
+	case control.EventReset: // full state
+	case control.EventState: // ev.Changed says which areas moved
+	case control.EventLocked, control.EventDisconnected: // state is stale
+	case control.EventEnd: // the server ended the subscription (ev.Err)
+	}
+}
+```
+
+Event kinds:
+
+- `EventReset`: a full state, the first event of every connection and the
+  first after a lock.
+- `EventState`: a new state; `Prev` is the previous state event's `Rev` and
+  `Changed` is a set of `ChangeFocus`, `ChangeWindow`, `ChangeWorkspace`,
+  `ChangeGeometry` and `ChangeOther` (unknown names map to `ChangeOther`).
+- `EventLocked`: the desktop is locked; revisions stand still until the next
+  reset.
+- `EventDisconnected`: the stream was lost (`Err` is the cause). The next call
+  reconnects.
+- `EventEnd`: the server ended the subscription (`Err` is its `*Error`). It is
+  terminal.
+
+Staleness is explicit. `Current()` returns the last state, its revision and
+`fresh`, which is false before the first reset and after a lock or a
+disconnection, until the next reset. `Event.State` and `Current()` share the
+same read-only state. A gap in revisions (`Skipped() > 0`) means the server
+coalesced states for a slow reader; it is not an error. `Event.Restarted` marks
+a reset whose revision is below the last one seen. It is best effort, because
+the wire carries no session epoch: treat any reset that follows
+`EventDisconnected` as voiding earlier revisions.
+
+`Reply.Rev` is the revision of the state a reply saw (absent without `read`).
+`sub.WaitRev(ctx, rep.Rev)` returns the first reset or state event whose
+revision is at least that. A lock, a disconnection or a restart before then is
+reported with `ErrStale`; a cancelled context returns `ctx.Err()` and the
+subscription stays usable.
+
+After a loss, `Next` reconnects with exponential backoff, by default 100 ms
+doubling up to 5 s, 10 attempts (`WithBackoff(initial, max, attempts)`; 0
+attempts disables it). The budget is cleared only once a connection delivered a
+reset followed by a valid line, so a server that keeps sending invalid lines
+ends with `ErrReconnect` (wrapping the last error, `ErrProtocol` for malformed
+streams). Other terminal errors are `ErrForbidden`, `ErrBadRequest`,
+`ErrInvalidArgument` and `ErrClosed` after `Close`. Call `Next` promptly: the
+server drops a subscriber it cannot write to for 2 seconds, and the
+subscription recovers with a reset.
+
+`Next`, `WaitRev` and `Current` are for one goroutine at a time; `Close` may be
+called from any goroutine and interrupts a blocked `Next`.
+
+Footprint: no goroutines, one reused line buffer (at most 1 MiB) and one last
+state kept. The adapter reads lines without allocating and decodes an event
+line without a per-line allocation; `Next` then decodes the full `State` of
+each event, which allocates in proportion to the state.
+
+`examples/follow-state` prints the events of a session.
+
 ## Layout
 
-- `control`: wire types, errors, wait levels, the `Transport` and `Dialer`
-  ports and the `Client`. It does not import `net`.
-- `control/unixsock`: the adapter that speaks JSON lines over the unix socket.
+- `control`: wire types, errors, wait levels, the `Transport`, `Dialer`,
+  `Stream` and `StreamDialer` ports, the `Client` and the `Subscription`. It
+  does not import `net`.
+- `control/unixsock`: the adapter that speaks JSON lines over the unix socket,
+  for requests and for the event stream.
 - `control/controltest`: an in-process fake control server for tests.
+- `examples/follow-state`: a program that prints a session's state events.
 - `examples/headless-editor`: a program that drives nvim in an isolated
   headless session.
 
@@ -118,17 +197,18 @@ single inline capture of a large output can exceed the cap. An oversize reply
 is `ErrProtocol` and the client is closed. Prefer captures without `inline`
 and read the files at `Shot.Path`, or capture one small output at a time.
 A request line is capped at 1 MiB as well, and is refused with
-`ErrInvalidArgument` before it is sent.
+`ErrInvalidArgument` before it is sent. Event lines have the same 1 MiB cap; a
+longer one is `ErrProtocol` and the stream is dropped.
 
 ## Scope
 
 In scope: `hello`, `query state`, `do`, `inject` (key, press, release, type,
-pointer, swipe) and single `shot` captures, with wait levels and `until`
-predicates.
+pointer, swipe), single `shot` captures and `subscribe` (the state stream),
+with wait levels and `until` predicates.
 
 Not in scope: session lifecycle (`neferwl session new` and `rm`), admin
 commands and `quit` (`Do` refuses them with `ErrNotAllowed`), continuous
-capture, runtime output management and event streams.
+capture, runtime output management and typed per-change diffs.
 
 ## Safety
 
@@ -145,7 +225,9 @@ capture, runtime output management and event streams.
   and names the reason. The check runs before dialing and is not atomic with
   it, so it does not protect against another process that can write in that
   directory.
-- Requests are never retried or re-sent on another connection.
+- Requests are never retried or re-sent on another connection. A
+  subscription only ever re-sends `subscribe`; it holds no transport and never
+  re-sends a request or input.
 - After a transport or protocol error (wrong reply id, malformed or oversized
   line, I/O failure, context cancellation mid-request) the client closes and
   every later call returns `ErrClosed`.
@@ -162,6 +244,12 @@ a temporary runtime directory. Pass `server.RuntimeDir()` to
 `control.WithRuntimeDir`. Script replies with `Handle`, replay recorded wire
 files with `Replay`, inspect what the client sent with `Requests()`, and
 simulate failures with `Behavior` (delay, wrong id, garbage, silence).
+
+`server.ReplayStream(paths...)` serves subscriptions from stream scripts, one
+scripted connection per subscribe request. The fixtures in
+`control/testdata/stream` are authored from the NeferWL docs, not recorded; the
+format (`# connect`, a reply line, event lines, `# drop` or `# hold`) is
+described in `control/testdata/stream/README`.
 
 The port mocks in `internal/mocks` are generated with mockery:
 
