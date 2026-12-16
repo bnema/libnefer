@@ -80,7 +80,14 @@ func TestSourceWithoutLogin(t *testing.T) {
 	store.EXPECT().Get(ai.Provider("chatgpt")).Return(ai.StoredCredential{}, ai.ErrNotLoggedIn)
 	_, err := (&Source{Store: store, Provider: ai.Provider("chatgpt")}).Credential(context.Background())
 	assert.ErrorIs(t, err, ai.ErrNotLoggedIn)
-	assert.ErrorContains(t, err, "nefervox login chatgpt")
+	assert.ErrorContains(t, err, "run this application login chatgpt")
+}
+
+func TestSourceAppNameInHint(t *testing.T) {
+	store := aimocks.NewMockCredentialStore(t)
+	store.EXPECT().Get(ai.Provider("chatgpt")).Return(ai.StoredCredential{}, ai.ErrNotLoggedIn)
+	_, err := (&Source{Store: store, Provider: ai.Provider("chatgpt"), AppName: "myapp"}).Credential(context.Background())
+	assert.ErrorContains(t, err, "run myapp login chatgpt")
 }
 
 func TestLoggedInIsOffline(t *testing.T) {
@@ -89,5 +96,5 @@ func TestLoggedInIsOffline(t *testing.T) {
 	store.EXPECT().Get(ai.Provider("chatgpt")).Return(ai.StoredCredential{}, ai.ErrNotLoggedIn).Once()
 	s := &Source{Store: store, Provider: ai.Provider("chatgpt"), Client: Client{TokenURL: "http://127.0.0.1:1/unreachable"}}
 	assert.NoError(t, s.LoggedIn(), "an expired token still counts, without a refresh")
-	assert.ErrorContains(t, s.LoggedIn(), "nefervox login chatgpt")
+	assert.ErrorContains(t, s.LoggedIn(), "run this application login chatgpt")
 }

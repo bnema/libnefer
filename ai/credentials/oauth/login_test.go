@@ -25,7 +25,7 @@ func TestCallbackResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := make(chan result, 1)
 			w := httptest.NewRecorder()
-			callback("/cb", "s", out).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/cb?"+tc.query, nil))
+			callback("/cb", "s", "app", out).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/cb?"+tc.query, nil))
 			assert.Equal(t, tc.status, w.Code)
 			res := <-out
 			assert.Equal(t, tc.code, res.code)
@@ -39,7 +39,7 @@ func TestCallbackResults(t *testing.T) {
 	t.Run("wrong state is ignored", func(t *testing.T) {
 		out := make(chan result, 1)
 		w := httptest.NewRecorder()
-		callback("/cb", "s", out).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/cb?state=x&code=c", nil))
+		callback("/cb", "s", "app", out).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/cb?state=x&code=c", nil))
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 		assert.Empty(t, out)
 	})
@@ -108,4 +108,14 @@ func TestShutdownForceClosesActiveConnection(t *testing.T) {
 	shutdownServer(ctx, srv.Config)
 	<-stopped // active connection force-closed
 	<-done    // client released
+}
+
+func TestCallbackPageUsesAppName(t *testing.T) {
+	out := make(chan result, 1)
+	w := httptest.NewRecorder()
+	callback("/cb", "s", "my<app>", out).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/cb?state=s&code=c", nil))
+	assert.Contains(t, w.Body.String(), "<title>my&lt;app&gt;</title>")
+	assert.Contains(t, w.Body.String(), "my&lt;app&gt; is logged in")
+	assert.NotContains(t, w.Body.String(), "nefervox")
+	assert.Equal(t, "this application", appName(""))
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -31,6 +32,8 @@ type Login struct {
 	OpenBrowser func(url string) error
 	Out         io.Writer
 	Timeout     time.Duration
+	// AppName names the application in the browser page; empty means DefaultAppName.
+	AppName string
 }
 
 var _ ai.Authenticator = (*Login)(nil)
@@ -65,7 +68,7 @@ func (l *Login) Login(ctx context.Context) error {
 	redirect := fmt.Sprintf("http://%s%s", net.JoinHostPort(l.Client.Provider.RedirectHost, fmt.Sprint(port)), l.Client.Provider.RedirectPath)
 
 	codes := make(chan result, 1)
-	srv := &http.Server{Handler: callback(l.Client.Provider.RedirectPath, state, codes), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: callback(l.Client.Provider.RedirectPath, state, appName(l.AppName), codes), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	defer func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -106,7 +109,7 @@ type result struct {
 }
 
 // callback answers the browser and hands over the code once.
-func callback(path, state string, out chan<- result) http.Handler {
+func callback(path, state, app string, out chan<- result) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -127,9 +130,9 @@ func callback(path, state string, out chan<- result) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if res.err != nil {
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = fmt.Fprint(w, page("Login failed", "Go back to the terminal for details."))
+			_, _ = fmt.Fprint(w, page(app, "Login failed", "Go back to the terminal for details."))
 		} else {
-			_, _ = fmt.Fprint(w, page("nefervox is logged in", "You can close this tab."))
+			_, _ = fmt.Fprint(w, page(app, app+" is logged in", "You can close this tab."))
 		}
 		// The page is cosmetic: the result reaches the terminal through out.
 		select {
@@ -140,8 +143,9 @@ func callback(path, state string, out chan<- result) http.Handler {
 	return mux
 }
 
-func page(title, msg string) string {
-	return `<!doctype html><meta charset="utf-8"><title>nefervox</title>` +
+func page(app, title, msg string) string {
+	app, title, msg = html.EscapeString(app), html.EscapeString(title), html.EscapeString(msg)
+	return `<!doctype html><meta charset="utf-8"><title>` + app + `</title>` +
 		`<body style="font-family:monospace;background:#111;color:#eee;padding:3rem">` +
 		`<h1 style="font-size:1.1rem">` + title + `</h1><p>` + msg + `</p></body>`
 }

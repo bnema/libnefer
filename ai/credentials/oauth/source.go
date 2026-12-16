@@ -17,7 +17,9 @@ type Source struct {
 	Store    ai.CredentialStore
 	Provider ai.Provider
 	Client   Client
-	mu       sync.Mutex
+	// AppName names the application in the login hint; empty means DefaultAppName.
+	AppName string
+	mu      sync.Mutex
 }
 
 var _ ai.CredentialSource = (*Source)(nil)
@@ -26,7 +28,7 @@ var _ ai.CredentialSource = (*Source)(nil)
 func (s *Source) LoggedIn() error {
 	c, err := s.Store.Get(s.Provider)
 	if errors.Is(err, ai.ErrNotLoggedIn) || err == nil && c.OAuth == nil {
-		return fmt.Errorf("%w: run nefervox login %s", ai.ErrNotLoggedIn, s.Provider)
+		return s.notLoggedIn()
 	}
 	return err
 }
@@ -37,7 +39,7 @@ func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 	defer s.mu.Unlock()
 	c, err := s.Store.Get(s.Provider)
 	if errors.Is(err, ai.ErrNotLoggedIn) || err == nil && c.OAuth == nil {
-		return ai.Credential{}, fmt.Errorf("%w: run nefervox login %s", ai.ErrNotLoggedIn, s.Provider)
+		return ai.Credential{}, s.notLoggedIn()
 	}
 	if err != nil {
 		return ai.Credential{}, err
@@ -56,4 +58,18 @@ func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 		tok = next
 	}
 	return ai.Credential{AccessToken: tok.AccessToken, AccountID: tok.AccountID}, nil
+}
+
+func (s *Source) notLoggedIn() error {
+	return fmt.Errorf("%w: run %s login %s", ai.ErrNotLoggedIn, appName(s.AppName), s.Provider)
+}
+
+// DefaultAppName is used in user-facing text when AppName is empty.
+const DefaultAppName = "this application"
+
+func appName(n string) string {
+	if n == "" {
+		return DefaultAppName
+	}
+	return n
 }
