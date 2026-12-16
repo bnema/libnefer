@@ -14,3 +14,6 @@ packages:
       Transcriber:
       StreamTranscriber:
       Chat:
+  bnema.dev/libnefer/ai/stt/chatgpt:
+    interfaces:
+      RealtimeConn:

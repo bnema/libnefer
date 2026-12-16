@@ -113,6 +113,13 @@ func (e *HTTPError) Error() string {
 	return "ai: http status " + strconv.Itoa(e.Status) + ": " + e.Code
 }
 
+const (
+	// SampleRate is the PCM capture sample rate in Hz (s16le mono).
+	SampleRate = 24000
+	// BytesPerSecond is the PCM byte rate (two bytes per sample).
+	BytesPerSecond = SampleRate * 2
+)
+
 // Audio is audio to transcribe.
 type Audio struct {
 	Data     []byte
