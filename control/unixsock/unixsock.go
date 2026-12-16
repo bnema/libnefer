@@ -156,7 +156,7 @@ func (t *transport) RoundTrip(ctx context.Context, req control.Request) (control
 	if err == nil {
 		return rep, nil
 	}
-	if n == 0 && ctx.Err() != nil && !t.isClosed() {
+	if n == 0 && ctx.Err() != nil && errors.Is(err, os.ErrDeadlineExceeded) && !t.isClosed() {
 		// Cancelled before any byte was written: the stream is intact.
 		// The callback is finished, so clearing its deadline is safe.
 		if derr := t.conn.SetDeadline(time.Time{}); derr == nil {

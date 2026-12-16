@@ -3,6 +3,7 @@ package control_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,6 +294,21 @@ func TestBareContextErrorKeepsClientOpen(t *testing.T) {
 	tr.EXPECT().RoundTrip(context.Background(), mock.Anything).Return(control.Reply{OK: true}, nil).Once()
 	_, err = c.Type(context.Background(), "x")
 	require.NoError(t, err)
+}
+
+func TestWrappedContextErrorClosesClient(t *testing.T) {
+	c, tr := dialed(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	tr.EXPECT().RoundTrip(ctx, mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ control.Request) (control.Reply, error) {
+			cancel()
+			return control.Reply{}, fmt.Errorf("%w: x", ctx.Err())
+		}).Once()
+	tr.EXPECT().Close().Return(nil).Once()
+	_, err := c.Type(ctx, "x")
+	assert.ErrorIs(t, err, context.Canceled)
+	_, err = c.Type(context.Background(), "x")
+	assert.ErrorIs(t, err, control.ErrClosed)
 }
 
 func TestProtocolErrorClosesClient(t *testing.T) {

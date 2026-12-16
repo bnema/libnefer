@@ -235,8 +235,8 @@ func (c *Client) acquire(ctx context.Context) error {
 
 // send performs exactly one round trip. A transport error closes the client.
 // A failed reply is returned together with its *Error; the client stays
-// usable. A context that ends while queued returns its error and leaves the
-// client open.
+// usable. A context error returned unwrapped (identical to ctx.Err()) means
+// nothing was sent, so the client stays open; any other error closes it.
 func (c *Client) send(ctx context.Context, req Request) (Reply, error) {
 	// The transport assigns the id; size the line with the widest one.
 	probe := req
@@ -251,7 +251,7 @@ func (c *Client) send(ctx context.Context, req Request) (Reply, error) {
 	rep, err := c.tr.RoundTrip(ctx, req)
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil && err == cerr {
-			// The transport gave up before sending anything; it stays usable.
+			// Unwrapped ctx.Err(): the Transport contract says nothing was written.
 			return Reply{}, err
 		}
 		if c.isClosed() {

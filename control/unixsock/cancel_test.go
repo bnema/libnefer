@@ -342,3 +342,26 @@ func TestCancelBeforeWriteLeavesTransportUsable(t *testing.T) {
 		require.NoError(t, <-resc)
 	})
 }
+
+func TestCancelAfterPartialWriteClosesWithWrappedError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, s := net.Pipe()
+		tr := newTransport(c)
+		t.Cleanup(func() { _ = tr.Close(); _ = s.Close() })
+
+		ctx, cancel := context.WithCancel(context.Background())
+		errc := make(chan error, 1)
+		go func() {
+			_, err := tr.RoundTrip(ctx, control.Request{Op: "hello"})
+			errc <- err
+		}()
+		one := make([]byte, 1)
+		_, err := s.Read(one) // one byte of the request is written
+		require.NoError(t, err)
+		cancel()
+		err = <-errc
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.NotEqual(t, ctx.Err(), err, "must be wrapped")
+		assert.True(t, tr.isClosed())
+	})
+}
