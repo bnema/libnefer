@@ -60,9 +60,12 @@ func (u Until) String() string { return string(u) }
 // Validate rejects empty values and values containing whitespace or control
 // characters, which would corrupt the predicate grammar.
 func (u Until) Validate() error {
-	_, val, ok := strings.Cut(string(u), "=")
+	head, val, ok := strings.Cut(string(u), "=")
 	if !ok || val == "" {
 		return fmt.Errorf("%w: until %q has no value", ErrInvalidArgument, string(u))
+	}
+	if strings.HasSuffix(head, " mark") && !ValidMarkName(val) {
+		return fmt.Errorf("%w: invalid mark name %q", ErrInvalidArgument, val)
 	}
 	for _, r := range val {
 		if r <= ' ' || r == 0x7f {
@@ -70,4 +73,18 @@ func (u Until) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ValidMarkName reports whether s is 1 to 64 bytes of [A-Za-z0-9_-].
+func ValidMarkName(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if (b < 'a' || b > 'z') && (b < 'A' || b > 'Z') && (b < '0' || b > '9') && b != '_' && b != '-' {
+			return false
+		}
+	}
+	return true
 }

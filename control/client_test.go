@@ -147,7 +147,7 @@ func TestDoBuildsRequest(t *testing.T) {
 	c, tr := dialed(t)
 	want := control.Request{
 		Op: control.OpDo, Action: "focus-workspace 2", Wait: control.Presented,
-		Until: control.FocusedApp("foot"), Timeout: "300ms", Target: "N", Shot: []string{"HEADLESS-1"},
+		Until: control.FocusedApp("foot"), Timeout: "300ms", Target: "mark:N", Shot: []string{"HEADLESS-1"},
 	}
 	tr.EXPECT().RoundTrip(mock.Anything, want).Return(control.Reply{OK: true, Done: control.Presented}, nil).Once()
 	rep, err := c.Do(context.Background(), "focus-workspace 2",
@@ -238,6 +238,7 @@ func TestValidationSendsNothing(t *testing.T) {
 			return err
 		},
 		"target inject": func(c *control.Client) error { _, err := c.Key(ctx, "A", control.Target("m")); return err },
+		"bad target":    func(c *control.Client) error { _, err := c.Do(ctx, "x", control.Target("a b")); return err },
 		"newline":       func(c *control.Client) error { _, err := c.Do(ctx, "x\ny"); return err },
 	}
 	for name, call := range tests {

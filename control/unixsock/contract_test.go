@@ -91,7 +91,7 @@ func TestContractDoWaitLevelsAndUntil(t *testing.T) {
 			got := lastRequest(t, s, 2)
 			assert.Equal(t, u, got.Until)
 			assert.Equal(t, "1.5s", got.Timeout)
-			assert.Equal(t, "m1", got.Target)
+			assert.Equal(t, "mark:m1", got.Target)
 			assert.Contains(t, string(s.RawRequests()[1]), `"until":"`+string(u)+`"`)
 		})
 	}

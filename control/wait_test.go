@@ -34,6 +34,7 @@ func TestUntilValidateRejects(t *testing.T) {
 		control.FocusedApp(""),
 		control.FocusedApp("a b"),
 		control.FocusedMark("a\nb"),
+		control.WindowMappedMark("a/b"),
 		"nonsense",
 	} {
 		if err := u.Validate(); !errors.Is(err, control.ErrInvalidArgument) {

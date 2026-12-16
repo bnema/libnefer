@@ -50,7 +50,8 @@ func WithUntil(u Until) ReqOption { return func(c *reqConfig) { c.until = u } }
 // Timeout bounds the server-side wait (at most MaxTimeout).
 func Timeout(d time.Duration) ReqOption { return func(c *reqConfig) { c.timeout = d } }
 
-// Target selects the window mark a Do action applies to. Do only.
+// Target selects the window mark a Do action applies to; it is sent as
+// "mark:NAME". Do only.
 func Target(mark string) ReqOption { return func(c *reqConfig) { c.target = mark } }
 
 // WithShot asks for a capture after the wait: every output when none is
@@ -181,7 +182,10 @@ func buildReq(req Request, opts []ReqOption, allowTarget bool) (Request, error) 
 		if !allowTarget {
 			return req, fmt.Errorf("%w: target applies to Do only", ErrInvalidArgument)
 		}
-		req.Target = cfg.target
+		if !ValidMarkName(cfg.target) {
+			return req, fmt.Errorf("%w: invalid mark name %q", ErrInvalidArgument, cfg.target)
+		}
+		req.Target = "mark:" + cfg.target
 	}
 	req.Shot = cfg.shot
 	return req, nil
