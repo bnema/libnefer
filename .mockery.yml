@@ -3,5 +3,10 @@ formatter: goimports
 structname: '{{.Mock}}{{.InterfaceName}}'
 all: false
 dir: internal/mocks/{{.SrcPackageName}}
+filename: "mocks_{{.InterfaceName | snakecase}}.go"
 pkgname: '{{.SrcPackageName}}mocks'
-packages: {}
+packages:
+  bnema.dev/libnefer/control:
+    interfaces:
+      Transport:
+      Dialer:
