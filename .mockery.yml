@@ -1,0 +1,7 @@
+template: testify
+formatter: goimports
+structname: '{{.Mock}}{{.InterfaceName}}'
+all: false
+dir: internal/mocks/{{.SrcPackageName}}
+pkgname: '{{.SrcPackageName}}mocks'
+packages: {}
