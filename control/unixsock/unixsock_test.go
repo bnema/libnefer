@@ -20,6 +20,10 @@ import (
 	"bnema.dev/libnefer/control/controltest"
 )
 
+// serve is a net.Pipe peer for synctest bubbles, where controltest.Server
+// (real unix socket) cannot run; it stands in for the wire, not for a port
+// interface.
+//
 // serve runs script against the server end of a pipe. script receives each
 // request line decoded and returns the raw bytes to send back (nil = send
 // nothing). It stops when the client closes.

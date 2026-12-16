@@ -118,8 +118,9 @@ func (t *transport) acquire(ctx context.Context) error {
 // reply. A reply with another ID is control.ErrProtocol, except a bad-request
 // failure with a null or absent ID, which is returned as is.
 //
-// A context that ends before the request is written returns its error and
-// leaves the transport usable. Once the request is written, any failure
+// A context that ends before the request is written (while queued, or while
+// the first byte is still blocked) returns its error and leaves the transport
+// usable. Once the request is written, any failure
 // closes the transport, except that a complete reply already read wins over
 // a simultaneous cancellation.
 func (t *transport) RoundTrip(ctx context.Context, req control.Request) (control.Reply, error) {
@@ -148,12 +149,19 @@ func (t *transport) RoundTrip(ctx context.Context, req control.Request) (control
 			t.shutdown()
 		}
 	})
-	rep, err := t.exchange(line, req.ID)
+	rep, n, err := t.exchange(line, req.ID)
 	if !stop() {
 		<-fired
 	}
 	if err == nil {
 		return rep, nil
+	}
+	if n == 0 && ctx.Err() != nil && !t.isClosed() {
+		// Cancelled before any byte was written: the stream is intact.
+		// The callback is finished, so clearing its deadline is safe.
+		if derr := t.conn.SetDeadline(time.Time{}); derr == nil {
+			return control.Reply{}, ctx.Err()
+		}
 	}
 	t.shutdown()
 	if t.callerClosed.Load() {
@@ -181,10 +189,18 @@ type envelope struct {
 	Error *string         `json:"error"`
 }
 
-func (t *transport) exchange(line []byte, id int64) (control.Reply, error) {
-	if _, err := t.conn.Write(line); err != nil {
-		return control.Reply{}, fmt.Errorf("neferwl: write: %w", err)
+// exchange writes line and reads the reply. It also returns the number of
+// bytes written, so the caller can tell a failed write that sent nothing.
+func (t *transport) exchange(line []byte, id int64) (control.Reply, int, error) {
+	n, err := t.conn.Write(line)
+	if err != nil {
+		return control.Reply{}, n, fmt.Errorf("neferwl: write: %w", err)
 	}
+	rep, err := t.readReply(id)
+	return rep, n, err
+}
+
+func (t *transport) readReply(id int64) (control.Reply, error) {
 	raw, err := t.readLine()
 	if err != nil {
 		return control.Reply{}, err

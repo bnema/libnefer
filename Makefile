@@ -24,6 +24,7 @@ mocks-check: mocks
 	@test -z "$$(git ls-files --others --exclude-standard -- internal/mocks)"
 
 # Tests use Mockery mocks, never hand-written doubles.
+# Exception: net.Pipe peers in control/unixsock tests (synctest) stand in for the wire, not a port; they are not named fake/stub/etc.
 fakes-check:
 	@out="$$(find . -path ./.worktrees -prune -o -name '*_test.go' -print0 | xargs -0 -r grep -nEi '^[[:space:]]*type[[:space:]]+(fake|stub|spy|dummy|mock)')"; \
 	if [ -n "$$out" ]; then printf '%s\n' "$$out" 'handwritten test double: generate with Mockery v3' >&2; exit 1; fi

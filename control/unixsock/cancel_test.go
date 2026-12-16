@@ -16,6 +16,9 @@ import (
 	"bnema.dev/libnefer/control"
 )
 
+// net.Pipe peer for synctest bubbles, where controltest.Server (real unix
+// socket) cannot run; it stands in for the wire, not for a port interface.
+//
 // peer is the server end of a net.Pipe inside a synctest bubble. It reads
 // request lines and hands them to the test; the test decides when and what to
 // answer. Everything is driven by channel handoffs, never by sleeping.
@@ -298,4 +301,44 @@ func TestEnvelopeIsPresenceAware(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestCancelBeforeWriteLeavesTransportUsable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, s := net.Pipe() // the peer does not read yet: Write blocks
+		tr := newTransport(c)
+		t.Cleanup(func() { _ = tr.Close(); _ = s.Close() })
+
+		ctx, cancel := context.WithCancel(context.Background())
+		errc := make(chan error, 1)
+		go func() {
+			_, err := tr.RoundTrip(ctx, control.Request{Op: "hello"})
+			errc <- err
+		}()
+		synctest.Wait() // blocked in Write
+		cancel()
+		err := <-errc
+		assert.Equal(t, context.Canceled, err)
+		assert.False(t, tr.isClosed())
+
+		p := &peer{conn: s, reqs: make(chan control.Request, 16)}
+		go func() {
+			sc := bufio.NewScanner(s)
+			for sc.Scan() {
+				var req control.Request
+				if json.Unmarshal(sc.Bytes(), &req) != nil {
+					return
+				}
+				p.reqs <- req
+			}
+		}()
+		resc := make(chan error, 1)
+		go func() {
+			_, err := tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
+			resc <- err
+		}()
+		req := <-p.reqs
+		p.reply(t, req.ID)
+		require.NoError(t, <-resc)
+	})
 }
