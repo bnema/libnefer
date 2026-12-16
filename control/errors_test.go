@@ -52,6 +52,23 @@ func TestErrorString(t *testing.T) {
 	}
 }
 
+func TestNilErrorIsSafe(t *testing.T) {
+	var e *control.Error
+	if e.Error() == "" {
+		t.Error("nil Error has empty text")
+	}
+	if errors.Is(e, control.ErrTimeout) || e.Is(control.ErrTimeout) {
+		t.Error("nil Error matches a sentinel")
+	}
+	if (&control.Error{Code: "busy"}).Is(nil) {
+		t.Error("matches nil target")
+	}
+	var typedNil *control.Error
+	if errors.Is(&control.Error{Code: "busy"}, typedNil) {
+		t.Error("matches typed nil target")
+	}
+}
+
 func TestClientSideErrorsDistinct(t *testing.T) {
 	if errors.Is(control.ErrProtocol, control.ErrBadRequest) {
 		t.Fatal("client error matches server sentinel")

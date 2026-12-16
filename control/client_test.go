@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -134,7 +135,12 @@ func TestDialInvalidID(t *testing.T) {
 
 func TestDoRefusesQuitAndAdmin(t *testing.T) {
 	c, _ := dialed(t) // no further RoundTrip expected
-	for _, a := range []string{"quit", " quit", "output-add 800x600", "output-add"} {
+	for _, a := range []string{
+		"quit", " quit", "output-add 800x600", "output-add",
+		";quit", "quit;", "a; quit", "a;quit;b", "  ;  quit  ;  ",
+		"focus-workspace 1; output-add 800x600", "output-add 1x1;focus-workspace 1",
+		"a;;b; quit",
+	} {
 		_, err := c.Do(context.Background(), a)
 		assert.ErrorIs(t, err, control.ErrNotAllowed, a)
 	}
@@ -312,4 +318,149 @@ func TestCloseIsIdempotent(t *testing.T) {
 	assert.NoError(t, c.Close())
 	_, err := c.State(context.Background())
 	assert.ErrorIs(t, err, control.ErrClosed)
+}
+
+func TestDoChainsOfAllowedActionsAreSent(t *testing.T) {
+	c, tr := dialed(t)
+	tr.EXPECT().RoundTrip(mock.Anything, control.Request{Op: control.OpDo, Action: "focus-workspace 1; focus-column-left"}).
+		Return(control.Reply{OK: true}, nil).Once()
+	_, err := c.Do(context.Background(), "  focus-workspace 1; focus-column-left  ")
+	require.NoError(t, err)
+}
+
+func TestHelloIsADeepCopyAndAdminSetIsPrivate(t *testing.T) {
+	c, _ := dialed(t) // any RoundTrip would fail the mock
+	h := c.Hello()
+	for i := range h.Commands {
+		h.Commands[i].Kind = "action" // try to demote admin commands
+		h.Commands[i].Name = "renamed"
+		for j := range h.Commands[i].Caps {
+			h.Commands[i].Caps[j] = "x"
+		}
+	}
+	h.Commands = nil
+	h.Caps[0] = "mutated"
+
+	assert.Equal(t, "read", c.Hello().Caps[0])
+	require.Len(t, c.Hello().Commands, 2)
+	_, err := c.Do(context.Background(), "output-add 800x600")
+	assert.ErrorIs(t, err, control.ErrNotAllowed)
+}
+
+func TestHelloMutationRace(t *testing.T) {
+	c, _ := dialed(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			h := c.Hello()
+			for j := range h.Commands {
+				h.Commands[j].Kind = "x"
+			}
+			_, err := c.Do(context.Background(), "output-add 1x1")
+			assert.ErrorIs(t, err, control.ErrNotAllowed)
+		}()
+	}
+	wg.Wait()
+}
+
+func TestExplicitEmptyOptionsAreErrors(t *testing.T) {
+	ctx := context.Background()
+	tests := map[string]control.ReqOption{
+		"empty wait":      control.Wait(""),
+		"empty until":     control.WithUntil(""),
+		"empty target":    control.Target(""),
+		"zero timeout":    control.Timeout(0),
+		"negative":        control.Timeout(-time.Second),
+		"bad target":      control.Target("a:b"),
+		"long target":     control.Target(strings.Repeat("a", 65)),
+		"unknown until":   control.WithUntil("focused window=1"),
+		"empty shot name": control.WithShot(""),
+		"mixed shot name": control.WithShot("tv", ""),
+	}
+	for name, opt := range tests {
+		t.Run(name, func(t *testing.T) {
+			c, _ := dialed(t)
+			_, err := c.Do(ctx, "focus-workspace 1", opt)
+			assert.ErrorIs(t, err, control.ErrInvalidArgument)
+		})
+	}
+	t.Run("target on inject", func(t *testing.T) {
+		c, _ := dialed(t)
+		_, err := c.Key(ctx, "A", control.Target("m"))
+		assert.ErrorIs(t, err, control.ErrInvalidArgument)
+		_, err = c.Key(ctx, "A", control.Target(""))
+		assert.ErrorIs(t, err, control.ErrInvalidArgument)
+	})
+	t.Run("empty shot output", func(t *testing.T) {
+		c, _ := dialed(t)
+		_, err := c.Shot(ctx, []string{""}, false, 0)
+		assert.ErrorIs(t, err, control.ErrInvalidArgument)
+	})
+}
+
+func TestWithShotSnapshotsOutputs(t *testing.T) {
+	c, tr := dialed(t)
+	outs := []string{"tv"}
+	opt := control.WithShot(outs...)
+	outs[0] = "mutated"
+	tr.EXPECT().RoundTrip(mock.Anything, control.Request{Op: control.OpDo, Action: "x", Shot: []string{"tv"}}).
+		Return(control.Reply{OK: true}, nil).Once()
+	_, err := c.Do(context.Background(), "x", opt)
+	require.NoError(t, err)
+}
+
+func TestRequestSizeLimit(t *testing.T) {
+	c, tr := dialed(t) // an oversize request must not reach the transport
+	big := strings.Repeat("a", control.MaxRequestBytes)
+	_, err := c.Do(context.Background(), big)
+	assert.ErrorIs(t, err, control.ErrInvalidArgument)
+	_, err = c.Shot(context.Background(), []string{big}, false, 0)
+	assert.ErrorIs(t, err, control.ErrInvalidArgument)
+
+	// Just under the limit still goes out: key + newline overhead is counted.
+	tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).Return(control.Reply{OK: true}, nil).Once()
+	ok := strings.Repeat("a", control.MaxRequestBytes-200)
+	_, err = c.Do(context.Background(), ok)
+	require.NoError(t, err)
+
+	line, err := control.EncodeRequestLine(control.Request{Op: "do", Action: strings.Repeat("a", control.MaxRequestBytes-30)})
+	if err == nil {
+		assert.Less(t, len(line), control.MaxRequestBytes)
+	}
+	_, err = control.EncodeRequestLine(control.Request{Op: "do", Action: strings.Repeat("a", control.MaxRequestBytes)})
+	assert.ErrorIs(t, err, control.ErrInvalidArgument)
+}
+
+func TestDialRuntimeDirChecks(t *testing.T) {
+	d := controlmocks.NewMockDialer(t) // never called
+	_, err := control.Dial(context.Background(), d, "demo", control.WithRuntimeDir("relative/dir"))
+	assert.ErrorIs(t, err, control.ErrInvalidArgument)
+
+	// Symlinked socket node.
+	dir := runtimeDir(t, "real")
+	sock := control.SocketPath(dir, "real")
+	link := control.SocketPath(dir, "demo")
+	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+	require.NoError(t, os.Symlink(sock, link))
+	_, err = control.Dial(context.Background(), d, "demo", control.WithRuntimeDir(dir))
+	assert.ErrorIs(t, err, control.ErrSessionNotFound)
+	assert.Contains(t, err.Error(), "symbolic link")
+
+	// Symlinked session directory.
+	dir2 := runtimeDir(t, "real")
+	require.NoError(t, os.Symlink(filepath.Dir(control.SocketPath(dir2, "real")),
+		filepath.Join(dir2, "neferwl", "sessions", "demo")))
+	_, err = control.Dial(context.Background(), d, "demo", control.WithRuntimeDir(dir2))
+	assert.ErrorIs(t, err, control.ErrSessionNotFound)
+	assert.Contains(t, err.Error(), "symbolic link")
+
+	// Symlinked sessions directory.
+	dir3 := t.TempDir()
+	other := runtimeDir(t, "demo")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir3, "neferwl"), 0o700))
+	require.NoError(t, os.Symlink(filepath.Join(other, "neferwl", "sessions"), filepath.Join(dir3, "neferwl", "sessions")))
+	_, err = control.Dial(context.Background(), d, "demo", control.WithRuntimeDir(dir3))
+	assert.ErrorIs(t, err, control.ErrSessionNotFound)
 }

@@ -81,11 +81,10 @@ func (t *transport) RoundTrip(ctx context.Context, req control.Request) (control
 	}
 	t.nextID++
 	req.ID = t.nextID
-	line, err := json.Marshal(req)
+	line, err := control.EncodeRequestLine(req)
 	if err != nil {
-		return control.Reply{}, fmt.Errorf("%w: encode request: %v", control.ErrProtocol, err)
+		return control.Reply{}, err // nothing written; connection still usable
 	}
-	line = append(line, '\n')
 
 	_ = t.conn.SetDeadline(requestDeadline(ctx, req))
 	stop := context.AfterFunc(ctx, func() { _ = t.conn.SetDeadline(time.Now()) })

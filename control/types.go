@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/json"
+	"fmt"
 )
 
 // Wire operations.
@@ -115,7 +116,6 @@ type Reply struct {
 	ErrorCode string    `json:"error,omitempty"`
 	Detail    string    `json:"detail,omitempty"`
 	Shots     []Shot    `json:"shots,omitempty"`
-	Dir       string    `json:"dir,omitempty"`
 
 	// Hello replies only.
 	V        int       `json:"v,omitempty"`
@@ -123,9 +123,41 @@ type Reply struct {
 	Commands []Command `json:"commands,omitempty"`
 }
 
-// Hello extracts the handshake information from a hello reply.
+// Hello extracts the handshake information from a hello reply. The result
+// does not share memory with the reply.
 func (r Reply) Hello() Hello {
-	return Hello{Version: r.V, Caps: r.Caps, Commands: r.Commands}
+	return Hello{Version: r.V, Caps: r.Caps, Commands: r.Commands}.clone()
+}
+
+// clone returns a deep copy of h.
+func (h Hello) clone() Hello {
+	out := Hello{Version: h.Version, Caps: append([]string(nil), h.Caps...)}
+	if h.Commands != nil {
+		out.Commands = make([]Command, len(h.Commands))
+		for i, c := range h.Commands {
+			c.Caps = append([]string(nil), c.Caps...)
+			out.Commands[i] = c
+		}
+	}
+	return out
+}
+
+// MaxRequestBytes bounds one encoded request line, newline included. A
+// request must stay strictly below it.
+const MaxRequestBytes = 1 << 20
+
+// EncodeRequestLine encodes req as one JSON line, newline included. A line
+// that reaches MaxRequestBytes is refused with ErrInvalidArgument.
+func EncodeRequestLine(req Request) ([]byte, error) {
+	b, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode request: %v", ErrInvalidArgument, err)
+	}
+	b = append(b, '\n')
+	if len(b) >= MaxRequestBytes {
+		return nil, fmt.Errorf("%w: request is %d bytes, limit is %d", ErrInvalidArgument, len(b), MaxRequestBytes)
+	}
+	return b, nil
 }
 
 // State is a typed subset of the compositor state. Raw holds the complete

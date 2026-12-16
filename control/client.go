@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,38 +33,65 @@ func WithRuntimeDir(dir string) Option {
 }
 
 type reqConfig struct {
-	wait    WaitLevel
-	until   Until
-	timeout time.Duration
-	target  string
-	shot    any
+	wait       WaitLevel
+	waitSet    bool
+	until      Until
+	untilSet   bool
+	timeout    time.Duration
+	timeoutSet bool
+	target     string
+	targetSet  bool
+	shot       any
+	shotSet    bool
+	shotErr    error
 }
 
-// ReqOption adjusts one request.
+// ReqOption adjusts one request. An option that is supplied is always
+// validated, even when its value is the zero value: an explicit empty Wait,
+// WithUntil or Target is an error, not a no-op.
 type ReqOption func(*reqConfig)
 
 // Wait sets the wait level.
-func Wait(l WaitLevel) ReqOption { return func(c *reqConfig) { c.wait = l } }
+func Wait(l WaitLevel) ReqOption {
+	return func(c *reqConfig) { c.wait, c.waitSet = l, true }
+}
 
 // WithUntil adds a predicate that must hold before the reply.
-func WithUntil(u Until) ReqOption { return func(c *reqConfig) { c.until = u } }
+func WithUntil(u Until) ReqOption {
+	return func(c *reqConfig) { c.until, c.untilSet = u, true }
+}
 
-// Timeout bounds the server-side wait (at most MaxTimeout).
-func Timeout(d time.Duration) ReqOption { return func(c *reqConfig) { c.timeout = d } }
+// Timeout bounds the server-side wait: it must be positive and at most
+// MaxTimeout.
+func Timeout(d time.Duration) ReqOption {
+	return func(c *reqConfig) { c.timeout, c.timeoutSet = d, true }
+}
 
 // Target selects the window mark a Do action applies to; it is sent as
 // "mark:NAME". Do only.
-func Target(mark string) ReqOption { return func(c *reqConfig) { c.target = mark } }
+func Target(mark string) ReqOption {
+	return func(c *reqConfig) { c.target, c.targetSet = mark, true }
+}
 
 // WithShot asks for a capture after the wait: every output when none is
-// named, otherwise the listed ones.
+// named, otherwise the listed ones. The output names are copied when the
+// option is built.
 func WithShot(outputs ...string) ReqOption {
-	return func(c *reqConfig) {
-		if len(outputs) == 0 {
-			c.shot = true
-			return
+	var shot any = true
+	var bad error
+	if len(outputs) > 0 {
+		for _, o := range outputs {
+			if o == "" {
+				bad = fmt.Errorf("%w: empty output name in WithShot", ErrInvalidArgument)
+			}
 		}
-		c.shot = append([]string(nil), outputs...)
+		shot = append([]string(nil), outputs...)
+	}
+	return func(c *reqConfig) {
+		c.shot, c.shotSet = shot, true
+		if bad != nil && c.shotErr == nil {
+			c.shotErr = bad
+		}
 	}
 }
 
@@ -73,10 +102,38 @@ type Client struct {
 	mu     sync.Mutex
 	tr     Transport
 	hello  Hello
+	admin  map[string]struct{} // private: never exposed or mutated after Dial
 	closed bool
 }
 
-// Dial connects to the session id and performs the hello handshake.
+// checkSessionPath rejects a session whose directories or socket node are
+// missing or are symlinks. The runtime directory itself is trusted: the
+// caller names it, and it must be private to the user.
+func checkSessionPath(runtimeDir string, sid SessionID) (string, error) {
+	path := SocketPath(runtimeDir, sid)
+	sessions := filepath.Join(runtimeDir, "neferwl", "sessions")
+	for _, p := range []string{
+		filepath.Join(runtimeDir, "neferwl"),
+		sessions,
+		filepath.Dir(path),
+		path,
+	} {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", fmt.Errorf("%w: %s does not exist", ErrSessionNotFound, p)
+			}
+			return "", fmt.Errorf("neferwl: stat %s: %w", p, err)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("%w: %s is a symbolic link", ErrSessionNotFound, p)
+		}
+	}
+	return path, nil
+}
+
+// Dial connects to the session id and performs the hello handshake. The
+// runtime directory must be an absolute path.
 func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, error) {
 	sid, err := ParseSessionID(id)
 	if err != nil {
@@ -89,18 +146,17 @@ func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, er
 	if cfg.runtimeDir == "" {
 		return nil, fmt.Errorf("%w: no runtime directory", ErrSessionNotFound)
 	}
-	path := SocketPath(cfg.runtimeDir, sid)
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, path)
-		}
-		return nil, fmt.Errorf("neferwl: stat %s: %w", path, err)
+	if !filepath.IsAbs(cfg.runtimeDir) {
+		return nil, fmt.Errorf("%w: runtime directory %q is not absolute", ErrInvalidArgument, cfg.runtimeDir)
+	}
+	path, err := checkSessionPath(cfg.runtimeDir, sid)
+	if err != nil {
+		return nil, err
 	}
 	tr, err := d.Dial(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{tr: tr}
 	rep, err := tr.RoundTrip(ctx, Request{Op: OpHello})
 	if err != nil {
 		_ = tr.Close()
@@ -110,12 +166,18 @@ func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, er
 		_ = tr.Close()
 		return nil, fmt.Errorf("%w: server reports v=%d", ErrIncompatibleVersion, rep.V)
 	}
-	c.hello = rep.Hello()
+	c := &Client{tr: tr, hello: rep.Hello(), admin: map[string]struct{}{}}
+	for _, cmd := range c.hello.Commands {
+		if cmd.Kind == KindAdmin {
+			c.admin[cmd.Name] = struct{}{}
+		}
+	}
 	return c, nil
 }
 
-// Hello returns the handshake information.
-func (c *Client) Hello() Hello { return c.hello }
+// Hello returns a copy of the handshake information; changing it does not
+// affect the client.
+func (c *Client) Hello() Hello { return c.hello.clone() }
 
 // Close releases the connection. It is idempotent.
 func (c *Client) Close() error {
@@ -136,6 +198,12 @@ func (c *Client) closeLocked() error {
 // A failed reply is returned together with its *Error; the client stays
 // usable.
 func (c *Client) send(ctx context.Context, req Request) (Reply, error) {
+	// The transport assigns the id; size the line with the widest one.
+	probe := req
+	probe.ID = math.MaxInt64
+	if _, err := EncodeRequestLine(probe); err != nil {
+		return Reply{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -160,25 +228,31 @@ func buildReq(req Request, opts []ReqOption, allowTarget bool) (Request, error) 
 	for _, o := range opts {
 		o(&cfg)
 	}
-	if cfg.wait != "" {
+	if cfg.shotErr != nil {
+		return req, cfg.shotErr
+	}
+	if cfg.waitSet {
 		if !cfg.wait.Valid() {
 			return req, fmt.Errorf("%w: unknown wait level %q", ErrInvalidArgument, cfg.wait)
 		}
 		req.Wait = cfg.wait
 	}
-	if cfg.until != "" {
+	if cfg.untilSet {
 		if err := cfg.until.Validate(); err != nil {
 			return req, err
 		}
 		req.Until = cfg.until
 	}
-	if err := ValidateTimeout(cfg.timeout); err != nil {
-		return req, err
-	}
-	if cfg.timeout > 0 {
+	if cfg.timeoutSet {
+		if cfg.timeout <= 0 {
+			return req, fmt.Errorf("%w: timeout must be positive", ErrInvalidArgument)
+		}
+		if err := ValidateTimeout(cfg.timeout); err != nil {
+			return req, err
+		}
 		req.Timeout = cfg.timeout.String()
 	}
-	if cfg.target != "" {
+	if cfg.targetSet {
 		if !allowTarget {
 			return req, fmt.Errorf("%w: target applies to Do only", ErrInvalidArgument)
 		}
@@ -187,30 +261,41 @@ func buildReq(req Request, opts []ReqOption, allowTarget bool) (Request, error) 
 		}
 		req.Target = "mark:" + cfg.target
 	}
-	req.Shot = cfg.shot
+	if cfg.shotSet {
+		req.Shot = cfg.shot
+	}
 	return req, nil
 }
 
-// Do runs a catalogue action such as "focus-workspace 2". The action "quit"
-// and any action the server lists as admin are refused with ErrNotAllowed.
-// Unknown names are sent through; the server answers unknown-command.
+// Do runs a catalogue action such as "focus-workspace 2", or several
+// separated by ";". "quit" and every action the server lists as admin are
+// refused with ErrNotAllowed when they appear in any segment, before
+// anything is sent. Unknown names are sent through; the server answers
+// unknown-command.
 func (c *Client) Do(ctx context.Context, action string, opts ...ReqOption) (Reply, error) {
-	name, _, _ := strings.Cut(strings.TrimSpace(action), " ")
-	if name == "" {
-		return Reply{}, fmt.Errorf("%w: empty action", ErrInvalidArgument)
-	}
 	if strings.ContainsAny(action, "\r\n\x00") {
 		return Reply{}, fmt.Errorf("%w: action contains control characters", ErrInvalidArgument)
 	}
-	if name == "quit" {
-		return Reply{}, fmt.Errorf("%w: %s", ErrNotAllowed, name)
-	}
-	for _, cmd := range c.hello.Commands {
-		if cmd.Name == name && cmd.Kind == KindAdmin {
+	action = strings.TrimSpace(action)
+	segments := 0
+	for _, seg := range strings.Split(action, ";") {
+		fields := strings.Fields(seg)
+		if len(fields) == 0 {
+			continue
+		}
+		segments++
+		name := fields[0]
+		if name == "quit" {
+			return Reply{}, fmt.Errorf("%w: quit", ErrNotAllowed)
+		}
+		if _, admin := c.admin[name]; admin {
 			return Reply{}, fmt.Errorf("%w: %s is an admin command", ErrNotAllowed, name)
 		}
 	}
-	req, err := buildReq(Request{Op: OpDo, Action: strings.TrimSpace(action)}, opts, true)
+	if segments == 0 {
+		return Reply{}, fmt.Errorf("%w: empty action", ErrInvalidArgument)
+	}
+	req, err := buildReq(Request{Op: OpDo, Action: action}, opts, true)
 	if err != nil {
 		return Reply{}, err
 	}
@@ -317,6 +402,11 @@ func (c *Client) Swipe(ctx context.Context, fingers int, dir string, o ...ReqOpt
 func (c *Client) Shot(ctx context.Context, outputs []string, inline bool, timeout time.Duration) ([]Shot, error) {
 	if err := ValidateTimeout(timeout); err != nil {
 		return nil, err
+	}
+	for _, o := range outputs {
+		if o == "" {
+			return nil, fmt.Errorf("%w: empty output name", ErrInvalidArgument)
+		}
 	}
 	req := Request{Op: OpShot, Outputs: outputs, Inline: inline}
 	if timeout > 0 {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // WaitLevel is how far a request must progress before the reply.
@@ -57,22 +58,41 @@ func Unmapped(id uint64) Until { return Until("unmapped id=" + strconv.FormatUin
 
 func (u Until) String() string { return string(u) }
 
-// Validate rejects empty values and values containing whitespace or control
-// characters, which would corrupt the predicate grammar.
+// Validate checks u against the server grammar: "window-mapped" or "focused"
+// with app_id=<id> or mark=<name>, or "unmapped" with id=<nonzero number>.
+// Whitespace (Unicode included) and control characters are never allowed in
+// a selector value.
 func (u Until) Validate() error {
-	head, val, ok := strings.Cut(string(u), "=")
-	if !ok || val == "" {
-		return fmt.Errorf("%w: until %q has no value", ErrInvalidArgument, string(u))
+	fields := strings.Fields(string(u))
+	if len(fields) != 2 || string(u) != fields[0]+" "+fields[1] {
+		return fmt.Errorf("%w: until %q must be '<predicate> <selector>=<value>'", ErrInvalidArgument, string(u))
 	}
-	if strings.HasSuffix(head, " mark") && !ValidMarkName(val) {
-		return fmt.Errorf("%w: invalid mark name %q", ErrInvalidArgument, val)
+	key, val, ok := strings.Cut(fields[1], "=")
+	if !ok || val == "" {
+		return fmt.Errorf("%w: until selector %q has no value", ErrInvalidArgument, fields[1])
 	}
 	for _, r := range val {
-		if r <= ' ' || r == 0x7f {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			return fmt.Errorf("%w: until value has whitespace or control characters", ErrInvalidArgument)
 		}
 	}
-	return nil
+	switch fields[0] {
+	case "window-mapped", "focused":
+		switch key {
+		case "app_id":
+			return nil
+		case "mark":
+			if ValidMarkName(val) {
+				return nil
+			}
+			return fmt.Errorf("%w: invalid mark name %q", ErrInvalidArgument, val)
+		}
+	case "unmapped":
+		if id, err := strconv.ParseUint(val, 10, 64); key == "id" && err == nil && id != 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: unknown until predicate %q", ErrInvalidArgument, string(u))
 }
 
 // ValidMarkName reports whether s is 1 to 64 bytes of [A-Za-z0-9_-].

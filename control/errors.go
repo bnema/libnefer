@@ -9,6 +9,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
+	if e == nil {
+		return "neferwl: <nil error>"
+	}
 	if e.Detail == "" {
 		return "neferwl: " + e.Code
 	}
@@ -19,7 +22,7 @@ func (e *Error) Error() string {
 // sentinels below match any server error carrying that code.
 func (e *Error) Is(target error) bool {
 	t, ok := target.(*Error)
-	return ok && t.Code == e.Code
+	return ok && e != nil && t != nil && t.Code == e.Code
 }
 
 // Server error codes, matched with errors.Is.
