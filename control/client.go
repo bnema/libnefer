@@ -28,7 +28,7 @@ type dialConfig struct {
 	backoffSet                 bool
 }
 
-// Option configures Dial.
+// Option configures Dial and Subscribe.
 type Option func(*dialConfig)
 
 // WithRuntimeDir overrides $XDG_RUNTIME_DIR as the base of session sockets.

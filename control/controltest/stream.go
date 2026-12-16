@@ -128,13 +128,13 @@ func (s *Server) hasStreams() bool {
 func (s *Server) serveStream(conn net.Conn, r *bufio.Reader, in incoming) bool {
 	s.mu.Lock()
 	var sc StreamConn
-	used := s.streamNext >= len(s.streams)
-	if !used {
+	exhausted := s.streamNext >= len(s.streams)
+	if !exhausted {
 		sc = s.streams[s.streamNext]
 		s.streamNext++
 	}
 	s.mu.Unlock()
-	if used {
+	if exhausted {
 		return s.write(conn, withID(busyReply, in.req.ID, true))
 	}
 	if !s.write(conn, withID(sc.Reply, in.req.ID, true)) {

@@ -143,19 +143,24 @@ subscription stays usable.
 
 After a loss, `Next` reconnects with exponential backoff, by default 100 ms
 doubling up to 5 s, 10 attempts (`WithBackoff(initial, max, attempts)`; 0
-attempts disables it). The budget is cleared only once a connection delivered a
-reset followed by a valid line, so a server that keeps sending invalid lines
-ends with `ErrReconnect` (wrapping the last error, `ErrProtocol` for malformed
-streams). Other terminal errors are `ErrForbidden`, `ErrBadRequest`,
-`ErrInvalidArgument` and `ErrClosed` after `Close`. Call `Next` promptly: the
+attempts disables it). The budget is cleared only once a connection is
+confirmed: it delivered a reset followed by a valid state or locked line, or it
+stayed up for at least the maximum backoff after its reset. A reset alone does
+not clear it, so a server that keeps sending invalid lines ends with
+`ErrReconnect` (wrapping the last error, `ErrProtocol` for malformed streams).
+Other terminal errors are `ErrForbidden`, `ErrBadRequest`,
+`ErrInvalidArgument` (all returned as they are), `ErrProtocol` from a malformed
+ack (unwrapped), the server's `*Error` after `EventEnd`, and `ErrClosed` after
+`Close`. Call `Next` promptly: the
 server drops a subscriber it cannot write to for 2 seconds, and the
 subscription recovers with a reset.
 
 `Next`, `WaitRev` and `Current` are for one goroutine at a time; `Close` may be
 called from any goroutine and interrupts a blocked `Next`.
 
-Footprint: no goroutines, one reused line buffer (at most 1 MiB) and one last
-state kept. The adapter reads lines without allocating and decodes an event
+Footprint: no goroutines; up to three line-sized buffers (at most 1 MiB each,
+kept at their largest size: the line buffer, the raw state of the reused event
+line and the raw copy in the last state), the 16 KiB reader, and one last state. The adapter reads lines without allocating and decodes an event
 line without a per-line allocation; `Next` then decodes the full `State` of
 each event, which allocates in proportion to the state.
 
