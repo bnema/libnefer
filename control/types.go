@@ -1,0 +1,184 @@
+package control
+
+import (
+	"encoding/json"
+)
+
+// Wire operations.
+const (
+	OpHello  = "hello"
+	OpQuery  = "query"
+	OpDo     = "do"
+	OpInject = "inject"
+	OpShot   = "shot"
+)
+
+// Inject kinds.
+const (
+	KindKey     = "key"
+	KindPress   = "press"
+	KindRelease = "release"
+	KindType    = "type"
+	KindPointer = "pointer"
+	KindSwipe   = "swipe"
+)
+
+// Request is one flat request line. Zero fields are omitted.
+type Request struct {
+	ID      int64     `json:"id,omitempty"`
+	Op      string    `json:"op"`
+	Action  string    `json:"action,omitempty"`
+	What    string    `json:"what,omitempty"`
+	Wait    WaitLevel `json:"wait,omitempty"`
+	Until   Until     `json:"until,omitempty"`
+	Target  string    `json:"target,omitempty"`
+	Timeout string    `json:"timeout,omitempty"` // Go duration, e.g. "300ms"
+	Kind    string    `json:"kind,omitempty"`
+	Combo   string    `json:"combo,omitempty"`
+	Text    string    `json:"text,omitempty"`
+	Cmd     string    `json:"cmd,omitempty"`
+	Args    []string  `json:"args,omitempty"`
+	Fingers int       `json:"fingers,omitempty"`
+	Dir     string    `json:"dir,omitempty"`
+	// Shot is a piggyback capture on do/inject: true, false or a list of
+	// output names.
+	Shot    any      `json:"shot,omitempty"`
+	Outputs []string `json:"outputs,omitempty"`
+	Inline  bool     `json:"inline,omitempty"`
+}
+
+// Diff lists changes since the request. Unchanged parts are empty.
+type Diff struct {
+	Mapped       []uint64 `json:"mapped,omitempty"`
+	Unmapped     []uint64 `json:"unmapped,omitempty"`
+	FocusFrom    uint64   `json:"focus_from,omitempty"`
+	FocusTo      uint64   `json:"focus_to,omitempty"`
+	FocusChanged bool     `json:"focus_changed,omitempty"`
+	Workspaces   []string `json:"workspaces,omitempty"`
+}
+
+// Shot is one captured output.
+type Shot struct {
+	Output string `json:"output"`
+	Path   string `json:"path"`
+	Seq    uint64 `json:"seq"`
+	PNG    []byte `json:"png,omitempty"` // base64 on the wire
+}
+
+// Command is one entry of the server's command catalogue.
+type Command struct {
+	Name    string   `json:"name"`
+	Arg     string   `json:"arg"`
+	Kind    string   `json:"kind"`
+	Caps    []string `json:"caps"`
+	Summary string   `json:"summary"`
+}
+
+// KindAdmin is the catalogue kind of administrative commands.
+const KindAdmin = "admin"
+
+// Hello is the server's handshake information.
+type Hello struct {
+	Version  int
+	Caps     []string
+	Commands []Command
+}
+
+// Reply is one reply line. A failed reply still carries the state.
+type Reply struct {
+	ID        int64     `json:"id"` // 0 when the server sent null
+	OK        bool      `json:"ok"`
+	Done      WaitLevel `json:"done"`
+	Diff      Diff      `json:"diff"`
+	State     State     `json:"state"`
+	Late      []uint64  `json:"late"`
+	ErrorCode string    `json:"error,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+	Shots     []Shot    `json:"shots,omitempty"`
+	Dir       string    `json:"dir,omitempty"`
+
+	// Hello replies only.
+	V        int       `json:"v,omitempty"`
+	Caps     []string  `json:"caps,omitempty"`
+	Commands []Command `json:"commands,omitempty"`
+}
+
+// Hello extracts the handshake information from a hello reply.
+func (r Reply) Hello() Hello {
+	return Hello{Version: r.V, Caps: r.Caps, Commands: r.Commands}
+}
+
+// State is a typed subset of the compositor state. Raw holds the complete
+// JSON object; unknown fields are ignored by the typed part.
+type State struct {
+	Output     string      `json:"output"`
+	Mode       string      `json:"mode"`
+	Outputs    []Output    `json:"outputs"`
+	Window     *Window     `json:"window"` // focused window, nil when none
+	Windows    []Window    `json:"windows"`
+	Workspaces []Workspace `json:"workspaces"`
+
+	Raw json.RawMessage `json:"-"`
+}
+
+// FocusedID returns the focused window ID, or 0 when none.
+func (s State) FocusedID() uint64 {
+	if s.Window == nil {
+		return 0
+	}
+	return s.Window.ID
+}
+
+// UnmarshalJSON decodes the typed subset and keeps the raw object.
+func (s *State) UnmarshalJSON(b []byte) error {
+	type plain State
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*s = State(p)
+	s.Raw = append(json.RawMessage(nil), b...)
+	return nil
+}
+
+// MarshalJSON emits Raw when set, so unknown fields survive a round trip.
+func (s State) MarshalJSON() ([]byte, error) {
+	if len(s.Raw) > 0 {
+		return s.Raw, nil
+	}
+	type plain State
+	return json.Marshal(plain(s))
+}
+
+// Output is a compositor output.
+type Output struct {
+	Name        string `json:"name"`
+	Active      int    `json:"active"`
+	Count       int    `json:"count"`
+	Workspace   string `json:"workspace"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+// Workspace is a workspace.
+type Workspace struct {
+	ID      string `json:"id"`
+	Number  int    `json:"number"`
+	Name    string `json:"name"`
+	Output  string `json:"output"`
+	Visible bool   `json:"visible"`
+	Focused uint64 `json:"focused"`
+}
+
+// Window is a mapped window.
+type Window struct {
+	ID          uint64   `json:"id"`
+	AppID       string   `json:"app_id"`
+	PID         int      `json:"pid"`
+	Output      string   `json:"output"`
+	Workspace   int      `json:"workspace"`
+	WorkspaceID string   `json:"workspace_id"`
+	Visible     bool     `json:"visible"`
+	Floating    bool     `json:"floating"`
+	Fullscreen  bool     `json:"fullscreen"`
+	Marks       []string `json:"marks"`
+}

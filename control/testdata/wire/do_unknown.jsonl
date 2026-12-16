@@ -1,0 +1,2 @@
+{"id":5,"op":"do","action":"no-such-action"}
+{"id":5,"ok":false,"done":"committed","diff":{},"state":{"output":"","mode":"","help":false,"outputs":[],"window":null,"windows":[],"workspaces":[],"stash_scope":"workspace"},"late":null,"error":"unknown-command"}

@@ -1,0 +1,4 @@
+{"id":8,"op":"inject","kind":"pointer","cmd":"move","args":[10,20]}
+{"id":null,"ok":false,"done":"","diff":{},"state":{"output":"","mode":"","help":false,"outputs":null,"window":null,"windows":null,"workspaces":null,"stash_scope":""},"late":null,"error":"bad-request"}
+{"op":"inject","kind":"bogus"}
+{"detail":"unknown injection kind","id":null,"ok":false,"done":"","diff":{},"state":{"output":"","mode":"","help":false,"outputs":null,"window":null,"windows":null,"workspaces":null,"stash_scope":""},"late":null,"error":"bad-request"}

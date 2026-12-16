@@ -1,0 +1,8 @@
+Recorded from neferwl 03cc29a5 (built from main, throwaway config: animations = off,
+session: --size 1280x800 --no-terminal --no-xwayland).
+Each file alternates request line / reply line.
+
+Edits made after recording:
+- Inline PNGs are replaced by a valid 1x1 PNG produced by Go's image/png.
+- Every command "summary" in hello.jsonl is replaced by the literal text
+  "summary"; the names, args, kinds and caps are as recorded.
