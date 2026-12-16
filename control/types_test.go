@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"bnema.dev/libnefer/control"
@@ -81,6 +82,9 @@ func TestRecordedRepliesDecode(t *testing.T) {
 func TestRecordedRequestsRoundTrip(t *testing.T) {
 	for _, file := range wireFiles(t) {
 		for i, p := range wirePairs(t, file) {
+			if file == "bad_request.jsonl" && i == 0 {
+				continue // numeric pointer args: deliberately not a valid Request
+			}
 			var q control.Request
 			dec := json.NewDecoder(bytes.NewReader(p[0]))
 			dec.DisallowUnknownFields()
@@ -155,7 +159,7 @@ func TestStateFixture(t *testing.T) {
 		t.Fatalf("reply = %+v", r)
 	}
 	s := r.State
-	if s.Output != "HEADLESS-1" || len(s.Outputs) != 2 || len(s.Workspaces) != 3 {
+	if s.Output != "HEADLESS-1" || len(s.Outputs) != 1 || len(s.Workspaces) != 1 || s.StashScope != "workspace" {
 		t.Fatalf("state = %+v", s)
 	}
 	if s.Window != nil || s.FocusedID() != 0 {
@@ -164,7 +168,7 @@ func TestStateFixture(t *testing.T) {
 	if len(s.Raw) == 0 || !json.Valid(s.Raw) {
 		t.Error("Raw missing")
 	}
-	if s.Outputs[0].Name != "tv" || s.Workspaces[2].Name != "presentation" {
+	if s.Outputs[0].Name != "HEADLESS-1" || s.Outputs[0].WorkspaceID != s.Workspaces[0].ID || !s.Workspaces[0].Visible {
 		t.Errorf("unexpected content: %+v", s)
 	}
 }
@@ -180,12 +184,62 @@ func TestFailedReplyShape(t *testing.T) {
 }
 
 func TestBadRequestNullID(t *testing.T) {
-	r := reply(t, "bad_request.jsonl", 0)
+	r := reply(t, "bad_request.jsonl", 1)
 	if r.ID != 0 || r.OK || r.Detail != "unknown injection kind" {
 		t.Fatalf("reply = %+v", r)
 	}
 	if err := r.Err(); !errors.Is(err, control.ErrBadRequest) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// The server answers a request it cannot decode with id null even when the
+// request carried an id (here 8): the reply has no detail and an empty state.
+func TestBadRequestNullIDForRequestWithID(t *testing.T) {
+	r := reply(t, "bad_request.jsonl", 0)
+	if r.ID != 0 || r.OK || r.Done != "" || r.Detail != "" || !errors.Is(r.Err(), control.ErrBadRequest) {
+		t.Fatalf("reply = %+v", r)
+	}
+	if r.State.Window != nil || len(r.State.Outputs) != 0 {
+		t.Fatalf("state not empty: %+v", r.State)
+	}
+}
+
+func TestStateWindowFixture(t *testing.T) {
+	for _, r := range []control.Reply{reply(t, "state_window.jsonl", 0), reply(t, "do_spawn_window.jsonl", 0)} {
+		s := r.State
+		if s.Window == nil || s.FocusedID() != 1 || len(s.Windows) != 1 || len(s.Workspaces) != 2 {
+			t.Fatalf("state = %+v", s)
+		}
+		want := control.Window{
+			ID: 1, AppID: "foot", PID: 468625, Output: "HEADLESS-1", Workspace: 1, WorkspaceID: "c8729bf2-1",
+			Visible: true, Column: 1, Row: 1, Marks: []string{"fx"},
+		}
+		if !reflect.DeepEqual(*s.Window, want) || !reflect.DeepEqual(s.Windows[0], want) {
+			t.Errorf("window = %+v, want %+v", *s.Window, want)
+		}
+		if s.Workspaces[0].Focused != 1 || s.Workspaces[1].Focused != 0 || s.Workspaces[1].Visible {
+			t.Errorf("workspaces = %+v", s.Workspaces)
+		}
+	}
+}
+
+func TestDiffFixture(t *testing.T) {
+	r := reply(t, "do_spawn_window.jsonl", 0)
+	want := control.Diff{Mapped: []uint64{1}, FocusFrom: 0, FocusTo: 1, FocusChanged: true}
+	if !reflect.DeepEqual(r.Diff, want) {
+		t.Fatalf("diff = %+v, want %+v", r.Diff, want)
+	}
+	// focus_from is 0 yet present: it must survive re-encoding.
+	b, err := json.Marshal(r.Diff)
+	if err != nil || string(b) != `{"mapped":[1],"focus_from":0,"focus_to":1,"focus_changed":true}` {
+		t.Fatalf("diff JSON = %s (%v)", b, err)
+	}
+	if b, _ := json.Marshal(reply(t, "do_settled.jsonl", 0).Diff); string(b) != `{}` {
+		t.Fatalf("empty diff JSON = %s", b)
+	}
+	if r.Late != nil || !r.OK || r.Done != control.Settled {
+		t.Fatalf("reply = %+v", r)
 	}
 }
 
@@ -204,7 +258,7 @@ func TestTimeoutReplyKeepsPartialState(t *testing.T) {
 
 func TestShotFixtures(t *testing.T) {
 	r := reply(t, "shot.jsonl", 0)
-	if len(r.Shots) != 2 {
+	if len(r.Shots) != 1 {
 		t.Fatalf("shots = %d", len(r.Shots))
 	}
 	for _, s := range r.Shots {

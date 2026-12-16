@@ -48,13 +48,33 @@ type Request struct {
 }
 
 // Diff lists changes since the request. Unchanged parts are empty.
+// FocusFrom and FocusTo are window IDs, 0 meaning no window; they are only
+// meaningful when FocusChanged is true.
 type Diff struct {
 	Mapped       []uint64 `json:"mapped,omitempty"`
 	Unmapped     []uint64 `json:"unmapped,omitempty"`
-	FocusFrom    uint64   `json:"focus_from,omitempty"`
-	FocusTo      uint64   `json:"focus_to,omitempty"`
-	FocusChanged bool     `json:"focus_changed,omitempty"`
+	FocusFrom    uint64   `json:"focus_from"`
+	FocusTo      uint64   `json:"focus_to"`
+	FocusChanged bool     `json:"focus_changed"`
 	Workspaces   []string `json:"workspaces,omitempty"`
+}
+
+// MarshalJSON mirrors the server: the focus fields appear together, and only
+// when the focus changed (focus_from may then be 0).
+func (d Diff) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		Mapped       []uint64 `json:"mapped,omitempty"`
+		Unmapped     []uint64 `json:"unmapped,omitempty"`
+		FocusFrom    *uint64  `json:"focus_from,omitempty"`
+		FocusTo      *uint64  `json:"focus_to,omitempty"`
+		FocusChanged bool     `json:"focus_changed,omitempty"`
+		Workspaces   []string `json:"workspaces,omitempty"`
+	}
+	w := wire{Mapped: d.Mapped, Unmapped: d.Unmapped, Workspaces: d.Workspaces}
+	if d.FocusChanged {
+		w.FocusFrom, w.FocusTo, w.FocusChanged = &d.FocusFrom, &d.FocusTo, true
+	}
+	return json.Marshal(w)
 }
 
 // Shot is one captured output.
@@ -113,6 +133,8 @@ func (r Reply) Hello() Hello {
 type State struct {
 	Output     string      `json:"output"`
 	Mode       string      `json:"mode"`
+	Help       bool        `json:"help"`
+	StashScope string      `json:"stash_scope"`
 	Outputs    []Output    `json:"outputs"`
 	Window     *Window     `json:"window"` // focused window, nil when none
 	Windows    []Window    `json:"windows"`
@@ -169,16 +191,28 @@ type Workspace struct {
 	Focused uint64 `json:"focused"`
 }
 
-// Window is a mapped window.
+// Window is a mapped window. Fields not listed here stay available in
+// State.Raw.
 type Window struct {
-	ID          uint64   `json:"id"`
-	AppID       string   `json:"app_id"`
-	PID         int      `json:"pid"`
-	Output      string   `json:"output"`
-	Workspace   int      `json:"workspace"`
-	WorkspaceID string   `json:"workspace_id"`
-	Visible     bool     `json:"visible"`
-	Floating    bool     `json:"floating"`
-	Fullscreen  bool     `json:"fullscreen"`
-	Marks       []string `json:"marks"`
+	ID                 uint64   `json:"id"`
+	AppID              string   `json:"app_id"`
+	PID                int      `json:"pid"`
+	Output             string   `json:"output"`
+	Workspace          int      `json:"workspace"`
+	WorkspaceID        string   `json:"workspace_id"`
+	Visible            bool     `json:"visible"`
+	Sandbox            string   `json:"sandbox"`
+	ContentType        string   `json:"content_type"`
+	Xwayland           bool     `json:"xwayland"`
+	IdleInhibit        bool     `json:"idle_inhibit"`
+	ShortcutsInhibited bool     `json:"shortcuts_inhibited"`
+	PointerConstraint  string   `json:"pointer_constraint"`
+	Floating           bool     `json:"floating"`
+	Fullscreen         bool     `json:"fullscreen"`
+	StashIndex         int      `json:"stash_index"`
+	StashCount         int      `json:"stash_count"`
+	Column             int      `json:"column"`
+	Row                int      `json:"row"`
+	Hidden             bool     `json:"hidden"`
+	Marks              []string `json:"marks"`
 }

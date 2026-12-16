@@ -145,8 +145,8 @@ func TestContractShots(t *testing.T) {
 
 	shots, err := c.Shot(ctx, nil, true, 0)
 	require.NoError(t, err)
-	require.Len(t, shots, 2)
-	assert.Equal(t, "tv", shots[0].Output)
+	require.Len(t, shots, 1)
+	assert.Equal(t, "HEADLESS-1", shots[0].Output)
 	assert.Equal(t, "\x89PNG", string(shots[0].PNG[:4]))
 	assert.JSONEq(t, `{"id":2,"op":"shot","inline":true}`, string(s.RawRequests()[1]))
 
@@ -175,6 +175,28 @@ func TestContractFailureReplies(t *testing.T) {
 	assert.Equal(t, "HEADLESS-1", rep.State.Output)
 
 	// The client stays usable after server-side failures.
+	_, err = c.State(ctx)
+	assert.NoError(t, err)
+}
+
+func TestContractTargetAndNoTarget(t *testing.T) {
+	s := controltest.NewServer(t, "demo")
+	s.Replay(wireFiles(t)...)
+	c := dial(t, s, "demo")
+	ctx := context.Background()
+
+	rep, err := c.Do(ctx, "close-window", control.Target("fx"), control.Wait(control.Settled))
+	require.NoError(t, err)
+	assert.True(t, rep.OK)
+	assert.Contains(t, string(s.RawRequests()[1]), `"target":"mark:fx"`)
+
+	rep, err = c.Do(ctx, "close-window", control.Target("nobody"))
+	assert.ErrorIs(t, err, control.ErrNoTarget)
+	assert.False(t, rep.OK)
+	assert.Equal(t, control.Committed, rep.Done)
+	assert.Contains(t, string(s.RawRequests()[2]), `"target":"mark:nobody"`)
+
+	// A refused target does not close the client.
 	_, err = c.State(ctx)
 	assert.NoError(t, err)
 }

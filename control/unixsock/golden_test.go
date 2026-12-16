@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,6 +89,22 @@ func TestGoldenRequests(t *testing.T) {
 		{"inject.jsonl", 0, func() error { _, err := c.Type(ctx, "x"); return err }},
 		{"inject.jsonl", 1, func() error { _, err := c.PointerMove(ctx, 10, 20); return err }},
 		{"shot.jsonl", 0, func() error { _, err := c.Shot(ctx, nil, true, 0); return err }},
+		{"do_spawn_window.jsonl", 0, func() error {
+			_, err := c.Do(ctx, "spawn --mark fx foot", control.WithUntil(control.WindowMappedMark("fx")), control.Timeout(20*time.Second))
+			return err
+		}},
+		{"state_window.jsonl", 0, func() error { _, err := c.State(ctx); return err }},
+		{"do_target.jsonl", 0, func() error {
+			_, err := c.Do(ctx, "close-window", control.Target("fx"), control.Wait(control.Settled))
+			return err
+		}},
+		{"do_target.jsonl", 1, func() error {
+			_, err := c.Do(ctx, "close-window", control.Target("nobody"))
+			if !errors.Is(err, control.ErrNoTarget) {
+				t.Errorf("err = %v, want ErrNoTarget", err)
+			}
+			return err
+		}},
 		{"do_piggyback_shot.jsonl", 0, func() error {
 			_, err := c.Do(ctx, "focus-workspace 1", control.Wait(control.Presented), control.WithShot("HEADLESS-1"))
 			return err
@@ -178,4 +195,69 @@ func TestGoldenReplay(t *testing.T) {
 	assert.Equal(t, int64(4), rep.ID, "id is the live request's, not the recorded one")
 	require.NoError(t, json.Unmarshal(recordedReply(t, "do_settled.jsonl"), &want))
 	assert.JSONEq(t, string(want.State.Raw), string(rep.State.Raw))
+}
+
+// untypedWindowKeys are recorded window fields that State.Raw carries but the
+// typed Window leaves out.
+var untypedWindowKeys = map[string]bool{"sdr_expansion": true}
+
+// TestGoldenWindowAndDiff checks the typed Window and Diff of the recorded
+// spawn reply and the following state query against the recorded JSON: every
+// recorded field is either typed with the same value or listed as untyped.
+func TestGoldenWindowAndDiff(t *testing.T) {
+	s := controltest.NewServer(t, "demo")
+	// state.jsonl and state_window.jsonl answer the same request; replay only
+	// the recordings that have a window.
+	s.Replay(filepath.Join("..", "testdata", "wire", "hello.jsonl"),
+		filepath.Join("..", "testdata", "wire", "do_spawn_window.jsonl"),
+		filepath.Join("..", "testdata", "wire", "state_window.jsonl"))
+	c := dial(t, s, "demo")
+	ctx := context.Background()
+
+	rep, err := c.Do(ctx, "spawn --mark fx foot", control.WithUntil(control.WindowMappedMark("fx")), control.Timeout(20*time.Second))
+	require.NoError(t, err)
+	st, err := c.State(ctx)
+	require.NoError(t, err)
+
+	recSpawn := decodeMap(t, recordedReply(t, "do_spawn_window.jsonl"))
+	recState := decodeMap(t, recordedReply(t, "state_window.jsonl"))
+
+	// Diff: values and shape.
+	assert.Equal(t, control.Diff{Mapped: []uint64{1}, FocusFrom: 0, FocusTo: 1, FocusChanged: true}, rep.Diff)
+	b, err := json.Marshal(rep.Diff)
+	require.NoError(t, err)
+	assert.Equal(t, recSpawn["diff"], decodeMap(t, b), "diff re-encodes to the recording")
+
+	for name, got := range map[string]control.State{"spawn": rep.State, "state": st} {
+		rec := recState
+		if name == "spawn" {
+			rec = recSpawn
+		}
+		recStateMap := rec["state"].(map[string]any)
+		require.NotNil(t, got.Window, name)
+		assert.Equal(t, uint64(1), got.FocusedID(), name)
+		require.Len(t, got.Windows, 1, name)
+		assert.Equal(t, *got.Window, got.Windows[0], name)
+
+		wb, err := json.Marshal(got.Window)
+		require.NoError(t, err)
+		typed := decodeMap(t, wb)
+		recWindow := recStateMap["window"].(map[string]any)
+		for k, v := range recWindow {
+			if untypedWindowKeys[k] {
+				assert.NotContains(t, typed, k, "%s: %s", name, k)
+				continue
+			}
+			assert.Contains(t, typed, k, "%s: window field %q lost", name, k)
+			assert.Equal(t, v, typed[k], "%s: window field %q", name, k)
+		}
+		// Top-level state fields.
+		for _, k := range []string{"output", "mode", "help", "stash_scope"} {
+			var tb, _ = json.Marshal(got)
+			assert.Equal(t, recStateMap[k], decodeMap(t, tb)[k], "%s: state field %q", name, k)
+		}
+		// Raw keeps what the typed part leaves out.
+		raw := decodeMap(t, got.Raw)
+		assert.Equal(t, recStateMap["window"], raw["window"], name)
+	}
 }

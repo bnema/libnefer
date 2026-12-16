@@ -195,6 +195,30 @@ func TestNullOrAbsentIDBadRequestAcceptedForInFlightRequest(t *testing.T) {
 	}
 }
 
+// The real case behind the rule: the server received id 8 with numeric
+// pointer args, could not decode it, and answered with id null.
+func TestRecordedNullIDReplyAcceptedForInFlightRequest(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "testdata", "wire", "bad_request.jsonl"))
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	require.GreaterOrEqual(t, len(lines), 2)
+	recordedReq, recordedRep := lines[0], lines[1]
+	require.Contains(t, recordedReq, `"id":8`)
+	require.Contains(t, recordedRep, `"id":null`)
+
+	tr := pipeTransport(t, func(_ int, req control.Request) []byte {
+		if req.ID == 1 {
+			return []byte(recordedRep + "\n")
+		}
+		return okReply(req.ID)
+	})
+	rep, err := tr.RoundTrip(context.Background(), control.Request{Op: "inject", ID: 8})
+	require.NoError(t, err)
+	assert.ErrorIs(t, rep.Err(), control.ErrBadRequest)
+	_, err = tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
+	require.NoError(t, err, "connection stays open")
+}
+
 func TestNullIDOtherRepliesAreProtocolErrors(t *testing.T) {
 	for name, line := range map[string]string{
 		"ok":            `{"id":null,"ok":true}`,
