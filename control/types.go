@@ -60,22 +60,27 @@ type Diff struct {
 	Workspaces   []string `json:"workspaces,omitempty"`
 }
 
-// MarshalJSON mirrors the server: the focus fields appear together, and only
-// when the focus changed (focus_from may then be 0).
+// MarshalJSON writes the diff the way the server does: focus_from, focus_to
+// and focus_changed show up only for a focus change, and then all three, even
+// when focus_from is 0 (nothing was focused before).
 func (d Diff) MarshalJSON() ([]byte, error) {
-	type wire struct {
+	out := struct {
+		Mapped     []uint64 `json:"mapped,omitempty"`
+		Unmapped   []uint64 `json:"unmapped,omitempty"`
+		Workspaces []string `json:"workspaces,omitempty"`
+	}{d.Mapped, d.Unmapped, d.Workspaces}
+	if !d.FocusChanged {
+		return json.Marshal(out)
+	}
+	withFocus := struct {
 		Mapped       []uint64 `json:"mapped,omitempty"`
 		Unmapped     []uint64 `json:"unmapped,omitempty"`
-		FocusFrom    *uint64  `json:"focus_from,omitempty"`
-		FocusTo      *uint64  `json:"focus_to,omitempty"`
-		FocusChanged bool     `json:"focus_changed,omitempty"`
+		FocusFrom    uint64   `json:"focus_from"`
+		FocusTo      uint64   `json:"focus_to"`
+		FocusChanged bool     `json:"focus_changed"`
 		Workspaces   []string `json:"workspaces,omitempty"`
-	}
-	w := wire{Mapped: d.Mapped, Unmapped: d.Unmapped, Workspaces: d.Workspaces}
-	if d.FocusChanged {
-		w.FocusFrom, w.FocusTo, w.FocusChanged = &d.FocusFrom, &d.FocusTo, true
-	}
-	return json.Marshal(w)
+	}{out.Mapped, out.Unmapped, d.FocusFrom, d.FocusTo, true, out.Workspaces}
+	return json.Marshal(withFocus)
 }
 
 // Shot is one captured output.

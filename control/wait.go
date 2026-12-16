@@ -95,7 +95,9 @@ func (u Until) Validate() error {
 	return fmt.Errorf("%w: unknown until predicate %q", ErrInvalidArgument, string(u))
 }
 
-// ValidMarkName reports whether s is 1 to 64 bytes of [A-Za-z0-9_-].
+// ValidMarkName says whether s can name a window mark: it must be between one
+// and 64 bytes long and use only ASCII letters, digits, underscores and
+// hyphens.
 func ValidMarkName(s string) bool {
 	if s == "" || len(s) > 64 {
 		return false

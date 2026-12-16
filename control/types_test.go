@@ -173,36 +173,58 @@ func TestStateFixture(t *testing.T) {
 	}
 }
 
-func TestFailedReplyShape(t *testing.T) {
-	r := reply(t, "do_unknown.jsonl", 0)
-	if r.OK || r.ID != 5 || r.Done != control.Committed || r.Late != nil {
-		t.Fatalf("reply = %+v", r)
+// failedReplies lists the recorded failure replies with what each must decode
+// to. The bad_request.jsonl entries answer undecodable requests: the server
+// sends id null, which decodes to 0.
+func TestRecordedFailureReplies(t *testing.T) {
+	tests := []struct {
+		name     string
+		file     string
+		i        int
+		id       int64
+		done     control.WaitLevel
+		code     error
+		detail   string
+		lateNull bool
+	}{
+		{"unknown command", "do_unknown.jsonl", 0, 5, control.Committed, control.ErrUnknownCommand, "", true},
+		{"no target", "do_target.jsonl", 1, 3, control.Committed, control.ErrNoTarget, "", true},
+		{"bad request, id 8 sent", "bad_request.jsonl", 0, 0, "", control.ErrBadRequest, "", true},
+		{"bad request, no id sent", "bad_request.jsonl", 1, 0, "", control.ErrBadRequest, "unknown injection kind", true},
+		{"timeout", "do_timeout.jsonl", 0, 4, control.Presented, control.ErrTimeout, "", false},
 	}
-	if err := r.Err(); !errors.Is(err, control.ErrUnknownCommand) {
-		t.Fatalf("err = %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := reply(t, tt.file, tt.i)
+			if r.OK || r.ID != tt.id || r.Done != tt.done || r.Detail != tt.detail {
+				t.Fatalf("reply = %+v", r)
+			}
+			if !errors.Is(r.Err(), tt.code) {
+				t.Fatalf("err = %v, want %v", r.Err(), tt.code)
+			}
+			if (r.Late == nil) != tt.lateNull {
+				t.Fatalf("late = %#v, want null: %v", r.Late, tt.lateNull)
+			}
+			if len(r.Diff.Mapped)+len(r.Diff.Unmapped) != 0 || r.Diff.FocusChanged {
+				t.Fatalf("diff not empty: %+v", r.Diff)
+			}
+		})
 	}
-}
-
-func TestBadRequestNullID(t *testing.T) {
-	r := reply(t, "bad_request.jsonl", 1)
-	if r.ID != 0 || r.OK || r.Detail != "unknown injection kind" {
-		t.Fatalf("reply = %+v", r)
-	}
-	if err := r.Err(); !errors.Is(err, control.ErrBadRequest) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-// The server answers a request it cannot decode with id null even when the
-// request carried an id (here 8): the reply has no detail and an empty state.
-func TestBadRequestNullIDForRequestWithID(t *testing.T) {
-	r := reply(t, "bad_request.jsonl", 0)
-	if r.ID != 0 || r.OK || r.Done != "" || r.Detail != "" || !errors.Is(r.Err(), control.ErrBadRequest) {
-		t.Fatalf("reply = %+v", r)
-	}
-	if r.State.Window != nil || len(r.State.Outputs) != 0 {
-		t.Fatalf("state not empty: %+v", r.State)
-	}
+	t.Run("undecodable request leaves an empty state", func(t *testing.T) {
+		r := reply(t, "bad_request.jsonl", 0)
+		if r.State.Window != nil || len(r.State.Outputs) != 0 {
+			t.Fatalf("state not empty: %+v", r.State)
+		}
+	})
+	t.Run("timeout keeps the partial state", func(t *testing.T) {
+		r := reply(t, "do_timeout.jsonl", 0)
+		if r.Late == nil || len(r.Late) != 0 {
+			t.Fatalf("late = %#v, want []", r.Late)
+		}
+		if r.State.Output != "HEADLESS-1" || len(r.State.Outputs) == 0 {
+			t.Fatalf("partial state lost: %+v", r.State)
+		}
+	})
 }
 
 func TestStateWindowFixture(t *testing.T) {
@@ -240,19 +262,6 @@ func TestDiffFixture(t *testing.T) {
 	}
 	if r.Late != nil || !r.OK || r.Done != control.Settled {
 		t.Fatalf("reply = %+v", r)
-	}
-}
-
-func TestTimeoutReplyKeepsPartialState(t *testing.T) {
-	r := reply(t, "do_timeout.jsonl", 0)
-	if r.OK || r.Done != control.Presented || r.Late == nil || len(r.Late) != 0 {
-		t.Fatalf("reply = %+v", r)
-	}
-	if !errors.Is(r.Err(), control.ErrTimeout) {
-		t.Fatalf("err = %v", r.Err())
-	}
-	if r.State.Output != "HEADLESS-1" || len(r.State.Outputs) == 0 {
-		t.Fatalf("partial state lost: %+v", r.State)
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -92,13 +94,13 @@ func readWire(path string, loose bool) ([]replay, error) {
 		return nil, err
 	}
 	if len(lines)%2 != 0 {
-		return nil, &wireError{"odd number of lines, want request/reply pairs"}
+		return nil, errors.New("odd number of lines, want request/reply pairs")
 	}
 	var out []replay
 	for i := 0; i < len(lines); i += 2 {
 		norm, _ := normalizeRequest(lines[i])
 		if norm == "" {
-			return nil, &wireError{"recorded request is not a JSON object: " + string(lines[i])}
+			return nil, fmt.Errorf("recorded request is not a JSON object: %s", lines[i])
 		}
 		r := replay{norm: norm, line: lines[i+1], loose: loose}
 		if err := json.Unmarshal(lines[i], &r.req); err != nil {
@@ -108,10 +110,6 @@ func readWire(path string, loose bool) ([]replay, error) {
 	}
 	return out, nil
 }
-
-type wireError struct{ msg string }
-
-func (e *wireError) Error() string { return e.msg }
 
 // findReplay returns the recorded reply line for in, or nil. It must be
 // called with s.mu held. The line is the server's own: callers must not

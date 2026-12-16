@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -232,13 +231,11 @@ func TestCloseWakesQueuedCall(t *testing.T) {
 func TestConcurrentCloseAndRoundTripsAreRaceFree(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tr, p := newPipePeer(t)
-		var answered atomic.Int64
 		go func() {
 			for req := range p.reqs {
 				if _, err := p.conn.Write(okReply(req.ID)); err != nil {
 					return
 				}
-				answered.Add(1)
 			}
 		}()
 		var wg sync.WaitGroup

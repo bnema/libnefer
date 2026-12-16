@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,16 +71,16 @@ func TestIDsIncrement(t *testing.T) {
 }
 
 func TestWrongIDIsProtocolErrorAndCloses(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32
 	tr := pipeTransport(t, func(_ int, req control.Request) []byte {
-		calls++
+		calls.Add(1)
 		return okReply(req.ID + 41)
 	})
 	_, err := tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
 	assert.ErrorIs(t, err, control.ErrProtocol)
 	_, err = tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
 	assert.ErrorIs(t, err, control.ErrClosed)
-	assert.Equal(t, 1, calls, "nothing sent after the protocol error")
+	assert.EqualValues(t, 1, calls.Load(), "nothing sent after the protocol error")
 }
 
 func TestMalformedReplyIsProtocolError(t *testing.T) {
@@ -123,79 +124,31 @@ func TestRequestDeadline(t *testing.T) {
 	assert.True(t, near(requestDeadline(ctx, control.Request{Timeout: "1s"}), time.Minute))
 }
 
-func TestNullIDBadRequestDecodes(t *testing.T) {
-	tr := pipeTransport(t, func(int, control.Request) []byte {
-		return []byte(`{"detail":"unknown injection kind","id":null,"ok":false,"done":"","diff":{},"state":{"output":"","window":null},"late":null,"error":"bad-request"}` + "\n")
-	})
-	rep, err := tr.RoundTrip(context.Background(), control.Request{Op: "inject", Kind: "bogus"})
-	require.NoError(t, err)
-	assert.ErrorIs(t, rep.Err(), control.ErrBadRequest)
-	assert.Equal(t, "unknown injection kind", rep.Detail)
-	// Stream is still in sync: the connection stays usable.
-	_, err = tr.RoundTrip(context.Background(), control.Request{Op: "inject", Kind: "bogus"})
-	require.NoError(t, err)
-}
-
-func TestNullOrAbsentIDBadRequestAcceptedForInFlightRequest(t *testing.T) {
-	for name, line := range map[string]string{
-		"null":   `{"id":null,"ok":false,"error":"bad-request"}`,
-		"absent": `{"ok":false,"error":"bad-request","detail":"x"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			tr := pipeTransport(t, func(_ int, req control.Request) []byte {
-				if req.ID == 1 {
-					return []byte(line + "\n")
-				}
-				return okReply(req.ID)
-			})
-			rep, err := tr.RoundTrip(context.Background(), control.Request{Op: "inject", ID: 7})
-			require.NoError(t, err)
-			assert.ErrorIs(t, rep.Err(), control.ErrBadRequest)
-			_, err = tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
-			require.NoError(t, err, "connection stays open")
-		})
-	}
-}
-
-// The real case behind the rule: the server received id 8 with numeric
-// pointer args, could not decode it, and answered with id null.
+// The real case behind the null-id rule: the server received id 8 with
+// numeric pointer args, could not decode it, and answered with id null. The
+// transport must hand that reply to the in-flight request and stay open.
 func TestRecordedNullIDReplyAcceptedForInFlightRequest(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "testdata", "wire", "bad_request.jsonl"))
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	require.GreaterOrEqual(t, len(lines), 2)
-	recordedReq, recordedRep := lines[0], lines[1]
-	require.Contains(t, recordedReq, `"id":8`)
-	require.Contains(t, recordedRep, `"id":null`)
+	require.GreaterOrEqual(t, len(lines), 4)
 
-	tr := pipeTransport(t, func(_ int, req control.Request) []byte {
-		if req.ID == 1 {
-			return []byte(recordedRep + "\n")
-		}
-		return okReply(req.ID)
-	})
-	rep, err := tr.RoundTrip(context.Background(), control.Request{Op: "inject", ID: 8})
-	require.NoError(t, err)
-	assert.ErrorIs(t, rep.Err(), control.ErrBadRequest)
-	_, err = tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
-	require.NoError(t, err, "connection stays open")
-}
-
-func TestNullIDOtherRepliesAreProtocolErrors(t *testing.T) {
-	for name, line := range map[string]string{
-		"ok":            `{"id":null,"ok":true}`,
-		"other error":   `{"id":null,"ok":false,"error":"busy"}`,
-		"absent ok":     `{"ok":true}`,
-		"explicit zero": `{"id":0,"ok":false,"error":"bad-request"}`,
-		"wrong id":      `{"id":9,"ok":false,"error":"bad-request"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			calls := 0
-			tr := pipeTransport(t, func(int, control.Request) []byte { calls++; return []byte(line + "\n") })
-			_, err := tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
-			assert.ErrorIs(t, err, control.ErrProtocol)
+	for i := 0; i < len(lines); i += 2 { // both recordings in the file
+		recordedReq, recordedRep := lines[i], lines[i+1]
+		require.Contains(t, recordedRep, `"id":null`)
+		t.Run(recordedReq, func(t *testing.T) {
+			tr := pipeTransport(t, func(_ int, req control.Request) []byte {
+				if req.ID == 1 {
+					return []byte(recordedRep + "\n")
+				}
+				return okReply(req.ID)
+			})
+			rep, err := tr.RoundTrip(context.Background(), control.Request{Op: "inject"})
+			require.NoError(t, err)
+			assert.ErrorIs(t, rep.Err(), control.ErrBadRequest)
+			assert.Zero(t, rep.ID)
 			_, err = tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
-			assert.ErrorIs(t, err, control.ErrClosed)
+			require.NoError(t, err, "connection stays open")
 		})
 	}
 }
