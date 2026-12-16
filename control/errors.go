@@ -51,6 +51,12 @@ var (
 	ErrClosed = errors.New("neferwl: client closed")
 	// ErrInvalidArgument means a request failed client-side validation.
 	ErrInvalidArgument = errors.New("neferwl: invalid argument")
+
+	// ErrStale means the observed state can no longer be trusted.
+	ErrStale = errors.New("neferwl: state is stale")
+
+	// ErrReconnect means a subscription gave up reconnecting.
+	ErrReconnect = errors.New("neferwl: reconnection failed")
 )
 
 // Err returns nil for a successful reply, otherwise the *Error it carries.

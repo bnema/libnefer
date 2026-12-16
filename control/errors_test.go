@@ -74,3 +74,15 @@ func TestClientSideErrorsDistinct(t *testing.T) {
 		t.Fatal("client error matches server sentinel")
 	}
 }
+
+func TestStreamSentinelsDistinct(t *testing.T) {
+	var e *control.Error
+	if errors.Is(control.ErrStale, control.ErrReconnect) || errors.Is(control.ErrReconnect, control.ErrStale) {
+		t.Fatal("ErrStale and ErrReconnect must be distinct")
+	}
+	for _, err := range []error{control.ErrStale, control.ErrReconnect} {
+		if errors.As(err, &e) {
+			t.Fatalf("%v must not be a *Error", err)
+		}
+	}
+}

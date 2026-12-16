@@ -10,3 +10,5 @@ packages:
     interfaces:
       Transport:
       Dialer:
+      Stream:
+      StreamDialer:

@@ -71,7 +71,7 @@ func (c *Changes) UnmarshalJSON(b []byte) error {
 	}
 	skip()
 	if i < n && b[i] == 'n' {
-		if string(b[i:]) != "null" && string(trimRight(b[i:])) != "null" {
+		if string(trimRight(b[i:])) != "null" {
 			return errChanges
 		}
 		*c = 0
