@@ -205,6 +205,11 @@ func (t *transport) readReply(id int64) (control.Reply, error) {
 	if err != nil {
 		return control.Reply{}, err
 	}
+	return parseReply(raw, id)
+}
+
+// parseReply validates one reply line against the request id.
+func parseReply(raw []byte, id int64) (control.Reply, error) {
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return control.Reply{}, fmt.Errorf("%w: malformed reply: %v", control.ErrProtocol, err)
