@@ -135,14 +135,33 @@ func (Credential) GoString() string             { return redacted }
 func (Credential) LogValue() slog.Value         { return slog.StringValue(redacted) }
 func (c Credential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
 
-// StoredCredential is the persisted login, including refresh material.
-// It never prints its secrets.
+// OAuthToken is a stored OAuth 2 token set. It never prints its secrets.
+// The JSON tags are the on-disk auth.json format shared with nefervox.
+type OAuthToken struct {
+	AccessToken  string    `json:"access_token"`
+	RefreshToken string    `json:"refresh_token,omitempty"`
+	Expiry       time.Time `json:"expiry,omitzero"`
+	IDToken      string    `json:"id_token,omitempty"`
+	AccountID    string    `json:"account_id,omitempty"`
+}
+
+// Expired reports whether the token is past expiry, with a one minute
+// margin. A zero expiry never expires.
+func (t OAuthToken) Expired(now time.Time) bool {
+	return !t.Expiry.IsZero() && now.After(t.Expiry.Add(-time.Minute))
+}
+
+func (OAuthToken) String() string               { return redacted }
+func (OAuthToken) GoString() string             { return redacted }
+func (OAuthToken) LogValue() slog.Value         { return slog.StringValue(redacted) }
+func (t OAuthToken) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+
+// StoredCredential is what a login saves for one provider: an API key or an
+// OAuth token. It never prints its secrets. The JSON tags are the on-disk
+// auth.json format shared with nefervox.
 type StoredCredential struct {
-	Provider     Provider
-	AccessToken  string
-	RefreshToken string
-	AccountID    string
-	ExpiresAt    time.Time
+	APIKey string      `json:"api_key,omitempty"`
+	OAuth  *OAuthToken `json:"oauth,omitempty"`
 }
 
 func (StoredCredential) String() string               { return redacted }

@@ -48,8 +48,10 @@ func TestCredentialsRedacted(t *testing.T) {
 	vals := map[string]any{
 		"cred":      ai.Credential{Provider: ai.Claude, AccessToken: a, AccountID: acc},
 		"credPtr":   &ai.Credential{Provider: ai.Claude, AccessToken: a, AccountID: acc},
-		"stored":    ai.StoredCredential{Provider: ai.Claude, AccessToken: a, RefreshToken: r, AccountID: acc, ExpiresAt: time.Now()},
-		"storedPtr": &ai.StoredCredential{Provider: ai.Claude, AccessToken: a, RefreshToken: r, AccountID: acc},
+		"stored":    ai.StoredCredential{APIKey: "SENTINEL-KEY", OAuth: &ai.OAuthToken{AccessToken: a, RefreshToken: r, AccountID: acc, IDToken: "SENTINEL-ID", Expiry: time.Now()}},
+		"storedPtr": &ai.StoredCredential{OAuth: &ai.OAuthToken{AccessToken: a, RefreshToken: r, AccountID: acc}},
+		"token":     ai.OAuthToken{AccessToken: a, RefreshToken: r, AccountID: acc},
+		"tokenPtr":  &ai.OAuthToken{AccessToken: a, RefreshToken: r, AccountID: acc},
 	}
 	for name, v := range vals {
 		t.Run(name, func(t *testing.T) {
@@ -58,7 +60,7 @@ func TestCredentialsRedacted(t *testing.T) {
 			slog.New(slog.NewJSONHandler(&buf, nil)).Info("x", "c", v, slog.Any("d", v))
 			slog.New(slog.NewTextHandler(&buf, nil)).Info("x", "c", v)
 			out += buf.String()
-			for _, s := range []string{a, r, acc} {
+			for _, s := range []string{a, r, acc, "SENTINEL-KEY", "SENTINEL-ID"} {
 				if strings.Contains(out, s) {
 					t.Fatalf("leaked %q in %q", s, out)
 				}
