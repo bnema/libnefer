@@ -71,6 +71,9 @@ type Server struct {
 	raw       [][]byte
 	reqs      []control.Request
 	conns     map[net.Conn]struct{}
+
+	streams    []StreamConn
+	streamNext int
 }
 
 // NewServer starts a server for session id. It is closed when the test ends.
@@ -339,6 +342,9 @@ func (s *Server) answer(conn net.Conn, r *bufio.Reader, in incoming) bool {
 	}
 	if b.Garbage {
 		return s.write(conn, []byte("this is not json"))
+	}
+	if in.typed && in.req.Op == control.OpSubscribe && s.hasStreams() {
+		return s.serveStream(conn, r, in)
 	}
 	out := s.reply(in)
 	if b.WrongID {

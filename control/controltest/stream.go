@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 )
 
@@ -91,4 +92,73 @@ func ReadStreamScript(path string) ([]StreamConn, error) {
 		return fail("end of file with a connection open")
 	}
 	return conns, nil
+}
+
+// busyReply is the answer once the scripted connections are used up.
+var busyReply = []byte(`{"id":1,"ok":false,"done":"","diff":{},"late":null,"error":"busy"}`)
+
+// ReplayStream loads stream scripts (see ReadStreamScript) and serves the
+// n-th subscribe request with the n-th connection of the scripts, in load
+// order. A failed scripted reply leaves the connection in request mode. Once
+// the scripts are used up, subscribe gets busy. A script that cannot be read
+// fails the test.
+func (s *Server) ReplayStream(paths ...string) {
+	s.t.Helper()
+	var all []StreamConn
+	for _, p := range paths {
+		conns, err := ReadStreamScript(p)
+		if err != nil {
+			s.t.Fatalf("controltest: %v", err)
+		}
+		all = append(all, conns...)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.streams = append(s.streams, all...)
+}
+
+func (s *Server) hasStreams() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.streams) > 0
+}
+
+// serveStream answers one subscribe request with the next scripted
+// connection. It reports whether the connection stays in request mode.
+func (s *Server) serveStream(conn net.Conn, r *bufio.Reader, in incoming) bool {
+	s.mu.Lock()
+	var sc StreamConn
+	used := s.streamNext >= len(s.streams)
+	if !used {
+		sc = s.streams[s.streamNext]
+		s.streamNext++
+	}
+	s.mu.Unlock()
+	if used {
+		return s.write(conn, withID(busyReply, in.req.ID, true))
+	}
+	if !s.write(conn, withID(sc.Reply, in.req.ID, true)) {
+		return false
+	}
+	var rep struct {
+		OK bool `json:"ok"`
+	}
+	_ = json.Unmarshal(sc.Reply, &rep)
+	if !rep.OK {
+		return sc.End == StreamHold // hold: back to request mode
+	}
+	for _, l := range sc.Lines {
+		if !s.write(conn, l) {
+			return false
+		}
+	}
+	if sc.End == StreamHold {
+		// Discard input until the peer or the server closes the connection.
+		for {
+			if _, err := r.ReadByte(); err != nil {
+				return false
+			}
+		}
+	}
+	return false
 }
