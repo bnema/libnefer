@@ -80,6 +80,7 @@ func TestProofInjectedFailure(t *testing.T) {
 	require.NoError(t, err)
 	pid, err := s.PID(ctx)
 	require.NoError(t, err)
+	require.Greater(t, pid, 1)
 	require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
 	_, err = c.State(ctx)
 	assert.Error(t, err)

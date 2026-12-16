@@ -53,7 +53,7 @@ func childEnv(base []string, root string) []string {
 		case strings.HasPrefix(k, "WAYLAND_"), strings.HasPrefix(k, "NEFERWL_"),
 			k == "DISPLAY", k == "DBUS_SESSION_BUS_ADDRESS",
 			k == "HOME", k == "XDG_RUNTIME_DIR", k == "XDG_STATE_HOME",
-			k == "XDG_CONFIG_HOME", k == "XDG_CACHE_HOME":
+			k == "XDG_CONFIG_HOME", k == "XDG_CACHE_HOME", k == "XDG_DATA_HOME":
 			continue
 		}
 		out = append(out, kv)
@@ -63,6 +63,7 @@ func childEnv(base []string, root string) []string {
 		"XDG_STATE_HOME="+filepath.Join(root, "state"),
 		"XDG_CONFIG_HOME="+filepath.Join(root, "config"),
 		"XDG_CACHE_HOME="+filepath.Join(root, "cache"),
+		"XDG_DATA_HOME="+filepath.Join(root, "data"),
 		"HOME="+filepath.Join(root, "home"),
 	)
 }
@@ -116,7 +117,7 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 		_ = os.RemoveAll(root)
 		return nil, err
 	}
-	for _, d := range []string{"rt", "state", "config", "cache", "home"} {
+	for _, d := range []string{"rt", "state", "config", "cache", "data", "home"} {
 		if err := os.Mkdir(filepath.Join(root, d), 0o700); err != nil {
 			return fail(err)
 		}
@@ -182,6 +183,9 @@ func (s *Session) PID(ctx context.Context) (int, error) {
 	}
 	for _, e := range list {
 		if e.ID == s.ID {
+			if e.PID <= 1 {
+				return 0, fmt.Errorf("headless: session %s has invalid pid %d", s.ID, e.PID)
+			}
 			return e.PID, nil
 		}
 	}

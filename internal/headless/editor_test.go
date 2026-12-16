@@ -2,6 +2,7 @@ package headless
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -84,4 +85,9 @@ func TestValidPath(t *testing.T) {
 	assert.NoError(t, validPath("/tmp/nvh-x/proof.txt"))
 	assert.ErrorIs(t, validPath("/tmp/a b/proof.txt"), control.ErrInvalidArgument)
 	assert.ErrorIs(t, validPath("/tmp/a;b"), control.ErrInvalidArgument)
+}
+
+func TestOpenEditorRejectsInvalidMark(t *testing.T) {
+	_, err := OpenEditor(context.Background(), nil, &Session{Root: "/tmp/x"}, "bad mark", "/tmp/x/f")
+	assert.ErrorIs(t, err, control.ErrInvalidArgument)
 }

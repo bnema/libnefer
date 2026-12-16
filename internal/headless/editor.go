@@ -59,6 +59,9 @@ func readReady(f *os.File, deadline time.Time) error {
 // OpenEditor spawns nvim in foot under mark, waits for the window to map and
 // for nvim's UIEnter signal, and returns the window.
 func OpenEditor(ctx context.Context, c *control.Client, s *Session, mark, file string) (control.Window, error) {
+	if !control.ValidMarkName(mark) {
+		return control.Window{}, fmt.Errorf("headless: invalid mark %q: %w", mark, control.ErrInvalidArgument)
+	}
 	if err := validPath(file); err != nil {
 		return control.Window{}, err
 	}
