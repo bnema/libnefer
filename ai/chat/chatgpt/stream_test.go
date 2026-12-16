@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"bnema.dev/libnefer/ai"
 	aimocks "bnema.dev/libnefer/ai/internal/mocks/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -255,4 +257,140 @@ func TestStreamCancelWithoutReader(t *testing.T) {
 	cancel()
 	evs := collect(t, ch)
 	assert.Equal(t, ai.Done{Err: context.Canceled}, evs[len(evs)-1])
+}
+
+// streamOf serves the given SSE payloads and returns the events of a Stream call.
+func streamOf(t *testing.T, frames ...string) []ai.Event {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, f := range frames {
+			writeSSE(w, f)
+		}
+	}))
+	defer srv.Close()
+	ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{Model: "m"})
+	require.NoError(t, err)
+	return collect(t, ch)
+}
+
+func lastDone(t *testing.T, evs []ai.Event) ai.Done {
+	t.Helper()
+	d, ok := evs[len(evs)-1].(ai.Done)
+	require.True(t, ok)
+	return d
+}
+
+const (
+	fcAdded = `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"c1","name":"read"}}`
+	done    = `{"type":"response.completed","response":{"status":"completed"}}`
+)
+
+func fcDelta(s string) string {
+	b, _ := json.Marshal(s)
+	return `{"type":"response.function_call_arguments.delta","output_index":0,"delta":` + string(b) + `}`
+}
+
+func fcDone(args string) string {
+	b, _ := json.Marshal(args)
+	return `{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"c1","name":"read","arguments":` + string(b) + `}}`
+}
+
+func TestStreamToolArgsValidation(t *testing.T) {
+	for name, args := range map[string]string{
+		"truncated json": `{"path":`,
+		"array":          `[1]`,
+		"scalar":         `"x"`,
+		"trailing":       `{} {}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			evs := streamOf(t, fcAdded, fcDelta(args), fcDone(""), done)
+			for _, ev := range evs {
+				_, isCall := ev.(ai.ToolCallEvent)
+				assert.False(t, isCall, "no tool call for malformed args")
+			}
+			d := lastDone(t, evs)
+			require.ErrorIs(t, d.Err, sse.ErrToolArgs)
+			assert.NotContains(t, d.Err.Error(), "path")
+		})
+	}
+	for name, frames := range map[string][]string{
+		"none":  {fcAdded, fcDone(""), done},
+		"blank": {fcAdded, fcDelta(" "), fcDone(""), done},
+	} {
+		t.Run("empty "+name, func(t *testing.T) {
+			evs := streamOf(t, frames...)
+			call, ok := evs[0].(ai.ToolCallEvent)
+			require.True(t, ok)
+			assert.JSONEq(t, `{}`, string(call.Call.Args))
+		})
+	}
+}
+
+func TestStreamToolArgsReconcile(t *testing.T) {
+	// The complete final arguments win when no deltas were streamed.
+	evs := streamOf(t, fcAdded, fcDone(`{"a":1}`), done)
+	assert.JSONEq(t, `{"a":1}`, string(evs[0].(ai.ToolCallEvent).Call.Args))
+	// Identical deltas and final agree.
+	evs = streamOf(t, fcAdded, fcDelta(`{"a":`), fcDelta(`1}`), fcDone(`{"a":1}`), done)
+	assert.JSONEq(t, `{"a":1}`, string(evs[0].(ai.ToolCallEvent).Call.Args))
+	// A mismatch is an error and yields no call.
+	evs = streamOf(t, fcAdded, fcDelta(`{"a":1}`), fcDone(`{"a":2}`), done)
+	assert.ErrorIs(t, lastDone(t, evs).Err, sse.ErrProtocol)
+	for _, ev := range evs {
+		_, isCall := ev.(ai.ToolCallEvent)
+		assert.False(t, isCall)
+	}
+}
+
+func TestStreamToolArgsTooLarge(t *testing.T) {
+	big := strings.Repeat("a", 5<<20)
+	evs := streamOf(t, fcAdded, fcDelta(big), done)
+	assert.ErrorIs(t, lastDone(t, evs).Err, sse.ErrToolArgsSize)
+	evs = streamOf(t, fcAdded, fcDone(big), done)
+	assert.ErrorIs(t, lastDone(t, evs).Err, sse.ErrToolArgsSize)
+}
+
+func TestStreamProtocolErrors(t *testing.T) {
+	for name, frames := range map[string][]string{
+		"malformed event":   {`{"type":"response.output_text.delta","delta":`},
+		"not json":          {`oops`},
+		"call without id":   {`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","name":"read"}}`},
+		"open call at done": {fcAdded, done},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.ErrorIs(t, lastDone(t, streamOf(t, frames...)).Err, sse.ErrProtocol)
+		})
+	}
+}
+
+func TestStreamTerminalStatus(t *testing.T) {
+	d := lastDone(t, streamOf(t, `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`))
+	require.ErrorIs(t, d.Err, ErrIncomplete)
+	assert.Contains(t, d.Err.Error(), "max_output_tokens")
+	assert.NotErrorIs(t, d.Err, io.ErrUnexpectedEOF)
+
+	d = lastDone(t, streamOf(t, `{"type":"response.incomplete","response":{"incomplete_details":{"reason":"Bearer secret"}}}`))
+	require.ErrorIs(t, d.Err, ErrIncomplete)
+	assert.NotContains(t, d.Err.Error(), "secret")
+
+	d = lastDone(t, streamOf(t, `{"type":"response.completed","response":{"status":"failed"}}`))
+	assert.ErrorIs(t, d.Err, ErrNotCompleted)
+	d = lastDone(t, streamOf(t, `{"type":"response.done","response":{"status":"cancelled"}}`))
+	assert.ErrorIs(t, d.Err, ErrNotCompleted)
+}
+
+func TestStreamUsageOnlyWhenSupplied(t *testing.T) {
+	evs := streamOf(t, `{"type":"response.completed","response":{}}`)
+	assert.Equal(t, []ai.Event{ai.Done{}}, evs)
+	evs = streamOf(t, `{"type":"response.completed","response":{"usage":{"input_tokens":0,"output_tokens":0}}}`)
+	assert.Equal(t, []ai.Event{ai.Usage{}, ai.Done{}}, evs)
+	// Failures send no usage.
+	evs = streamOf(t, `{"type":"error","error":{"code":"x"}}`)
+	require.Len(t, evs, 1)
+}
+
+func TestStreamErrorCodeIsNotEchoed(t *testing.T) {
+	d := lastDone(t, streamOf(t, `{"type":"error","error":{"code":"Bearer sk-secret"}}`))
+	require.Error(t, d.Err)
+	assert.NotContains(t, d.Err.Error(), "secret")
 }

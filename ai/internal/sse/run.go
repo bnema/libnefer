@@ -59,6 +59,9 @@ func run(ctx context.Context, label string, body io.ReadCloser, h Handler, out c
 			return false
 		}
 		d, err := h.Event(ev, send)
+		if ctx.Err() != nil {
+			return false
+		}
 		if err != nil {
 			herr = err
 			return false

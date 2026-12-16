@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"bnema.dev/libnefer/ai"
 	aimocks "bnema.dev/libnefer/ai/internal/mocks/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -247,4 +249,158 @@ func TestStreamCancelWithoutReader(t *testing.T) {
 func stacks() string {
 	buf := make([]byte, 1<<16)
 	return string(buf[:runtime.Stack(buf, true)])
+}
+
+// streamOf serves the given SSE frames (event name, data) and returns the
+// events of a Stream call.
+func streamOf(t *testing.T, req ai.ChatRequest, frames ...[2]string) []ai.Event {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, f := range frames {
+			writeSSE(w, f[0], f[1])
+		}
+	}))
+	defer srv.Close()
+	req.Model = "m"
+	ch, err := newChat(t, srv).Stream(context.Background(), req)
+	require.NoError(t, err)
+	return collect(t, ch)
+}
+
+func lastDone(t *testing.T, evs []ai.Event) ai.Done {
+	t.Helper()
+	d, ok := evs[len(evs)-1].(ai.Done)
+	require.True(t, ok)
+	return d
+}
+
+func toolFrames(args ...string) [][2]string {
+	f := [][2]string{{"content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"c1","name":"Bash","input":{}}}`}}
+	for _, a := range args {
+		b, _ := json.Marshal(a)
+		f = append(f, [2]string{"content_block_delta", `{"index":0,"delta":{"type":"input_json_delta","partial_json":` + string(b) + `}}`})
+	}
+	return append(f, [2]string{"content_block_stop", `{"index":0}`})
+}
+
+func TestStreamToolArgsValidation(t *testing.T) {
+	req := ai.ChatRequest{Tools: []ai.Tool{{Name: "bash"}}}
+	stop := [2]string{"message_stop", `{}`}
+	for name, args := range map[string][]string{
+		"truncated json": {`{"cmd":`},
+		"array":          {`[1]`},
+		"scalar":         {`"x"`},
+		"trailing":       {`{} {}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			evs := streamOf(t, req, append(toolFrames(args...), stop)...)
+			for _, ev := range evs {
+				_, isCall := ev.(ai.ToolCallEvent)
+				assert.False(t, isCall, "no tool call for malformed args")
+			}
+			d := lastDone(t, evs)
+			require.ErrorIs(t, d.Err, sse.ErrToolArgs)
+			assert.NotContains(t, d.Err.Error(), "cmd")
+		})
+	}
+	for name, args := range map[string][]string{"none": nil, "blank": {"  "}} {
+		t.Run("empty "+name, func(t *testing.T) {
+			evs := streamOf(t, req, append(toolFrames(args...), stop)...)
+			call, ok := evs[0].(ai.ToolCallEvent)
+			require.True(t, ok)
+			assert.JSONEq(t, `{}`, string(call.Call.Args))
+			assert.Equal(t, ai.Done{}, lastDone(t, evs))
+		})
+	}
+}
+
+func TestStreamToolArgsTooLarge(t *testing.T) {
+	chunk := strings.Repeat("a", 1<<20)
+	args := []string{`{"k":"`}
+	for i := 0; i < 5; i++ {
+		args = append(args, chunk)
+	}
+	evs := streamOf(t, ai.ChatRequest{Tools: []ai.Tool{{Name: "bash"}}}, append(toolFrames(args...), [2]string{"message_stop", `{}`})...)
+	assert.ErrorIs(t, lastDone(t, evs).Err, sse.ErrToolArgsSize)
+}
+
+func TestStreamProtocolErrors(t *testing.T) {
+	for name, frames := range map[string][][2]string{
+		"malformed delta":         {{"content_block_delta", `{"index":`}},
+		"malformed message_start": {{"message_start", `nope`}},
+		"tool without id":         {{"content_block_start", `{"index":0,"content_block":{"type":"tool_use","name":"Bash"}}`}},
+		"open tool at stop":       {{"content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"c1","name":"Bash"}}`}, {"message_stop", `{}`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := lastDone(t, streamOf(t, ai.ChatRequest{}, frames...))
+			assert.ErrorIs(t, d.Err, sse.ErrProtocol)
+		})
+	}
+}
+
+func TestStreamUsage(t *testing.T) {
+	// Prompt total = input + cache read + cache creation; later events refresh.
+	evs := streamOf(t, ai.ChatRequest{},
+		[2]string{"message_start", `{"message":{"usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":100,"cache_creation_input_tokens":5}}}`},
+		[2]string{"message_delta", `{"usage":{"output_tokens":7}}`},
+		[2]string{"message_stop", `{}`})
+	assert.Equal(t, []ai.Event{ai.Usage{InputTokens: 115, OutputTokens: 7}, ai.Done{}}, evs)
+
+	// No usage supplied: none emitted.
+	evs = streamOf(t, ai.ChatRequest{}, [2]string{"message_stop", `{}`})
+	assert.Equal(t, []ai.Event{ai.Done{}}, evs)
+
+	// A failure sends no usage.
+	evs = streamOf(t, ai.ChatRequest{},
+		[2]string{"message_start", `{"message":{"usage":{"input_tokens":10}}}`},
+		[2]string{"error", `{"error":{"type":"overloaded_error"}}`})
+	require.Len(t, evs, 1)
+	assert.Error(t, lastDone(t, evs).Err)
+}
+
+func TestStreamErrorCodeIsNotEchoed(t *testing.T) {
+	evs := streamOf(t, ai.ChatRequest{}, [2]string{"error", `{"error":{"type":"Bearer sk-secret"}}`})
+	d := lastDone(t, evs)
+	require.Error(t, d.Err)
+	assert.NotContains(t, d.Err.Error(), "secret")
+}
+
+func TestStreamToolNameMapping(t *testing.T) {
+	tools := []ai.Tool{{Name: "bash"}, {Name: "custom"}}
+	start := func(name string) [2]string {
+		return [2]string{"content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"c","name":"` + name + `"}}`}
+	}
+	for wire, want := range map[string]string{"Bash": "bash", "bash": "bash", "BASH": "bash", "custom": "custom", "Custom": "custom", "Other": "Other"} {
+		evs := streamOf(t, ai.ChatRequest{Tools: tools}, start(wire), [2]string{"content_block_stop", `{"index":0}`}, [2]string{"message_stop", `{}`})
+		call, ok := evs[0].(ai.ToolCallEvent)
+		require.True(t, ok, wire)
+		assert.Equal(t, want, call.Call.Name, wire)
+	}
+}
+
+func TestNameLookupPrefersExactMatch(t *testing.T) {
+	// "Read" and "reading" differ on the wire, but "READ"-style folding must
+	// not hide an exact match.
+	n := newNameLookup([]ai.Tool{{Name: "read"}, {Name: "Read2"}, {Name: "read2"}})
+	assert.Equal(t, "read", n.local("Read"))
+	assert.Equal(t, "Read2", n.local("Read2"), "exact match wins")
+	assert.Equal(t, "read2", n.local("read2"), "exact match wins")
+	assert.Equal(t, "READ2", n.local("READ2"), "ambiguous fold is left alone")
+}
+
+func TestBuildRequestRejectsWireNameCollisions(t *testing.T) {
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: testToken}, nil)
+	c := New(Options{Creds: creds})
+	for name, tools := range map[string][]ai.Tool{
+		"alias vs canonical": {{Name: "read"}, {Name: "Read"}},
+		"alias vs alias":     {{Name: "Bash"}, {Name: "bash"}},
+		"duplicate":          {{Name: "x"}, {Name: "x"}},
+		"empty":              {{Name: ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := c.buildRequest(context.Background(), ai.ChatRequest{Model: "m", Tools: tools})
+			assert.Error(t, err)
+		})
+	}
 }

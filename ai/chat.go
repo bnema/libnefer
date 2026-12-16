@@ -73,7 +73,10 @@ type TextDelta struct{ Text string }
 // ToolCallEvent is a complete tool call (arguments fully assembled).
 type ToolCallEvent struct{ Call ToolCall }
 
-// Usage reports token counts.
+// Usage reports token counts for one response. InputTokens is the total prompt
+// size: for Claude it includes cache-read and cache-creation tokens. It is sent
+// at most once, only when the provider supplied usage, and never after an
+// error.
 type Usage struct{ InputTokens, OutputTokens int }
 
 // Done ends the stream; Err is nil on success.

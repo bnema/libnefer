@@ -92,6 +92,9 @@ func encodeRequest(req ai.ChatRequest) (*request, error) {
 		out.System = append(out.System, textBlock{Type: "text", Text: req.System, CacheControl: ephemeral()})
 	}
 
+	if err := checkTools(req.Tools); err != nil {
+		return nil, err
+	}
 	for _, t := range req.Tools {
 		schema := t.Schema
 		if len(schema) == 0 {
@@ -248,4 +251,60 @@ func encodeToolResultContent(parts []ai.Part) (json.RawMessage, error) {
 		}
 	}
 	return json.Marshal(arr)
+}
+
+// checkTools rejects tools that cannot be told apart on the wire: an empty
+// name, or two tools sharing one wire name (for example "read" and "Read" both
+// become "Read"). The reverse mapping would be ambiguous otherwise.
+func checkTools(tools []ai.Tool) error {
+	seen := make(map[string]struct{}, len(tools))
+	for _, t := range tools {
+		if t.Name == "" {
+			return fmt.Errorf("claude: tool name is required")
+		}
+		wire := toClaudeCodeToolName(t.Name)
+		if _, dup := seen[wire]; dup {
+			return fmt.Errorf("claude: tools collide on wire name %q", wire)
+		}
+		seen[wire] = struct{}{}
+	}
+	return nil
+}
+
+// nameLookup maps wire tool names back to the caller's names. It is built
+// before streaming starts and never mutated, so the stream goroutine can read
+// it without sharing the caller's request.
+type nameLookup struct {
+	exact  map[string]string // wire name -> local name
+	folded map[string]string // lower-case wire name -> local name, unique only
+}
+
+func newNameLookup(tools []ai.Tool) nameLookup {
+	n := nameLookup{exact: make(map[string]string, len(tools)), folded: make(map[string]string, len(tools))}
+	ambiguous := map[string]bool{}
+	for _, t := range tools {
+		wire := toClaudeCodeToolName(t.Name)
+		n.exact[wire] = t.Name
+		key := strings.ToLower(wire)
+		if prev, ok := n.folded[key]; ok && prev != t.Name {
+			ambiguous[key] = true
+		}
+		n.folded[key] = t.Name
+	}
+	for key := range ambiguous {
+		delete(n.folded, key)
+	}
+	return n
+}
+
+// local returns the caller's name for a wire name: an exact match first, then
+// a case-insensitive one when it is unambiguous; otherwise the name unchanged.
+func (n nameLookup) local(wire string) string {
+	if l, ok := n.exact[wire]; ok {
+		return l
+	}
+	if l, ok := n.folded[strings.ToLower(wire)]; ok {
+		return l
+	}
+	return wire
 }

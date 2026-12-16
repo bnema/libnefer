@@ -72,79 +72,125 @@ type callAcc struct {
 	args     strings.Builder
 }
 
+// Terminal failures other than transport errors, distinguishable with
+// errors.Is. They carry no provider text.
+var (
+	// ErrIncomplete reports a response the model did not finish
+	// (response.incomplete, for example a token limit).
+	ErrIncomplete = errors.New("response incomplete")
+	// ErrNotCompleted reports a terminal event whose status is not "completed".
+	ErrNotCompleted = errors.New("response did not complete")
+)
+
+// event is the union of the Responses stream payload fields used here.
+type event struct {
+	Type        string `json:"type"`
+	OutputIndex int    `json:"output_index"`
+	Delta       string `json:"delta"`
+	Item        struct {
+		Type      string `json:"type"`
+		CallID    string `json:"call_id"`
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"item"`
+	Response struct {
+		Status string `json:"status"`
+		Usage  *struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+		IncompleteDetails struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	} `json:"response"`
+	Code  string `json:"code"`
+	Error struct {
+		Code string `json:"code"`
+	} `json:"error"`
+}
+
 // run streams body as chat events; sse.Run owns body and the delivery rules.
 func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 	var (
 		calls = map[int]*callAcc{}
-		usage ai.Usage
+		usage *ai.Usage
 	)
 	return sse.Run(ctx, "chatgpt", body, sse.Handler{
 		Event: func(ev sse.Event, send func(ai.Event) bool) (bool, error) {
-			var p struct {
-				Type        string `json:"type"`
-				OutputIndex int    `json:"output_index"`
-				Delta       string `json:"delta"`
-				Item        struct {
-					Type      string `json:"type"`
-					CallID    string `json:"call_id"`
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"item"`
-				Response struct {
-					Usage struct {
-						InputTokens  int `json:"input_tokens"`
-						OutputTokens int `json:"output_tokens"`
-					} `json:"usage"`
-					Error struct {
-						Code string `json:"code"`
-					} `json:"error"`
-				} `json:"response"`
-				Code  string `json:"code"`
-				Error struct {
-					Code string `json:"code"`
-				} `json:"error"`
-			}
-			if json.Unmarshal([]byte(ev.Data), &p) != nil {
-				return false, nil
+			var p event
+			if err := json.Unmarshal([]byte(ev.Data), &p); err != nil {
+				return false, fmt.Errorf("%w: malformed event", sse.ErrProtocol)
 			}
 			switch p.Type {
 			case "response.output_item.added":
 				if p.Item.Type == "function_call" {
+					if p.Item.CallID == "" || p.Item.Name == "" {
+						return false, fmt.Errorf("%w: function_call without call_id or name", sse.ErrProtocol)
+					}
 					calls[p.OutputIndex] = &callAcc{id: p.Item.CallID, name: p.Item.Name}
 				}
 			case "response.output_text.delta":
 				send(ai.TextDelta{Text: p.Delta})
 			case "response.function_call_arguments.delta":
 				if a, ok := calls[p.OutputIndex]; ok {
+					if a.args.Len()+len(p.Delta) > sse.MaxToolArgs {
+						return false, sse.ErrToolArgsSize
+					}
 					a.args.WriteString(p.Delta)
 				}
 			case "response.output_item.done":
-				if a, ok := calls[p.OutputIndex]; ok {
-					delete(calls, p.OutputIndex)
-					args := a.args.String()
-					if args == "" {
-						args = p.Item.Arguments
-					}
-					raw := json.RawMessage(args)
-					if len(raw) == 0 || !json.Valid(raw) {
-						raw = json.RawMessage("{}")
-					}
-					send(ai.ToolCallEvent{Call: ai.ToolCall{ID: a.id, Name: a.name, Args: raw}})
+				a, ok := calls[p.OutputIndex]
+				if !ok {
+					break
 				}
+				delete(calls, p.OutputIndex)
+				acc, final := a.args.String(), p.Item.Arguments
+				if len(final) > sse.MaxToolArgs {
+					return false, sse.ErrToolArgsSize
+				}
+				// The complete final arguments win when present; streamed
+				// fragments that disagree with them are a protocol error.
+				if final != "" && acc != "" && final != acc {
+					return false, fmt.Errorf("%w: tool arguments differ from their deltas", sse.ErrProtocol)
+				}
+				if final == "" {
+					final = acc
+				}
+				args, err := sse.ToolArgs(final)
+				if err != nil {
+					return false, err
+				}
+				send(ai.ToolCallEvent{Call: ai.ToolCall{ID: a.id, Name: a.name, Args: args}})
 			case "response.completed", "response.done":
-				usage = ai.Usage{InputTokens: p.Response.Usage.InputTokens, OutputTokens: p.Response.Usage.OutputTokens}
+				if p.Response.Status != "" && p.Response.Status != "completed" {
+					return false, fmt.Errorf("%w: status %q", ErrNotCompleted, sse.SafeCode(p.Response.Status))
+				}
+				if len(calls) > 0 {
+					return false, fmt.Errorf("%w: response completed with an unfinished function call", sse.ErrProtocol)
+				}
+				if u := p.Response.Usage; u != nil {
+					usage = &ai.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
+				}
 				return true, nil
+			case "response.incomplete":
+				if r := sse.SafeCode(p.Response.IncompleteDetails.Reason); r != "" {
+					return false, fmt.Errorf("%w: %s", ErrIncomplete, r)
+				}
+				return false, ErrIncomplete
 			case "response.failed":
-				return false, errors.New("response failed: " + p.Response.Error.Code)
+				return false, errors.New("response failed: " + sse.SafeCode(p.Response.Error.Code))
 			case "error":
 				code := p.Error.Code
 				if code == "" {
 					code = p.Code
 				}
-				return false, errors.New("stream error: " + code)
+				return false, errors.New("stream error: " + sse.SafeCode(code))
 			}
 			return false, nil
 		},
-		Usage: func() *ai.Usage { return &usage },
+		Usage: func() *ai.Usage { return usage },
 	})
 }
