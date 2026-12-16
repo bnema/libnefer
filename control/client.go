@@ -22,6 +22,10 @@ const (
 
 type dialConfig struct {
 	runtimeDir string
+
+	backoffInitial, backoffMax time.Duration
+	backoffAttempts            int
+	backoffSet                 bool
 }
 
 // Option configures Dial.
@@ -149,22 +153,31 @@ func checkSessionPath(runtimeDir string, sid SessionID) (string, error) {
 	return path, nil
 }
 
-// Dial connects to the session id and performs the hello handshake. The
-// runtime directory must be an absolute path.
-func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, error) {
+// resolveSession parses id, applies opts and checks the runtime directory.
+func resolveSession(id string, opts []Option) (dialConfig, SessionID, error) {
 	sid, err := ParseSessionID(id)
 	if err != nil {
-		return nil, err
+		return dialConfig{}, "", err
 	}
 	cfg := dialConfig{runtimeDir: os.Getenv("XDG_RUNTIME_DIR")}
 	for _, o := range opts {
 		o(&cfg)
 	}
 	if cfg.runtimeDir == "" {
-		return nil, fmt.Errorf("%w: no runtime directory", ErrSessionNotFound)
+		return dialConfig{}, "", fmt.Errorf("%w: no runtime directory", ErrSessionNotFound)
 	}
 	if !filepath.IsAbs(cfg.runtimeDir) {
-		return nil, fmt.Errorf("%w: runtime directory %q is not absolute", ErrInvalidArgument, cfg.runtimeDir)
+		return dialConfig{}, "", fmt.Errorf("%w: runtime directory %q is not absolute", ErrInvalidArgument, cfg.runtimeDir)
+	}
+	return cfg, sid, nil
+}
+
+// Dial connects to the session id and performs the hello handshake. The
+// runtime directory must be an absolute path.
+func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, error) {
+	cfg, sid, err := resolveSession(id, opts)
+	if err != nil {
+		return nil, err
 	}
 	path, err := checkSessionPath(cfg.runtimeDir, sid)
 	if err != nil {
