@@ -1,3 +1,5 @@
+//go:build unix
+
 // Command headless-editor starts an isolated NeferWL session, types a marker
 // into nvim, saves it and writes a screenshot of the editor.
 package main
