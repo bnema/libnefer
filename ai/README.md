@@ -48,10 +48,16 @@ stored as `"anthropic"`, `ai.ChatGPT` as `"chatgpt"`; see `filestore.Key`), so
 an existing nefervox `auth.json` works as is. Pass `ai.Provider` values, never
 the raw keys.
 
+Share one `oauth.Source` per provider and store: build it once and pass it to
+every adapter and goroutine. It serializes refreshes, so concurrent callers
+cause one token request. Several Sources over one store (two processes) also
+work: a refresh that fails because another one already rotated the refresh
+token falls back to the newer saved token.
+
 ## Stream a Claude reply with an image and a tool
 
 ```go
-creds := &oauth.Source{
+creds := &oauth.Source{ // one per provider, reused everywhere
 	Store:    store,
 	Provider: ai.Claude,
 	Client:   oauth.Client{Provider: anthropicoauth.Provider},

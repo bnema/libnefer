@@ -60,7 +60,7 @@ func TestContractRefreshFailureReturnsStaleTokenAndLogsNoSecrets(t *testing.T) {
 
 	var logs bytes.Buffer
 	store := aimocks.NewMockCredentialStore(t)
-	store.EXPECT().Get(ai.Provider("claude")).Return(expiredLogin(), nil).Once()
+	store.EXPECT().Get(ai.Provider("claude")).Return(expiredLogin(), nil).Times(2) // read, then re-read after the failed refresh
 	src := &Source{
 		Store: store, Provider: "claude", Client: Client{TokenURL: srv.URL},
 		Log: slog.New(slog.NewJSONHandler(&logs, nil)),
@@ -109,7 +109,7 @@ func TestContractRefreshErrorBodyEchoingTokenIsNotLeaked(t *testing.T) {
 	// Same through the source, with JSON bodies and the logger.
 	var logs bytes.Buffer
 	store := aimocks.NewMockCredentialStore(t)
-	store.EXPECT().Get(ai.Provider("claude")).Return(expiredLogin(), nil).Once()
+	store.EXPECT().Get(ai.Provider("claude")).Return(expiredLogin(), nil).Times(2) // read, then re-read after the failed refresh
 	src := &Source{Store: store, Provider: "claude", Client: Client{TokenURL: srv.URL}, Log: slog.New(slog.NewTextHandler(&logs, nil))}
 	_, err = src.Credential(context.Background())
 	require.NoError(t, err)

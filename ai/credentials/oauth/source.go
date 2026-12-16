@@ -27,16 +27,28 @@ type Source struct {
 
 var _ ai.CredentialSource = (*Source)(nil)
 
-// LoggedIn reports, without network, whether a login is stored.
+// LoggedIn reports, without network, whether a usable login is stored. An
+// expired token with a refresh token still counts: Credential can renew it.
+// An expired token without one returns ai.ErrLoginExpired.
 func (s *Source) LoggedIn() error {
 	c, err := s.Store.Get(s.Provider)
 	if errors.Is(err, ai.ErrNotLoggedIn) || err == nil && c.OAuth == nil {
 		return s.notLoggedIn()
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if c.OAuth.Expired(s.Client.now()) && c.OAuth.RefreshToken == "" {
+		return s.expired()
+	}
+	return nil
 }
 
-// Credential returns a usable token.
+// Credential returns a usable token. Share one Source per provider and store:
+// it serializes refreshes, so concurrent callers cause one token request.
+// Several Sources over the same store are safe too: when a refresh fails
+// because another one already rotated the refresh token, the newer saved token
+// is used.
 func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -48,23 +60,41 @@ func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 		return ai.Credential{}, err
 	}
 	tok := *c.OAuth
-	if tok.Expired(s.Client.now()) && tok.RefreshToken == "" {
-		return ai.Credential{}, fmt.Errorf("%w: no refresh token", ai.ErrLoginExpired)
+	if !tok.Expired(s.Client.now()) {
+		return s.credential(tok), nil
 	}
-	if tok.Expired(s.Client.now()) {
-		next, err := s.Client.Refresh(ctx, tok)
-		if err != nil {
-			s.log().Warn("token refresh failed, using the stale token", "provider", string(s.Provider), "error", err.Error())
-			// The stale token gets a 401, which asks for a new login.
-			return ai.Credential{AccessToken: tok.AccessToken, AccountID: tok.AccountID}, nil
-		}
-		// Providers may rotate refresh tokens: an unsaved one ends the login.
-		if err := s.Store.Put(s.Provider, ai.StoredCredential{OAuth: &next}); err != nil {
-			return ai.Credential{}, fmt.Errorf("save refreshed token: %w", err)
-		}
-		tok = next
+	if tok.RefreshToken == "" {
+		return ai.Credential{}, s.expired()
 	}
-	return ai.Credential{AccessToken: tok.AccessToken, AccountID: tok.AccountID}, nil
+	next, err := s.Client.Refresh(ctx, tok)
+	if err != nil {
+		if ctx.Err() != nil {
+			// Not a provider failure: the caller gave up.
+			return ai.Credential{}, fmt.Errorf("refresh token: %w", ctx.Err())
+		}
+		// Another process or Source may have rotated the refresh token first,
+		// which makes ours invalid. Use what it saved.
+		if again, gerr := s.Store.Get(s.Provider); gerr == nil && again.OAuth != nil &&
+			again.OAuth.AccessToken != tok.AccessToken && !again.OAuth.Expired(s.Client.now()) {
+			return s.credential(*again.OAuth), nil
+		}
+		s.log().Warn("token refresh failed, using the stale token", "provider", string(s.Provider), "error", err.Error())
+		// The stale token gets a 401, which asks for a new login.
+		return s.credential(tok), nil
+	}
+	// Providers may rotate refresh tokens: an unsaved one ends the login.
+	if err := s.Store.Put(s.Provider, ai.StoredCredential{OAuth: &next}); err != nil {
+		return ai.Credential{}, fmt.Errorf("save refreshed token: %w", err)
+	}
+	return s.credential(next), nil
+}
+
+func (s *Source) credential(t ai.OAuthToken) ai.Credential {
+	return ai.Credential{Provider: s.Provider, AccessToken: t.AccessToken, AccountID: t.AccountID}
+}
+
+func (s *Source) expired() error {
+	return fmt.Errorf("%w: no refresh token, run %s login %s", ai.ErrLoginExpired, appName(s.AppName), s.Provider)
 }
 
 func (s *Source) log() *slog.Logger {

@@ -84,7 +84,7 @@ func TestLoginAndRefreshWire(t *testing.T) {
 	})).Return(nil).Once()
 	credential, err := (&oauth.Source{Store: store, Provider: ai.Provider("anthropic"), Client: oauth.Client{Provider: Provider, TokenURL: srv.URL}}).Credential(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, ai.Credential{AccessToken: "new"}, credential)
+	assert.Equal(t, ai.Credential{Provider: "anthropic", AccessToken: "new"}, credential)
 	assert.Equal(t, 2, calls)
 }
 
