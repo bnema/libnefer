@@ -557,3 +557,24 @@ func TestStreamErrorIsTyped(t *testing.T) {
 	require.ErrorAs(t, d.Err, &se)
 	assert.Empty(t, se.Code)
 }
+
+func TestStreamFailedResponseIsTyped(t *testing.T) {
+	d := lastDone(t, streamOf(t, `{"type":"response.failed","response":{"error":{"code":"model_not_available"}}}`))
+	var se *ai.StreamError
+	require.ErrorAs(t, d.Err, &se)
+	assert.Equal(t, "model_not_available", se.Code)
+}
+
+func TestStreamFunctionCallDoneIdentity(t *testing.T) {
+	// Repeated done, with and without a prior added.
+	for name, frames := range map[string][]string{
+		"repeated after added": {fcAdded, fcDone("{}"), fcDone("{}"), done},
+		"repeated no added":    {fcDone("{}"), fcDone("{}"), done},
+		"different call_id": {fcAdded,
+			`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"other","name":"read","arguments":"{}"}}`, done},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.ErrorIs(t, lastDone(t, streamOf(t, frames...)).Err, sse.ErrProtocol)
+		})
+	}
+}

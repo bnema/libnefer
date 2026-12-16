@@ -237,13 +237,16 @@ func reconcileMIME(data []byte, declared string) string {
 func encodeToolResultContent(parts []ai.Part) (json.RawMessage, error) {
 	var sb strings.Builder
 	onlyText := true
-	for i, p := range parts {
+	for _, p := range parts {
 		t, ok := p.(ai.Text)
 		if !ok {
 			onlyText = false
 			break
 		}
-		if i > 0 {
+		if t.Text == "" {
+			continue
+		}
+		if sb.Len() > 0 {
 			sb.WriteString("\n")
 		}
 		sb.WriteString(t.Text)

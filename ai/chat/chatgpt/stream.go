@@ -24,7 +24,9 @@ var _ ai.Chat = (*Chat)(nil)
 // Stream sends req and streams the response. HTTP 401 returns
 // ai.ErrLoginExpired and other non-200 statuses return *ai.HTTPError; response
 // bodies are never included in errors. Once streaming, the channel is closed
-// after a final Done; cancelling ctx ends it with Done{Err: ctx.Err()}.
+// after a final Done; cancelling ctx ends it with Done{Err: ctx.Err()}. An
+// incomplete response is ai.ErrIncomplete; a provider error event in
+// mid-stream is an *ai.StreamError.
 func (c *Chat) Stream(ctx context.Context, req ai.ChatRequest) (<-chan ai.Event, error) {
 	httpReq, err := c.buildRequest(ctx, req)
 	if err != nil {
@@ -89,8 +91,9 @@ type event struct {
 // run streams body as chat events; sse.Run owns body and the delivery rules.
 func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 	var (
-		calls = map[int]*callAcc{}
-		usage *ai.Usage
+		calls   = map[int]*callAcc{}
+		emitted = map[string]bool{}
+		usage   *ai.Usage
 	)
 	return sse.Run(ctx, "chatgpt", body, sse.Handler{
 		Event: func(ev sse.Event, send func(ai.Event) bool) (bool, error) {
@@ -119,6 +122,9 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 				}
 			case "response.output_item.done":
 				a, ok := calls[p.OutputIndex]
+				if ok && p.Item.CallID != "" && p.Item.CallID != a.id {
+					return false, fmt.Errorf("%w: function_call id differs from its added event", sse.ErrProtocol)
+				}
 				if !ok {
 					// No prior added event: build the call from the item.
 					if p.Item.Type != "function_call" {
@@ -129,6 +135,10 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 					}
 					a = &callAcc{id: p.Item.CallID, name: p.Item.Name}
 				}
+				if emitted[a.id] {
+					return false, fmt.Errorf("%w: function_call completed twice", sse.ErrProtocol)
+				}
+				emitted[a.id] = true
 				delete(calls, p.OutputIndex)
 				acc, final := a.args.String(), p.Item.Arguments
 				if len(final) > sse.MaxToolArgs {
@@ -166,7 +176,7 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 				}
 				return false, ai.ErrIncomplete
 			case "response.failed":
-				return false, errors.New("response failed: " + sse.SafeCode(p.Response.Error.Code))
+				return false, &ai.StreamError{Code: sse.SafeCode(p.Response.Error.Code)}
 			case "error":
 				code := p.Error.Code
 				if code == "" {

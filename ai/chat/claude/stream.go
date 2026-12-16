@@ -23,7 +23,9 @@ var _ ai.Chat = (*Chat)(nil)
 // Stream sends req and streams the response. HTTP 401 returns
 // ai.ErrLoginExpired and other non-200 statuses return *ai.HTTPError; response
 // bodies are never included in errors. Once streaming, the channel is closed
-// after a final Done; cancelling ctx ends it with Done{Err: ctx.Err()}.
+// after a final Done; cancelling ctx ends it with Done{Err: ctx.Err()}. A
+// truncated reply is ai.ErrIncomplete; a provider error event in mid-stream is
+// an *ai.StreamError.
 func (c *Chat) Stream(ctx context.Context, req ai.ChatRequest) (<-chan ai.Event, error) {
 	httpReq, err := c.buildRequest(ctx, req)
 	if err != nil {

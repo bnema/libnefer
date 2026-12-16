@@ -57,9 +57,8 @@ another process, the Source may still return a stale token, and the provider
 then yields `ai.ErrLoginExpired`: retry once on `ai.ErrLoginExpired` before
 asking the user to log in again.
 
-`filestore.DefaultPath` ignores a relative `XDG_STATE_HOME`, as the XDG
-specification requires (unlike nefervox's current resolver), and falls back to
-`~/.local/state`.
+`filestore.DefaultPath` ignores a relative `XDG_STATE_HOME`, per the XDG spec,
+and falls back to `~/.local/state`.
 
 ## Stream a Claude reply with an image and a tool
 
@@ -163,9 +162,11 @@ says the capability does not exist.
   `ai.ErrLoginExpired`. A redirect is never followed (it would forward the
   token) and surfaces as an `*ai.HTTPError` with the 3xx status.
 - Malformed or incomplete streams end with an error, never a half result: bad
-  tool arguments, a stream cut short (`io.ErrUnexpectedEOF`), or for an
-  incomplete response; Claude replies cut off by `max_tokens`, `pause_turn` or
-  `model_context_window_exceeded` do the same (both `ai.ErrIncomplete`).
+  tool arguments, a stream cut short (`io.ErrUnexpectedEOF`), or an incomplete
+  response: ChatGPT `response.incomplete`, or a Claude `stop_reason` of
+  `max_tokens`, `pause_turn` or `model_context_window_exceeded` (both
+  `ai.ErrIncomplete`). A provider error event in mid-stream is an
+  `*ai.StreamError`.
 - The adapters use private endpoints and send the request identity of the
   official clients (Claude Code, Codex CLI). The values were observed by zut and
   are kept as zut sends them. See the unknowns in CAPABILITIES.md.

@@ -273,3 +273,15 @@ func TestToolResultContentSkipsEmptyText(t *testing.T) {
 	require.Len(t, arr, 1)
 	assert.Equal(t, "image", arr[0].Type)
 }
+
+func TestToolResultTextOnlySkipsEmptyText(t *testing.T) {
+	for want, parts := range map[string][]ai.Part{
+		`"a\nb"`: {ai.Text{Text: "a"}, ai.Text{}, ai.Text{Text: "b"}},
+		`"a"`:    {ai.Text{}, ai.Text{Text: "a"}},
+		`""`:     {ai.Text{}, ai.Text{}},
+	} {
+		raw, err := encodeToolResultContent(parts)
+		require.NoError(t, err)
+		assert.JSONEq(t, want, string(raw))
+	}
+}
