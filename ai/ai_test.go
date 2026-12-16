@@ -2,6 +2,7 @@ package ai_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -69,6 +70,39 @@ func TestCredentialsRedacted(t *testing.T) {
 				t.Fatalf("no redaction marker in %q", out)
 			}
 		})
+	}
+}
+
+// A Credential nested in another struct must stay redacted when the whole
+// struct is serialized or logged: the log handlers only resolve LogValuer on
+// the top-level value and marshal the rest with encoding/json.
+func TestCredentialRedactedWhenNested(t *testing.T) {
+	const a, acc = "SENTINEL-ACCESS", "SENTINEL-ACCOUNT"
+	type holder struct {
+		Name string
+		Cred ai.Credential
+		Ptr  *ai.Credential
+		List []ai.Credential
+	}
+	c := ai.Credential{Provider: ai.Claude, AccessToken: a, AccountID: acc}
+	h := holder{Name: "n", Cred: c, Ptr: &c, List: []ai.Credential{c}}
+
+	raw, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(raw) + fmt.Sprintf("%v %+v %#v", h, h, h)
+	var buf bytes.Buffer
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("x", "h", h, slog.Any("p", &h))
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("x", "h", h)
+	out += buf.String()
+	for _, s := range []string{a, acc} {
+		if strings.Contains(out, s) {
+			t.Fatalf("leaked %q in %q", s, out)
+		}
+	}
+	if !strings.Contains(string(raw), `"[redacted]"`) {
+		t.Fatalf("json not redacted: %s", raw)
 	}
 }
 

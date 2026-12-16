@@ -1,3 +1,6 @@
+// Partly moved from nefervox (bnema.dev/nefervox), relicensed MIT by its owner:
+// the credential and transcription ports.
+
 package ai
 
 import (

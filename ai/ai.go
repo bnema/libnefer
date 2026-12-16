@@ -1,8 +1,12 @@
+// Partly moved from nefervox (bnema.dev/nefervox), relicensed MIT by its owner:
+// the credential types and their auth.json format.
+
 // Package ai is the provider-neutral domain for subscription-based AI
 // providers: identities, capabilities, errors and redacted credentials.
 package ai
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -141,6 +145,10 @@ func (Credential) String() string               { return redacted }
 func (Credential) GoString() string             { return redacted }
 func (Credential) LogValue() slog.Value         { return slog.StringValue(redacted) }
 func (c Credential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+
+// MarshalJSON redacts the credential, so a Credential nested in a logged or
+// serialized struct never leaks.
+func (Credential) MarshalJSON() ([]byte, error) { return json.Marshal(redacted) }
 
 // OAuthToken is a stored OAuth 2 token set. It never prints its secrets.
 // The JSON tags are the on-disk auth.json format shared with nefervox.

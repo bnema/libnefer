@@ -126,7 +126,11 @@ says the capability does not exist.
 ## Safety
 
 - `ai.Credential`, `ai.StoredCredential` and `ai.OAuthToken` print as
-  `[redacted]` with `%v`, `%+v`, `%#v`, `fmt` and `slog`.
+  `[redacted]` with `%v`, `%+v`, `%#v`, `fmt` and `slog`, and `ai.Credential`
+  also marshals to `"[redacted]"` in JSON. `ai.OAuthToken` and
+  `ai.StoredCredential` serialize in clear on purpose: that is the `auth.json`
+  format the store writes. Redaction does not cover unexported fields of your
+  own types that copy a token, or a secret you format yourself.
 - The token only travels in the `Authorization` header. The ChatGPT account id
   is sent in the `ChatGPT-Account-Id` header. Neither appears in URLs, request
   bodies or errors.
@@ -156,5 +160,5 @@ says the capability does not exist.
 
 ## License
 
-MIT, see the repository `LICENSE`. Code moved from nefervox and derived from
+MIT, see [LICENSE](LICENSE). Code moved from nefervox and derived from
 zut (MIT, © Patric Eckhart) is credited in [NOTICE](NOTICE).
