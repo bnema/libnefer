@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -463,4 +464,117 @@ func TestDialRuntimeDirChecks(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(other, "neferwl", "sessions"), filepath.Join(dir3, "neferwl", "sessions")))
 	_, err = control.Dial(context.Background(), d, "demo", control.WithRuntimeDir(dir3))
 	assert.ErrorIs(t, err, control.ErrSessionNotFound)
+}
+
+func TestQueuedCallWithEndedContextDoesNotTouchTransportOrCloseClient(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, tr := dialed(t)
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(
+			func(context.Context, control.Request) (control.Reply, error) {
+				close(entered)
+				<-release
+				return control.Reply{OK: true}, nil
+			}).Once()
+		first := make(chan error, 1)
+		go func() { _, err := c.State(context.Background()); first <- err }()
+		<-entered // the first call holds the turn
+
+		ctx, cancel := context.WithCancel(context.Background())
+		second := make(chan error, 1)
+		go func() { _, err := c.State(ctx); second <- err }()
+		synctest.Wait() // queued behind the first
+		cancel()
+		assert.ErrorIs(t, <-second, context.Canceled)
+
+		close(release)
+		require.NoError(t, <-first)
+
+		// Not closed: a later call goes through.
+		tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).Return(control.Reply{OK: true}, nil).Once()
+		_, err := c.State(context.Background())
+		assert.NoError(t, err)
+	})
+}
+
+func TestAlreadyEndedContextNeverReachesTransport(t *testing.T) {
+	c, _ := dialed(t) // any RoundTrip would fail the mock
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := c.State(ctx)
+	assert.ErrorIs(t, err, context.Canceled)
+	_, err = c.Type(ctx, "x")
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestCloseInterruptsInFlightCallWithoutWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, tr := dialed(t)
+		entered := make(chan struct{})
+		unblock := make(chan struct{})
+		tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(
+			func(context.Context, control.Request) (control.Reply, error) {
+				close(entered)
+				<-unblock
+				return control.Reply{}, errors.New("use of closed connection")
+			}).Once()
+		tr.EXPECT().Close().RunAndReturn(func() error { close(unblock); return nil }).Once()
+
+		errc := make(chan error, 1)
+		go func() { _, err := c.State(context.Background()); errc <- err }()
+		<-entered
+		require.NoError(t, c.Close()) // returns while the call is in flight
+		assert.ErrorIs(t, <-errc, control.ErrClosed)
+		assert.NoError(t, c.Close(), "idempotent")
+		_, err := c.State(context.Background())
+		assert.ErrorIs(t, err, control.ErrClosed)
+	})
+}
+
+func TestCloseWakesQueuedCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, tr := dialed(t)
+		entered := make(chan struct{})
+		unblock := make(chan struct{})
+		tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).RunAndReturn(
+			func(context.Context, control.Request) (control.Reply, error) {
+				close(entered)
+				<-unblock
+				return control.Reply{}, errors.New("closed")
+			}).Once()
+		tr.EXPECT().Close().RunAndReturn(func() error { close(unblock); return nil }).Once()
+
+		go func() { _, _ = c.State(context.Background()) }()
+		<-entered
+		queued := make(chan error, 1)
+		go func() { _, err := c.State(context.Background()); queued <- err }()
+		synctest.Wait()
+		require.NoError(t, c.Close())
+		assert.ErrorIs(t, <-queued, control.ErrClosed)
+	})
+}
+
+func TestConcurrentCallsAndCloseAreRaceFree(t *testing.T) {
+	c, tr := dialed(t)
+	tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).Return(control.Reply{OK: true}, nil).Maybe()
+	tr.EXPECT().Close().Return(nil).Once()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				_, err := c.State(context.Background())
+				if err != nil {
+					assert.ErrorIs(t, err, control.ErrClosed)
+					return
+				}
+			}
+		}()
+	}
+	wg.Add(2)
+	go func() { defer wg.Done(); _ = c.Close() }()
+	go func() { defer wg.Done(); _ = c.Close() }()
+	wg.Wait()
 }

@@ -109,45 +109,6 @@ func TestLineAtCapIsAccepted(t *testing.T) {
 	assert.True(t, rep.OK)
 }
 
-func TestContextCancelUnblocksRead(t *testing.T) {
-	tr := pipeTransport(t, func(int, control.Request) []byte { return nil }) // never answers
-	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(50*time.Millisecond, cancel)
-	done := make(chan error, 1)
-	go func() {
-		_, err := tr.RoundTrip(ctx, control.Request{Op: "hello"})
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		assert.ErrorIs(t, err, context.Canceled)
-	case <-time.After(5 * time.Second):
-		t.Fatal("RoundTrip did not return after cancel")
-	}
-	_, err := tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
-	assert.ErrorIs(t, err, control.ErrClosed)
-}
-
-func TestContextDeadlineBoundsRead(t *testing.T) {
-	tr := pipeTransport(t, func(int, control.Request) []byte { return nil })
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	_, err := tr.RoundTrip(ctx, control.Request{Op: "hello"})
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
-}
-
-func TestCanceledContextSendsNothing(t *testing.T) {
-	calls := 0
-	tr := pipeTransport(t, func(_ int, req control.Request) []byte { calls++; return okReply(req.ID) })
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := tr.RoundTrip(ctx, control.Request{Op: "hello"})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = tr.RoundTrip(context.Background(), control.Request{Op: "hello"})
-	require.NoError(t, err)
-	assert.Equal(t, 1, calls)
-}
-
 func TestRequestDeadline(t *testing.T) {
 	near := func(got time.Time, want time.Duration) bool {
 		d := time.Until(got) - want

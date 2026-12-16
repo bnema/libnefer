@@ -96,14 +96,31 @@ func WithShot(outputs ...string) ReqOption {
 }
 
 // Client talks to one NeferWL session. It is safe for concurrent use; calls
-// are serialized. After a transport or protocol error the Client is closed
-// and nothing is ever re-sent.
+// are serialized, and a call waiting for its turn honors its context. After a
+// transport or protocol error the Client is closed and nothing is ever
+// re-sent.
 type Client struct {
-	mu     sync.Mutex
-	tr     Transport
-	hello  Hello
-	admin  map[string]struct{} // private: never exposed or mutated after Dial
-	closed bool
+	tr    Transport
+	hello Hello
+	admin map[string]struct{} // private: never exposed or mutated after Dial
+
+	sem      chan struct{} // one request at a time
+	done     chan struct{} // closed by Close
+	once     sync.Once
+	closeErr error
+}
+
+func newClient(tr Transport, h Hello) *Client {
+	c := &Client{
+		tr: tr, hello: h, admin: map[string]struct{}{},
+		sem: make(chan struct{}, 1), done: make(chan struct{}),
+	}
+	for _, cmd := range h.Commands {
+		if cmd.Kind == KindAdmin {
+			c.admin[cmd.Name] = struct{}{}
+		}
+	}
+	return c
 }
 
 // checkSessionPath rejects a session whose directories or socket node are
@@ -166,37 +183,60 @@ func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, er
 		_ = tr.Close()
 		return nil, fmt.Errorf("%w: server reports v=%d", ErrIncompatibleVersion, rep.V)
 	}
-	c := &Client{tr: tr, hello: rep.Hello(), admin: map[string]struct{}{}}
-	for _, cmd := range c.hello.Commands {
-		if cmd.Kind == KindAdmin {
-			c.admin[cmd.Name] = struct{}{}
-		}
-	}
-	return c, nil
+	return newClient(tr, rep.Hello()), nil
 }
 
 // Hello returns a copy of the handshake information; changing it does not
 // affect the client.
 func (c *Client) Hello() Hello { return c.hello.clone() }
 
-// Close releases the connection. It is idempotent.
+// Close releases the connection and interrupts a call in progress, which
+// then returns ErrClosed. It does not wait for that call and is idempotent.
 func (c *Client) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.closeLocked()
+	c.once.Do(func() {
+		close(c.done)
+		c.closeErr = c.tr.Close()
+	})
+	return c.closeErr
 }
 
-func (c *Client) closeLocked() error {
-	if c.closed {
-		return nil
+func (c *Client) isClosed() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
 	}
-	c.closed = true
-	return c.tr.Close()
 }
 
-// send performs exactly one round trip. Transport errors close the client.
+// acquire waits for this call's turn. A call whose context ends first, or
+// that finds the client closed, never reaches the transport.
+func (c *Client) acquire(ctx context.Context) error {
+	if c.isClosed() {
+		return ErrClosed
+	}
+	select {
+	case c.sem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return ErrClosed
+	}
+	if c.isClosed() {
+		<-c.sem
+		return ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		<-c.sem
+		return err
+	}
+	return nil
+}
+
+// send performs exactly one round trip. A transport error closes the client.
 // A failed reply is returned together with its *Error; the client stays
-// usable.
+// usable. A context that ends while queued returns its error and leaves the
+// client open.
 func (c *Client) send(ctx context.Context, req Request) (Reply, error) {
 	// The transport assigns the id; size the line with the widest one.
 	probe := req
@@ -204,14 +244,16 @@ func (c *Client) send(ctx context.Context, req Request) (Reply, error) {
 	if _, err := EncodeRequestLine(probe); err != nil {
 		return Reply{}, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return Reply{}, ErrClosed
+	if err := c.acquire(ctx); err != nil {
+		return Reply{}, err
 	}
+	defer func() { <-c.sem }()
 	rep, err := c.tr.RoundTrip(ctx, req)
 	if err != nil {
-		_ = c.closeLocked()
+		if c.isClosed() {
+			return Reply{}, ErrClosed
+		}
+		_ = c.Close()
 		return Reply{}, err
 	}
 	return rep, rep.Err()

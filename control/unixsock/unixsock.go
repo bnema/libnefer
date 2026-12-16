@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bnema.dev/libnefer/control"
@@ -43,16 +44,29 @@ func (Dialer) Dial(ctx context.Context, socketPath string) (control.Transport, e
 
 // transport sends one request at a time and reads its reply line. After any
 // error it closes the connection and refuses further requests.
+//
+// Turns are handed out through sem, a channel, so a queued RoundTrip can give
+// up when its context ends. Close takes no lock: it closes done and the
+// connection, which interrupts I/O in progress.
 type transport struct {
-	mu     sync.Mutex
-	conn   net.Conn
-	r      *bufio.Reader
+	conn net.Conn
+	r    *bufio.Reader
+
+	sem  chan struct{} // holds the turn; also guards nextID and r
+	done chan struct{} // closed by Close
+	once sync.Once
+	cerr error
+
+	callerClosed atomic.Bool // Close was called, as opposed to an I/O failure
+
 	nextID int64
-	closed bool
 }
 
 func newTransport(conn net.Conn) *transport {
-	return &transport{conn: conn, r: bufio.NewReaderSize(conn, 64<<10)}
+	return &transport{
+		conn: conn, r: bufio.NewReaderSize(conn, 64<<10),
+		sem: make(chan struct{}, 1), done: make(chan struct{}),
+	}
 }
 
 func requestDeadline(ctx context.Context, req control.Request) time.Time {
@@ -67,45 +81,104 @@ func requestDeadline(ctx context.Context, req control.Request) time.Time {
 	return time.Now().Add(defaultDeadline)
 }
 
+func (t *transport) isClosed() bool {
+	select {
+	case <-t.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// acquire waits for a turn. It returns ctx.Err() or ErrClosed without having
+// touched the connection.
+func (t *transport) acquire(ctx context.Context) error {
+	if t.isClosed() {
+		return control.ErrClosed
+	}
+	select {
+	case t.sem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.done:
+		return control.ErrClosed
+	}
+	if t.isClosed() {
+		<-t.sem
+		return control.ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		<-t.sem
+		return err
+	}
+	return nil
+}
+
 // RoundTrip assigns the next request ID, writes the request and reads the
 // reply. A reply with another ID is control.ErrProtocol, except a bad-request
 // failure with a null or absent ID, which is returned as is.
+//
+// A context that ends before the request is written returns its error and
+// leaves the transport usable. Once the request is written, any failure
+// closes the transport, except that a complete reply already read wins over
+// a simultaneous cancellation.
 func (t *transport) RoundTrip(ctx context.Context, req control.Request) (control.Reply, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.closed {
-		return control.Reply{}, control.ErrClosed
+	if err := t.acquire(ctx); err != nil {
+		return control.Reply{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return control.Reply{}, err // nothing written; connection still usable
-	}
+	defer func() { <-t.sem }()
+
 	t.nextID++
 	req.ID = t.nextID
 	line, err := control.EncodeRequestLine(req)
 	if err != nil {
-		return control.Reply{}, err // nothing written; connection still usable
+		return control.Reply{}, err // nothing written; transport still usable
 	}
 
-	_ = t.conn.SetDeadline(requestDeadline(ctx, req))
-	stop := context.AfterFunc(ctx, func() { _ = t.conn.SetDeadline(time.Now()) })
-	defer stop()
-
+	if err := t.conn.SetDeadline(requestDeadline(ctx, req)); err != nil {
+		t.shutdown()
+		return control.Reply{}, fmt.Errorf("neferwl: set deadline: %w", err)
+	}
+	// The callback must be finished before this call releases its turn, or
+	// it could shorten the next request's deadline.
+	fired := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(fired)
+		if err := t.conn.SetDeadline(time.Now()); err != nil {
+			t.shutdown()
+		}
+	})
 	rep, err := t.exchange(line, req.ID)
-	if err != nil {
-		_ = t.closeLocked()
-		cerr := ctx.Err()
-		if cerr == nil && errors.Is(err, os.ErrDeadlineExceeded) {
-			// The socket deadline can fire just before the context notices.
-			if _, ok := ctx.Deadline(); ok {
-				cerr = context.DeadlineExceeded
-			}
-		}
-		if cerr != nil {
-			return control.Reply{}, fmt.Errorf("%w: %v", cerr, err)
-		}
+	if !stop() {
+		<-fired
+	}
+	if err == nil {
+		return rep, nil
+	}
+	t.shutdown()
+	if t.callerClosed.Load() {
+		return control.Reply{}, control.ErrClosed
+	}
+	if errors.Is(err, control.ErrProtocol) {
 		return control.Reply{}, err
 	}
-	return rep, nil
+	cerr := ctx.Err()
+	if cerr == nil && errors.Is(err, os.ErrDeadlineExceeded) {
+		if _, ok := ctx.Deadline(); ok {
+			cerr = context.DeadlineExceeded // the socket deadline fired first
+		}
+	}
+	if cerr != nil {
+		return control.Reply{}, fmt.Errorf("%w: %v", cerr, err)
+	}
+	return control.Reply{}, err
+}
+
+// envelope is the presence-aware view of a reply line.
+type envelope struct {
+	ID    json.RawMessage `json:"id"`
+	OK    *bool           `json:"ok"`
+	Error *string         `json:"error"`
 }
 
 func (t *transport) exchange(line []byte, id int64) (control.Reply, error) {
@@ -116,23 +189,34 @@ func (t *transport) exchange(line []byte, id int64) (control.Reply, error) {
 	if err != nil {
 		return control.Reply{}, err
 	}
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return control.Reply{}, fmt.Errorf("%w: malformed reply: %v", control.ErrProtocol, err)
+	}
 	var rep control.Reply
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return control.Reply{}, fmt.Errorf("%w: malformed reply: %v", control.ErrProtocol, err)
 	}
-	// The server answers a request it cannot decode with a null (or absent)
-	// id, even when the request carried one. Only that bad-request failure
-	// is accepted as the reply to the in-flight request; an explicit id of 0
-	// is a mismatch like any other.
-	var idOnly struct {
-		ID json.RawMessage `json:"id"`
+	if env.OK == nil {
+		return control.Reply{}, fmt.Errorf("%w: reply has no boolean ok", control.ErrProtocol)
 	}
-	if err := json.Unmarshal(raw, &idOnly); err != nil {
-		return control.Reply{}, fmt.Errorf("%w: malformed reply id: %v", control.ErrProtocol, err)
+	code := ""
+	if env.Error != nil {
+		code = *env.Error
 	}
-	idNull := len(idOnly.ID) == 0 || string(idOnly.ID) == "null"
 	switch {
-	case idNull && !rep.OK && rep.ErrorCode == "bad-request":
+	case *env.OK && code != "":
+		return control.Reply{}, fmt.Errorf("%w: successful reply carries error %q", control.ErrProtocol, code)
+	case !*env.OK && code == "":
+		return control.Reply{}, fmt.Errorf("%w: failed reply has no error code", control.ErrProtocol)
+	}
+	// The server answers a request it cannot decode with a null (or absent)
+	// id, even when the request carried one. Only that explicit bad-request
+	// failure is accepted as the reply to the in-flight request; an explicit
+	// id of 0 is a mismatch like any other.
+	idNull := len(env.ID) == 0 || string(env.ID) == "null"
+	switch {
+	case idNull && !*env.OK && code == "bad-request":
 		rep.ID = 0
 	case idNull:
 		return control.Reply{}, fmt.Errorf("%w: reply without id", control.ErrProtocol)
@@ -162,13 +246,18 @@ func (t *transport) readLine() ([]byte, error) {
 	}
 }
 
-// Close closes the connection. It is idempotent.
+// Close closes the connection and interrupts any I/O in progress. It takes no
+// lock, never waits for a RoundTrip, and is idempotent.
 func (t *transport) Close() error {
-	// Not taking mu: Close must be able to unblock a RoundTrip in progress.
-	return t.conn.Close()
+	t.callerClosed.Store(true) // before the connection closes, so an interrupted exchange sees it
+	t.shutdown()
+	return t.cerr
 }
 
-func (t *transport) closeLocked() error {
-	t.closed = true
-	return t.conn.Close()
+// shutdown closes the connection once. It is the only place that does.
+func (t *transport) shutdown() {
+	t.once.Do(func() {
+		close(t.done)
+		t.cerr = t.conn.Close()
+	})
 }
