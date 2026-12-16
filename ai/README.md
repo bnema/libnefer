@@ -156,8 +156,9 @@ says the capability does not exist.
   `ai.ErrLoginExpired`. A redirect is never followed (it would forward the
   token) and surfaces as an `*ai.HTTPError` with the 3xx status.
 - Malformed or incomplete streams end with an error, never a half result: bad
-  tool arguments, a stream cut short (`io.ErrUnexpectedEOF`), or for ChatGPT an
-  incomplete response (`chatgpt.ErrIncomplete`).
+  tool arguments, a stream cut short (`io.ErrUnexpectedEOF`), or for an
+  incomplete response; Claude replies cut off by `max_tokens`, `pause_turn` or
+  `model_context_window_exceeded` do the same (both `ai.ErrIncomplete`).
 - The adapters use private endpoints and send the request identity of the
   official clients (Claude Code, Codex CLI). The values were observed by zut and
   are kept as zut sends them. See the unknowns in CAPABILITIES.md.

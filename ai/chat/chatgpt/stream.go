@@ -52,9 +52,6 @@ type callAcc struct {
 // Terminal failures other than transport errors, distinguishable with
 // errors.Is. They carry no provider text.
 var (
-	// ErrIncomplete reports a response the model did not finish
-	// (response.incomplete, for example a token limit).
-	ErrIncomplete = errors.New("response incomplete")
 	// ErrNotCompleted reports a terminal event whose status is not "completed".
 	ErrNotCompleted = errors.New("response did not complete")
 )
@@ -154,9 +151,9 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 				return true, nil
 			case "response.incomplete":
 				if r := sse.SafeCode(p.Response.IncompleteDetails.Reason); r != "" {
-					return false, fmt.Errorf("%w: %s", ErrIncomplete, r)
+					return false, fmt.Errorf("%w: %s", ai.ErrIncomplete, r)
 				}
-				return false, ErrIncomplete
+				return false, ai.ErrIncomplete
 			case "response.failed":
 				return false, errors.New("response failed: " + sse.SafeCode(p.Response.Error.Code))
 			case "error":

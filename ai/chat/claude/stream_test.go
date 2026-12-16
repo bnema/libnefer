@@ -544,3 +544,36 @@ func TestInjectedClientIsNotModified(t *testing.T) {
 	New(Options{Creds: aimocks.NewMockCredentialSource(t), HTTP: client})
 	assert.Nil(t, client.CheckRedirect)
 }
+
+func TestStreamStopReason(t *testing.T) {
+	for _, tc := range []struct {
+		reason     string
+		incomplete bool
+	}{
+		{"max_tokens", true}, {"pause_turn", true}, {"model_context_window_exceeded", true},
+		{"end_turn", false}, {"tool_use", false}, {"stop_sequence", false}, {"refusal", false},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
+				writeSSE(w, "message_delta", `{"delta":{"stop_reason":"`+tc.reason+`"}}`)
+				writeSSE(w, "message_stop", `{}`)
+			}))
+			defer srv.Close()
+			ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{
+				Model:    "m",
+				Messages: []ai.Message{{Role: ai.RoleUser, Parts: []ai.Part{ai.Text{Text: "hi"}}}},
+			})
+			require.NoError(t, err)
+			evs := collect(t, ch)
+			d, ok := evs[len(evs)-1].(ai.Done)
+			require.True(t, ok)
+			if tc.incomplete {
+				assert.ErrorIs(t, d.Err, ai.ErrIncomplete)
+			} else {
+				assert.NoError(t, d.Err)
+			}
+		})
+	}
+}

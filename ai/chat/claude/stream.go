@@ -100,6 +100,7 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser, names nameLookup) <-
 	var (
 		blocks = map[int]*toolAcc{}
 		totals usageTotals
+		stop   string
 	)
 	return sse.Run(ctx, "claude", body, sse.Handler{
 		Event: func(ev sse.Event, send func(ai.Event) bool) (bool, error) {
@@ -172,15 +173,25 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser, names nameLookup) <-
 				totals.apply(p.Message.Usage)
 			case "message_delta":
 				var p struct {
+					Delta struct {
+						StopReason string `json:"stop_reason"`
+					} `json:"delta"`
 					Usage *usageWire `json:"usage"`
 				}
 				if err := decode(ev, &p); err != nil {
 					return false, err
 				}
+				if p.Delta.StopReason != "" {
+					stop = p.Delta.StopReason
+				}
 				totals.apply(p.Usage)
 			case "message_stop":
 				if len(blocks) > 0 {
 					return false, fmt.Errorf("%w: stream completed with an unfinished tool call", sse.ErrProtocol)
+				}
+				switch stop {
+				case "max_tokens", "pause_turn", "model_context_window_exceeded":
+					return false, fmt.Errorf("%w: stop reason %s", ai.ErrIncomplete, stop)
 				}
 				return true, nil
 			case "error":

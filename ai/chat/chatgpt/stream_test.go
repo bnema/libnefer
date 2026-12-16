@@ -388,12 +388,12 @@ func TestStreamProtocolErrors(t *testing.T) {
 
 func TestStreamTerminalStatus(t *testing.T) {
 	d := lastDone(t, streamOf(t, `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`))
-	require.ErrorIs(t, d.Err, ErrIncomplete)
+	require.ErrorIs(t, d.Err, ai.ErrIncomplete)
 	assert.Contains(t, d.Err.Error(), "max_output_tokens")
 	assert.NotErrorIs(t, d.Err, io.ErrUnexpectedEOF)
 
 	d = lastDone(t, streamOf(t, `{"type":"response.incomplete","response":{"incomplete_details":{"reason":"Bearer secret"}}}`))
-	require.ErrorIs(t, d.Err, ErrIncomplete)
+	require.ErrorIs(t, d.Err, ai.ErrIncomplete)
 	assert.NotContains(t, d.Err.Error(), "secret")
 
 	d = lastDone(t, streamOf(t, `{"type":"response.completed","response":{"status":"failed"}}`))

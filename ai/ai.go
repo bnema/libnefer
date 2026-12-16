@@ -88,6 +88,9 @@ var (
 	ErrUnsupported  = errors.New("ai: capability not supported")
 	ErrNotLoggedIn  = errors.New("ai: not logged in")
 	ErrLoginExpired = errors.New("ai: login expired, log in again")
+	// ErrIncomplete reports a reply the model did not finish (a token limit,
+	// a paused turn or an exceeded context window).
+	ErrIncomplete = errors.New("ai: response incomplete")
 )
 
 // UnsupportedError reports a capability a provider is known not to offer.
