@@ -14,7 +14,7 @@ go get bnema.dev/libnefer/ai
 | `ai` | domain: `Provider`, `Capability`, `Matrix`, errors, redacted `Credential`; ports `CredentialSource`, `CredentialStore`, `Authenticator`, `Transcriber`, `StreamTranscriber`, `Chat` |
 | `credentials/oauth` | browser login (`Login`) and token refresh (`Source`) |
 | `credentials/chatgptoauth`, `credentials/anthropicoauth` | provider settings for `oauth` |
-| `credentials/filestore` | `auth.json` store (`$XDG_STATE_HOME/nefervox/auth.json`) |
+| `credentials/filestore` | `auth.json` store; the path is yours (`filestore.DefaultPath(app)` gives `$XDG_STATE_HOME/<app>/auth.json`) |
 | `stt/chatgpt`, `stt/anthropic` | transcription (batch and live PCM) |
 | `chat/chatgpt`, `chat/claude` | streaming chat with images and tools |
 
@@ -23,7 +23,11 @@ What each provider supports, and the evidence, is in [CAPABILITIES.md](CAPABILIT
 ## Log in
 
 ```go
-store := filestore.New()
+path, err := filestore.DefaultPath("myapp") // or any path you choose
+if err != nil {
+	return err
+}
+store := filestore.New(path)
 login := &oauth.Login{
 	Store:       store,
 	Provider:    ai.Claude, // store key
@@ -38,6 +42,11 @@ if err := login.Login(ctx); err != nil {
 ```
 
 For ChatGPT use `ai.ChatGPT` and `chatgptoauth.Provider`.
+
+The store maps providers to the keys nefervox already writes (`ai.Claude` is
+stored as `"anthropic"`, `ai.ChatGPT` as `"chatgpt"`; see `filestore.Key`), so
+an existing nefervox `auth.json` works as is. Pass `ai.Provider` values, never
+the raw keys.
 
 ## Stream a Claude reply with an image and a tool
 

@@ -69,24 +69,78 @@ func TestNefervoxFormatFixture(t *testing.T) {
 	assert.Equal(t, "fixture-id-token", c.OAuth.IDToken)
 	assert.Equal(t, "fixture-account", c.OAuth.AccountID)
 	assert.Equal(t, time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), c.OAuth.Expiry)
-	c, err = s.Get("anthropic")
+	// The nefervox file stores Claude under "anthropic"; callers use ai.Claude.
+	c, err = s.Get(ai.Claude)
 	require.NoError(t, err)
 	assert.Equal(t, "fixture-claude-access", c.OAuth.AccessToken)
+	c, err = s.Get(ai.ChatGPT)
+	require.NoError(t, err)
+	assert.Equal(t, "fixture-chatgpt-access", c.OAuth.AccessToken)
 	c, err = s.Get("openai")
 	require.NoError(t, err)
 	assert.Equal(t, "sk-fixture-key", c.APIKey)
 
 	// A rewrite through Put keeps every other entry and the exact format.
 	require.NoError(t, s.Put("openai", c))
+	cl, err := s.Get(ai.Claude)
+	require.NoError(t, err)
+	require.NoError(t, s.Put(ai.Claude, cl))
 	got, err := os.ReadFile(s.Path)
 	require.NoError(t, err)
 	assert.Equal(t, string(want), string(got))
 }
 
+func TestKey(t *testing.T) {
+	assert.Equal(t, "anthropic", Key(ai.Claude))
+	assert.Equal(t, "chatgpt", Key(ai.ChatGPT))
+	assert.Equal(t, "openai", Key("openai"))
+}
+
+// Claude is written under the nefervox key, never under "claude".
+func TestClaudeIsStoredUnderAnthropic(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "auth.json"))
+	require.NoError(t, s.Put(ai.Claude, ai.StoredCredential{OAuth: &ai.OAuthToken{AccessToken: "a"}}))
+	raw, err := os.ReadFile(s.Path)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"anthropic"`)
+	assert.NotContains(t, string(raw), `"claude"`)
+	require.NoError(t, s.Delete(ai.Claude))
+	_, err = s.Get(ai.Claude)
+	assert.ErrorIs(t, err, ai.ErrNotLoggedIn)
+}
+
+func TestNewUsesPath(t *testing.T) {
+	assert.Equal(t, "/x/auth.json", New("/x/auth.json").Path)
+}
+
 func TestDefaultPath(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "/state")
-	assert.Equal(t, "/state/nefervox/auth.json", DefaultPath())
-	t.Setenv("XDG_STATE_HOME", "")
+	got, err := DefaultPath("myapp")
+	require.NoError(t, err)
+	assert.Equal(t, "/state/myapp/auth.json", got)
+
+	// A relative XDG_STATE_HOME is ignored.
+	t.Setenv("XDG_STATE_HOME", "relative/state")
 	t.Setenv("HOME", "/home/u")
-	assert.Equal(t, "/home/u/.local/state/nefervox/auth.json", DefaultPath())
+	got, err = DefaultPath("myapp")
+	require.NoError(t, err)
+	assert.Equal(t, "/home/u/.local/state/myapp/auth.json", got)
+
+	t.Setenv("XDG_STATE_HOME", "")
+	got, err = DefaultPath("nefervox")
+	require.NoError(t, err)
+	assert.Equal(t, "/home/u/.local/state/nefervox/auth.json", got)
+}
+
+func TestDefaultPathErrors(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", "")
+	_, err := DefaultPath("myapp")
+	assert.Error(t, err, "no XDG_STATE_HOME and no home")
+
+	t.Setenv("HOME", "/home/u")
+	for _, app := range []string{"", ".", "..", "a/b", `a\b`} {
+		_, err := DefaultPath(app)
+		assert.Error(t, err, app)
+	}
 }
