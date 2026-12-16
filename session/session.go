@@ -29,14 +29,17 @@ type Options struct {
 	TTL  time.Duration // default 2m; backstop if the process dies before Close
 }
 
-// Session is an isolated NeferWL session.
+// Session is an isolated NeferWL session. Its exported fields are read-only.
+// Do not copy a Session.
 type Session struct {
 	ID, Root, RuntimeDir, Control string
 
-	bin      string
-	env      []string
-	once     sync.Once
-	closeErr error
+	ownedRoot string
+	ownedID   string
+	bin       string
+	env       []string
+	once      sync.Once
+	closeErr  error
 }
 
 // ResolveBin returns $NEFERWL_BIN if set, else neferwl found in PATH.
@@ -96,7 +99,8 @@ func parseReady(out []byte, id, rt string) (string, error) {
 	return r.Control, nil
 }
 
-// Start creates a session through `neferwl session new`.
+// Start creates a session through `neferwl session new`. The context bounds
+// startup only; the caller must call Close after a successful Start.
 func Start(ctx context.Context, o Options) (*Session, error) {
 	bin := o.Bin
 	if bin == "" {
@@ -139,6 +143,8 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 		ID:         id,
 		Root:       root,
 		RuntimeDir: filepath.Join(root, "rt"),
+		ownedRoot:  root,
+		ownedID:    id,
 		bin:        bin,
 		env:        childEnv(os.Environ(), root),
 	}
@@ -162,7 +168,8 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 	return s, nil
 }
 
-// Dial connects a control client to the session.
+// Dial connects a control client to the session. The caller must close the
+// returned client.
 func (s *Session) Dial(ctx context.Context) (*control.Client, error) {
 	return unixsock.Dial(ctx, s.ID, control.WithRuntimeDir(s.RuntimeDir))
 }
@@ -193,13 +200,19 @@ func (s *Session) PID(ctx context.Context) (int, error) {
 	return 0, fmt.Errorf("session: session %s not listed", s.ID)
 }
 
-// Close removes the session and its root. It is idempotent.
+// Close removes the session and its private root. It uses its own timeout for
+// the removal command, caches the result, and does not retry. Close returns an
+// error for a Session not created by Start.
 func (s *Session) Close() error {
 	s.once.Do(func() {
+		if s.ownedRoot == "" {
+			s.closeErr = errors.New("session: Close requires a session created by Start")
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		var errs []error
-		cmd := exec.CommandContext(ctx, s.bin, "session", "rm", "-timeout", "10s", s.ID)
+		cmd := exec.CommandContext(ctx, s.bin, "session", "rm", "-timeout", "10s", s.ownedID)
 		cmd.Env = s.env
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -209,16 +222,14 @@ func (s *Session) Close() error {
 				errs = append(errs, fmt.Errorf("session: session rm: %w: %s", err, strings.TrimSpace(stderr.String())))
 			}
 		}
-		dir := filepath.Join(s.RuntimeDir, "neferwl", "sessions", s.ID)
+		dir := filepath.Join(s.ownedRoot, "rt", "neferwl", "sessions", s.ownedID)
 		if _, err := os.Stat(dir); err == nil {
 			errs = append(errs, fmt.Errorf("session: session dir %s still exists", dir))
 		}
-		if err := os.RemoveAll(s.Root); err != nil {
+		if err := os.RemoveAll(s.ownedRoot); err != nil {
 			errs = append(errs, err)
 		}
-		if len(errs) > 0 {
-			s.closeErr = errs[0]
-		}
+		s.closeErr = errors.Join(errs...)
 	})
 	return s.closeErr
 }

@@ -192,9 +192,16 @@ It needs `neferwl` (or `NEFERWL_BIN`), `foot`, `nvim` and a Vulkan device.
     make e2e
 
 The session is created and removed with the `neferwl session new` and
-`session rm` commands, under a temporary directory in `/tmp`. The user's own
-desktop and runtime directory are not touched. `make e2e` runs the same flow as
-tests, plus a timeout case and a compositor crash case. CI does not run them.
+`session rm` commands under a private temporary root in `/tmp`. The helper
+redirects `HOME`, `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`,
+`XDG_CACHE_HOME` and `XDG_DATA_HOME` into that root. The CLI inherits the other
+environment variables except `WAYLAND_*`, `NEFERWL_*`, `DISPLAY` and
+`DBUS_SESSION_BUS_ADDRESS`. Unless `session.Options.Bin` is set, the helper
+uses `NEFERWL_BIN` or, if unset or empty, looks for `neferwl` on `PATH`. This
+is not a security sandbox.
+
+`make e2e` runs the same flow as tests, plus a timeout case and a compositor
+crash case. CI does not run them.
 
 ## Limits
 
@@ -219,11 +226,11 @@ per-change diffs.
 
 ## Safety
 
-- The session id is always explicit and validated: 1 to 32 characters from
-  `[a-z0-9-]`, and it does not start with `-`. `NEFERWL_SESSION`,
-  `NEFERWL_CONTROL` and `WAYLAND_DISPLAY` are never read.
-- The only environment variable read is `XDG_RUNTIME_DIR`; override it with
-  `control.WithRuntimeDir`. The directory must be absolute
+- The control client always takes an explicit, validated session id: 1 to 32
+  characters from `[a-z0-9-]`, and it does not start with `-`. The client does
+  not read `NEFERWL_SESSION`, `NEFERWL_CONTROL` or `WAYLAND_DISPLAY`.
+- The control client reads only `XDG_RUNTIME_DIR` from the environment;
+  override it with `control.WithRuntimeDir`. The directory must be absolute
   (`ErrInvalidArgument` otherwise) and an empty value is `ErrSessionNotFound`.
 - The runtime directory is the trust boundary. It must belong to your user and
   be private to it, as `$XDG_RUNTIME_DIR` is. Below it, the `neferwl`,

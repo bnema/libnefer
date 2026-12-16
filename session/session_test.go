@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"bnema.dev/libnefer/control"
@@ -59,18 +59,39 @@ func TestResolveBin(t *testing.T) {
 	assert.Equal(t, "/opt/neferwl-test", b)
 }
 
-func TestCloseReportsErrorAndRemovesRoot(t *testing.T) {
-	root, err := os.MkdirTemp("", "nvh-test-")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	require.NoError(t, os.WriteFile(filepath.Join(root, "f"), []byte("x"), 0o600))
-	s := &Session{ID: "nvh-aaaaaaaa", Root: root, RuntimeDir: filepath.Join(root, "rt"), bin: "/bin/false"}
-	err = s.Close()
+func TestCloseReportsErrorsAndRemovesOnlyOwnedRoot(t *testing.T) {
+	root := t.TempDir()
+	other := t.TempDir()
+	const id = "nvh-aaaaaaaa"
+	rt := filepath.Join(root, "rt")
+	dir := filepath.Join(rt, "neferwl", "sessions", id)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	s := &Session{ID: id, Root: root, RuntimeDir: rt, ownedID: id, ownedRoot: root, bin: "/bin/false"}
+	s.Root = other
+	s.RuntimeDir = other
+	s.ID = "nvh-bbbbbbbb"
+
+	err := s.Close()
 	require.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "session rm"))
-	_, statErr := os.Stat(root)
-	assert.True(t, os.IsNotExist(statErr))
-	assert.Equal(t, err, s.Close())
+	var exitErr *exec.ExitError
+	assert.ErrorAs(t, err, &exitErr)
+	assert.ErrorContains(t, err, "session rm")
+	assert.ErrorContains(t, err, fmt.Sprintf("session dir %s still exists", dir))
+	assert.NoDirExists(t, root)
+	assert.DirExists(t, other)
+	assert.Same(t, err, s.Close())
+}
+
+func TestCloseRejectsUninitializedSession(t *testing.T) {
+	assert.ErrorContains(t, (&Session{}).Close(), "created by Start")
+	root := t.TempDir()
+	bin := filepath.Join(root, "neferwl")
+	marker := filepath.Join(root, "called")
+	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\ntouch \"$MARKER\"\n"), 0o700))
+	s := &Session{Root: root, bin: bin, env: []string{"MARKER=" + marker, "PATH=/bin:/usr/bin"}}
+	assert.ErrorContains(t, s.Close(), "created by Start")
+	assert.DirExists(t, root)
+	assert.NoFileExists(t, marker)
 }
 
 func TestPIDRejectsInvalid(t *testing.T) {
