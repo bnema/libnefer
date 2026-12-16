@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -216,7 +217,7 @@ func (s *Subscription) handle() (Event, bool) {
 // decodeLineState decodes the state of s.line, or returns the protocol error.
 func (s *Subscription) decodeLineState() (State, error) {
 	var st State
-	if len(s.line.State) == 0 {
+	if len(bytes.TrimSpace(s.line.State)) == 0 || string(bytes.TrimSpace(s.line.State)) == "null" {
 		return st, protocolErr("state line without state")
 	}
 	if err := json.Unmarshal(s.line.State, &st); err != nil {

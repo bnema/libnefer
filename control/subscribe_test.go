@@ -216,3 +216,44 @@ func TestSubscribeValidation(t *testing.T) {
 	_, err = control.Subscribe(context.Background(), d, "other", control.WithRuntimeDir(dir))
 	assert.ErrorIs(t, err, control.ErrSessionNotFound)
 }
+
+// inlineStream returns a dialer whose stream yields the given raw lines, then
+// blocks until closed.
+func inlineStream(t *testing.T, lines ...string) *controlmocks.MockStreamDialer {
+	t.Helper()
+	conn := controltest.StreamConn{End: controltest.StreamHold}
+	for _, l := range lines {
+		conn.Lines = append(conn.Lines, []byte(l))
+	}
+	d := controlmocks.NewMockStreamDialer(t)
+	d.EXPECT().DialStream(mock.Anything, mock.Anything).
+		Return(scriptedStream(t, conn, new(atomic.Int32)), nil).Once()
+	return d
+}
+
+func TestSubscribeRejectsNullState(t *testing.T) {
+	const reset = `{"event":"state","rev":1,"reset":true,"state":{"output":"H"}}`
+	for name, tc := range map[string][]string{
+		"reset null":      {`{"event":"state","rev":1,"reset":true,"state":null}`},
+		"reset missing":   {`{"event":"state","rev":1,"reset":true}`},
+		"reset spaced":    {`{"event":"state","rev":1,"reset":true,"state": null }`},
+		"state null":      {reset, `{"event":"state","rev":2,"prev":1,"changed":[],"state":null}`},
+		"state missing":   {reset, `{"event":"state","rev":2,"prev":1,"changed":[]}`},
+		"state null+newl": {reset, "{\"event\":\"state\",\"rev\":2,\"prev\":1,\"state\":\n null\n}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := subscribe(t, inlineStream(t, tc...), control.WithBackoff(time.Millisecond, time.Millisecond, 0))
+				var ev control.Event
+				for range len(tc) {
+					ev = next(t, s)
+				}
+				assert.Equal(t, control.EventDisconnected, ev.Kind)
+				assert.ErrorIs(t, ev.Err, control.ErrProtocol)
+				assert.Contains(t, ev.Err.Error(), "without state")
+				_, _, fresh := s.Current()
+				assert.False(t, fresh)
+			})
+		})
+	}
+}
