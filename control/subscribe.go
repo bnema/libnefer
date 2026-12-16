@@ -327,6 +327,56 @@ func (s *Subscription) reconnect(ctx context.Context) error {
 	return nil
 }
 
+// WaitRev returns the first reset or state event whose revision is at least
+// rev, typically the Rev of a Reply. If the current state is fresh and already
+// reaches rev, it returns that event without reading. A lock, a disconnection
+// or a session restart before rev is reached is reported with ErrStale; the
+// event is returned with the error. A server end returns the server's error.
+func (s *Subscription) WaitRev(ctx context.Context, rev uint64) (Event, error) {
+	if rev == 0 {
+		return Event{}, fmt.Errorf("%w: revision 0 (the reply has no revision)", ErrInvalidArgument)
+	}
+	if s.fresh && s.last.Rev >= rev {
+		return s.last, nil
+	}
+	for {
+		ev, err := s.Next(ctx)
+		if err != nil {
+			return Event{}, err
+		}
+		switch ev.Kind {
+		case EventReset:
+			if ev.Restarted {
+				return ev, fmt.Errorf("%w: session restarted", ErrStale)
+			}
+			if ev.Rev >= rev {
+				return ev, nil
+			}
+		case EventState:
+			if ev.Rev >= rev {
+				return ev, nil
+			}
+		case EventLocked:
+			return ev, fmt.Errorf("%w: desktop locked", ErrStale)
+		case EventDisconnected:
+			return ev, fmt.Errorf("%w: %w", ErrStale, ev.Err)
+		case EventEnd:
+			return ev, ev.Err
+		}
+	}
+}
+
+// Current returns the last state and its revision. fresh is false before the
+// first reset and after a lock or a disconnection, until the next reset. The
+// state is read-only and shared with the last event. Like Next, it must not
+// be called concurrently with it.
+func (s *Subscription) Current() (st State, rev uint64, fresh bool) {
+	if !s.haveRev {
+		return State{}, 0, false
+	}
+	return s.last.State, s.last.Rev, s.fresh
+}
+
 // Close releases the stream and interrupts a Next in progress, which returns
 // ErrClosed. It is idempotent.
 func (s *Subscription) Close() error {
