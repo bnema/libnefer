@@ -86,33 +86,33 @@ func TestStreamText(t *testing.T) {
 
 func TestStreamFunctionCallRoundTrip(t *testing.T) {
 	schema := json.RawMessage(`{"type":"object","properties":{}}`)
-	calls := 0
+	// Handlers never assert: they hand each decoded request to the test
+	// goroutine, so a failure is reported where the test can stop.
+	reqs := make(chan wireBody, 2)
+	var turn atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
 		var body wireBody
-		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
+		reqs <- body
 		w.Header().Set("Content-Type", "text/event-stream")
-		if calls == 1 {
+		if turn.Add(1) == 1 {
 			writeSSE(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_1"}}`)
 			writeSSE(w, `{"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_1"}}`)
+			// Two calls whose argument fragments interleave.
 			writeSSE(w, `{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":""}}`)
+			writeSSE(w, `{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"ls"}}`)
 			writeSSE(w, `{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"path\""}`)
+			writeSSE(w, `{"type":"response.function_call_arguments.delta","output_index":2,"delta":"{\"dir\""}`)
 			writeSSE(w, `{"type":"response.function_call_arguments.delta","output_index":1,"delta":":\"a\"}"}`)
+			writeSSE(w, `{"type":"response.function_call_arguments.delta","output_index":2,"delta":":\"/\"}"}`)
+			writeSSE(w, `{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls","arguments":"{\"dir\":\"/\"}"}}`)
 			writeSSE(w, `{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"call_1","name":"read","arguments":"{\"path\":\"a\"}"}}`)
-			writeSSE(w, `{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls"}}`)
-			writeSSE(w, `{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls","arguments":""}}`)
 			writeSSE(w, `{"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":4}}}`)
 			return
 		}
-		// Second turn: call and output came back with matching call ids.
-		require.Len(t, body.Input, 3)
-		assert.Equal(t, "function_call", body.Input[1].Type)
-		assert.Equal(t, "call_1", body.Input[1].CallID)
-		assert.Equal(t, "function_call_output", body.Input[2].Type)
-		assert.Equal(t, "call_1", body.Input[2].CallID)
-		assert.Equal(t, "files", body.Input[2].Output)
 		writeSSE(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message"}}`)
 		writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"done"}`)
 		writeSSE(w, `{"type":"response.completed","response":{}}`)
@@ -127,28 +127,48 @@ func TestStreamFunctionCallRoundTrip(t *testing.T) {
 	ch, err := c.Stream(context.Background(), req)
 	require.NoError(t, err)
 	evs := collect(t, ch)
+	<-reqs
+
 	require.Len(t, evs, 4)
-	first, ok := evs[0].(ai.ToolCallEvent)
-	require.True(t, ok)
-	assert.Equal(t, "call_1", first.Call.ID)
-	assert.Equal(t, "read", first.Call.Name)
-	assert.JSONEq(t, `{"path":"a"}`, string(first.Call.Args))
-	second := evs[1].(ai.ToolCallEvent)
-	assert.Equal(t, "ls", second.Call.Name)
-	assert.JSONEq(t, `{}`, string(second.Call.Args))
+	byID := map[string]ai.ToolCall{}
+	for _, ev := range evs[:2] {
+		call, ok := ev.(ai.ToolCallEvent)
+		require.True(t, ok)
+		byID[call.Call.ID] = call.Call
+	}
+	require.Len(t, byID, 2)
+	assert.Equal(t, "read", byID["call_1"].Name)
+	assert.JSONEq(t, `{"path":"a"}`, string(byID["call_1"].Args))
+	assert.Equal(t, "ls", byID["call_2"].Name)
+	assert.JSONEq(t, `{"dir":"/"}`, string(byID["call_2"].Args))
 	assert.Equal(t, ai.Usage{InputTokens: 3, OutputTokens: 4}, evs[2])
 	assert.Equal(t, ai.Done{}, evs[3])
 
+	// Replay both calls and both results.
 	req.Messages = append(req.Messages,
-		ai.Message{Role: ai.RoleAssistant, Parts: []ai.Part{first.Call}},
-		ai.Message{Role: ai.RoleUser, Parts: []ai.Part{ai.ToolResult{CallID: first.Call.ID, Parts: []ai.Part{ai.Text{Text: "files"}}}}},
+		ai.Message{Role: ai.RoleAssistant, Parts: []ai.Part{byID["call_1"], byID["call_2"]}},
+		ai.Message{Role: ai.RoleUser, Parts: []ai.Part{
+			ai.ToolResult{CallID: "call_1", Parts: []ai.Part{ai.Text{Text: "files"}}},
+			ai.ToolResult{CallID: "call_2", IsError: true, Parts: []ai.Part{ai.Text{Text: "denied"}}},
+		}},
 	)
 	ch, err = c.Stream(context.Background(), req)
 	require.NoError(t, err)
 	evs = collect(t, ch)
 	assert.Equal(t, ai.TextDelta{Text: "done"}, evs[0])
 	assert.Equal(t, ai.Done{}, evs[len(evs)-1])
-	assert.Equal(t, 2, calls)
+
+	second := <-reqs
+	require.Len(t, second.Input, 5)
+	for i, want := range []struct{ typ, id string }{{"function_call", "call_1"}, {"function_call", "call_2"}, {"function_call_output", "call_1"}, {"function_call_output", "call_2"}} {
+		assert.Equal(t, want.typ, second.Input[1+i].Type)
+		assert.Equal(t, want.id, second.Input[1+i].CallID)
+	}
+	assert.Equal(t, "read", second.Input[1].Name)
+	assert.Equal(t, "ls", second.Input[2].Name)
+	assert.Equal(t, "files", second.Input[3].Output)
+	// The Codex function_call_output has no error flag: IsError is not encoded.
+	assert.Equal(t, "denied", second.Input[4].Output)
 }
 
 func TestStreamUnauthorized(t *testing.T) {

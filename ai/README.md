@@ -50,6 +50,10 @@ creds := &oauth.Source{
 }
 chat := claude.New(claude.Options{Creds: creds})
 
+// Always bound the stream: cancel when you stop reading early, or drain it.
+ctx, cancel := context.WithCancel(ctx)
+defer cancel()
+
 events, err := chat.Stream(ctx, ai.ChatRequest{
 	Model:  "claude-sonnet-4-5",
 	System: "Answer briefly.",
@@ -66,8 +70,11 @@ events, err := chat.Stream(ctx, ai.ChatRequest{
 		},
 	}},
 })
-if errors.Is(err, ai.ErrLoginExpired) {
-	// log in again
+if err != nil { // before ranging: events is nil on error
+	if errors.Is(err, ai.ErrLoginExpired) {
+		// log in again
+	}
+	return err
 }
 for ev := range events {
 	switch ev := ev.(type) {
@@ -84,6 +91,11 @@ for ev := range events {
 	}
 }
 ```
+
+**Read until the channel closes, or cancel.** Events are never dropped while
+`ctx` is live: if you stop reading without cancelling, the stream blocks. The
+`context.WithCancel` and `defer cancel()` above make an early `return` safe;
+after cancel the channel ends with a single `Done{Err: context.Canceled}`.
 
 To answer a tool call, append the assistant message holding the `ai.ToolCall`,
 then a user message holding `ai.ToolResult{CallID: call.ID, Parts: ...}`, and
@@ -115,12 +127,32 @@ says the capability does not exist.
 
 - `ai.Credential`, `ai.StoredCredential` and `ai.OAuthToken` print as
   `[redacted]` with `%v`, `%+v`, `%#v`, `fmt` and `slog`.
-- Tokens only travel in the `Authorization` header (and the ChatGPT account
-  header); they never appear in URLs, request bodies or errors.
-- Errors never carry response bodies: HTTP failures are `*ai.HTTPError` with
-  the status and the provider's error code only. A 401 is `ai.ErrLoginExpired`.
-- The adapters use private endpoints with the request identity of the official
-  clients (Claude Code, Codex CLI). See the unknowns in CAPABILITIES.md.
+- The token only travels in the `Authorization` header. The ChatGPT account id
+  is sent in the `ChatGPT-Account-Id` header. Neither appears in URLs, request
+  bodies or errors.
+- Errors never carry response bodies or request URLs: HTTP failures are
+  `*ai.HTTPError` with the status and the provider's error code, kept only when
+  it is a plain identifier (`[a-z0-9_.-]`, up to 64 characters). A 401 is
+  `ai.ErrLoginExpired`. A redirect is never followed (it would forward the
+  token) and surfaces as an `*ai.HTTPError` with the 3xx status.
+- Malformed or incomplete streams end with an error, never a half result: bad
+  tool arguments, a stream cut short (`io.ErrUnexpectedEOF`), or for ChatGPT an
+  incomplete response (`chatgpt.ErrIncomplete`).
+- The adapters use private endpoints and send the request identity of the
+  official clients (Claude Code, Codex CLI). The values were observed by zut and
+  are kept as zut sends them. See the unknowns in CAPABILITIES.md.
+
+## Chat limits
+
+- `ChatRequest.MaxTokens` is sent to Claude (8192 when 0) and ignored by
+  ChatGPT, whose Codex backend takes no cap.
+- `ToolResult.IsError` is sent to Claude and not by ChatGPT, whose
+  `function_call_output` has no error flag.
+- ChatGPT tool results are text only: an image in one returns an error wrapping
+  `ai.ErrUnsupported`. Send the image in a later user message yourself.
+- `Usage.InputTokens` is the whole prompt; for Claude it includes cached tokens.
+- Parts are values (`ai.Text{...}`); a pointer or nil part is an error. Claude
+  wants tool results first in a user message.
 
 ## License
 

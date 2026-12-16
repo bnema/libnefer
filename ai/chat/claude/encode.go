@@ -1,3 +1,9 @@
+// Request encoding for the Claude Messages API.
+//
+// Derived from packages/provider/anthropic.go and anthropic_image.go of zut
+// (github.com/bnema/zut), MIT License, Copyright (c) 2026 Patric Eckhart.
+// See ../../NOTICE for the full license text.
+
 package claude
 
 import (

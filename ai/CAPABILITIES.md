@@ -14,6 +14,21 @@ Chat error mapping (401 → `ai.ErrLoginExpired`, 429 → `*ai.HTTPError`) is
 covered by `TestStreamUnauthorized` and `TestStreamRateLimited` in both
 `chat/chatgpt` and `chat/claude`.
 
+## Known limits
+
+- **ChatGPT chat ignores `ChatRequest.MaxTokens`**: the Codex backend takes no
+  token cap.
+- **ChatGPT chat ignores `ToolResult.IsError`**: `function_call_output` has no
+  error flag. Claude sends it as `is_error`.
+- **ChatGPT tool results cannot carry images**: the item is text only, so an
+  image in a tool result is an `ai.ErrUnsupported` error
+  (`TestBuildRequestRejectsToolResultImages`). The Images cell above is about
+  user messages.
+- **Claude images**: the media type comes from the image's leading bytes when
+  they match PNG, JPEG, GIF or WebP, and otherwise falls back to the MIME the
+  caller declared (`TestBuildRequestImage`,
+  `TestBuildRequestImageUnknownSignatureKeepsDeclaredMIME`).
+
 ## Unknown
 
 Not verified, so not promised:
@@ -23,8 +38,9 @@ Not verified, so not promised:
   the bytes; ChatGPT: `data:` URL). No resizing.
 - **Terms of service and rate limits** for subscription tokens on these
   private endpoints. Both chat adapters send the identity of the official
-  client (Claude Code, Codex CLI) because the backends reject or load-shed
-  other identities. This can change without notice.
+  client (Claude Code, Codex CLI). zut observed that the backends reject or
+  load-shed other identities; that observation is zut's, not re-checked here.
+  This can change without notice.
 - **Realtime with a subscription token.** The ChatGPT `TranscribeStream` cell
   rests on a fixture test of the protocol; whether the Realtime endpoint
   accepts a subscription token is unchecked until a live check is made.

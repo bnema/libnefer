@@ -244,3 +244,23 @@ func TestBuildRequestRejectsMalformedMessages(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildRequestStoreIsExplicitlyFalse(t *testing.T) {
+	_, _, raw := build(t, "", ai.ChatRequest{Model: "m"})
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(raw), &fields))
+	store, present := fields["store"]
+	require.True(t, present, "store must be sent, not omitted")
+	assert.JSONEq(t, `false`, string(store))
+	assert.JSONEq(t, `true`, string(fields["stream"]))
+	assert.JSONEq(t, `true`, string(fields["parallel_tool_calls"]))
+}
+
+func TestBuildRequestOmitsMaxTokensAndErrorFlag(t *testing.T) {
+	_, _, raw := build(t, "", ai.ChatRequest{Model: "m", MaxTokens: 123, Messages: []ai.Message{
+		{Role: ai.RoleUser, Parts: []ai.Part{ai.ToolResult{CallID: "c", IsError: true, Parts: []ai.Part{ai.Text{Text: "x"}}}}},
+	}})
+	assert.NotContains(t, raw, "max_output_tokens")
+	assert.NotContains(t, raw, "max_tokens")
+	assert.NotContains(t, raw, "is_error")
+}

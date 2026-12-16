@@ -45,8 +45,10 @@ type ToolCall struct {
 
 // ToolResult answers a ToolCall. Parts holds Text or Image parts.
 type ToolResult struct {
-	CallID  string
-	Parts   []Part
+	CallID string
+	Parts  []Part
+	// IsError marks a failed tool run. Claude sends it as is_error; the ChatGPT
+	// Codex function_call_output has no such flag, so it is not sent there.
 	IsError bool
 }
 
@@ -64,10 +66,12 @@ type Tool struct {
 
 // ChatRequest is one streaming chat call.
 type ChatRequest struct {
-	Model     string
-	System    string
-	Messages  []Message
-	Tools     []Tool
+	Model    string
+	System   string
+	Messages []Message
+	Tools    []Tool
+	// MaxTokens caps the reply. Claude sends it (default 8192 when 0); the
+	// ChatGPT Codex backend takes no token cap, so it is ignored there.
 	MaxTokens int
 }
 

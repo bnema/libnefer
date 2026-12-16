@@ -81,35 +81,35 @@ func TestStreamText(t *testing.T) {
 
 func TestStreamToolUseRoundTrip(t *testing.T) {
 	schema := json.RawMessage(`{"type":"object","properties":{}}`)
-	calls := 0
+	// Handlers never assert: they hand each decoded request to the test
+	// goroutine, so a failure is reported where the test can stop.
+	reqs := make(chan wireBody, 2)
+	var turn atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
 		var body wireBody
-		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
-		assert.Equal(t, "Bearer "+testToken, r.Header.Get("authorization"))
+		reqs <- body
 		w.Header().Set("Content-Type", "text/event-stream")
-		if calls == 1 {
-			assert.Equal(t, "Bash", body.Tools[0].Name)
+		if turn.Add(1) == 1 {
 			writeSSE(w, "content_block_start", `{"index":0,"content_block":{"type":"text","text":""}}`)
 			writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"ok"}}`)
 			writeSSE(w, "content_block_stop", `{"index":0}`)
+			// Two tool calls whose argument fragments interleave.
 			writeSSE(w, "content_block_start", `{"index":1,"content_block":{"type":"tool_use","id":"call-1","name":"Bash","input":{}}}`)
-			writeSSE(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"cmd\""}}`)
-			writeSSE(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":":\"ls\"}"}}`)
-			writeSSE(w, "content_block_stop", `{"index":1}`)
 			writeSSE(w, "content_block_start", `{"index":2,"content_block":{"type":"tool_use","id":"call-2","name":"ListMcpResourcesTool","input":{}}}`)
+			writeSSE(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"cmd\""}}`)
+			writeSSE(w, "content_block_delta", `{"index":2,"delta":{"type":"input_json_delta","partial_json":"{\"uri\""}}`)
+			writeSSE(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":":\"ls\"}"}}`)
+			writeSSE(w, "content_block_delta", `{"index":2,"delta":{"type":"input_json_delta","partial_json":":\"file:///x\"}"}}`)
 			writeSSE(w, "content_block_stop", `{"index":2}`)
+			writeSSE(w, "content_block_stop", `{"index":1}`)
 			writeSSE(w, "message_delta", `{"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}`)
 			writeSSE(w, "message_stop", `{}`)
 			return
 		}
-		// Second turn: the tool call and its result came back with matching ids.
-		require.Len(t, body.Messages, 3)
-		assert.Equal(t, "Bash", body.Messages[1].Content[0].Name)
-		assert.Equal(t, "call-1", body.Messages[1].Content[0].ID)
-		assert.Equal(t, "call-1", body.Messages[2].Content[0].ToolUseID)
 		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"done"}}`)
 		writeSSE(w, "message_stop", `{}`)
 	}))
@@ -123,27 +123,54 @@ func TestStreamToolUseRoundTrip(t *testing.T) {
 	ch, err := c.Stream(context.Background(), req)
 	require.NoError(t, err)
 	evs := collect(t, ch)
+	first := <-reqs
+	require.Len(t, first.Tools, 2)
+	assert.Equal(t, "Bash", first.Tools[0].Name)
+	assert.Equal(t, "ListMcpResourcesTool", first.Tools[1].Name)
+
+	// Calls complete in the order their blocks stop: index 2, then index 1.
 	require.Len(t, evs, 5)
 	assert.Equal(t, ai.TextDelta{Text: "ok"}, evs[0])
-	first, ok := evs[1].(ai.ToolCallEvent)
-	require.True(t, ok)
-	assert.Equal(t, "call-1", first.Call.ID)
-	assert.Equal(t, "bash", first.Call.Name)
-	assert.JSONEq(t, `{"cmd":"ls"}`, string(first.Call.Args))
-	second := evs[2].(ai.ToolCallEvent)
-	assert.Equal(t, "mcp_list_resources", second.Call.Name)
-	assert.JSONEq(t, `{}`, string(second.Call.Args))
+	byID := map[string]ai.ToolCall{}
+	for _, ev := range evs[1:3] {
+		call, ok := ev.(ai.ToolCallEvent)
+		require.True(t, ok)
+		byID[call.Call.ID] = call.Call
+	}
+	require.Len(t, byID, 2)
+	assert.Equal(t, "bash", byID["call-1"].Name)
+	assert.JSONEq(t, `{"cmd":"ls"}`, string(byID["call-1"].Args))
+	assert.Equal(t, "mcp_list_resources", byID["call-2"].Name)
+	assert.JSONEq(t, `{"uri":"file:///x"}`, string(byID["call-2"].Args))
 	assert.Equal(t, ai.Usage{OutputTokens: 9}, evs[3])
 	assert.Equal(t, ai.Done{}, evs[4])
 
+	// Replay both calls and both results.
 	req.Messages = append(req.Messages,
-		ai.Message{Role: ai.RoleAssistant, Parts: []ai.Part{first.Call}},
-		ai.Message{Role: ai.RoleUser, Parts: []ai.Part{ai.ToolResult{CallID: first.Call.ID, Parts: []ai.Part{ai.Text{Text: "files"}}}}},
+		ai.Message{Role: ai.RoleAssistant, Parts: []ai.Part{byID["call-1"], byID["call-2"]}},
+		ai.Message{Role: ai.RoleUser, Parts: []ai.Part{
+			ai.ToolResult{CallID: "call-1", Parts: []ai.Part{ai.Text{Text: "files"}}},
+			ai.ToolResult{CallID: "call-2", IsError: true, Parts: []ai.Part{ai.Text{Text: "denied"}}},
+		}},
 	)
 	ch, err = c.Stream(context.Background(), req)
 	require.NoError(t, err)
 	assert.Equal(t, []ai.Event{ai.TextDelta{Text: "done"}, ai.Done{}}, collect(t, ch))
-	assert.Equal(t, 2, calls)
+
+	second := <-reqs
+	require.Len(t, second.Messages, 3)
+	uses := second.Messages[1].Content
+	require.Len(t, uses, 2)
+	assert.Equal(t, []string{"call-1", "call-2"}, []string{uses[0].ID, uses[1].ID})
+	assert.Equal(t, []string{"Bash", "ListMcpResourcesTool"}, []string{uses[0].Name, uses[1].Name})
+	results := second.Messages[2].Content
+	require.Len(t, results, 2)
+	assert.Equal(t, "call-1", results[0].ToolUseID)
+	assert.JSONEq(t, `"files"`, string(results[0].Content))
+	assert.False(t, results[0].IsError)
+	assert.Equal(t, "call-2", results[1].ToolUseID)
+	assert.JSONEq(t, `"denied"`, string(results[1].Content))
+	assert.True(t, results[1].IsError)
 }
 
 func TestStreamUnauthorized(t *testing.T) {

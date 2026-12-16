@@ -1,3 +1,9 @@
+// Request encoding for the ChatGPT Codex Responses API.
+//
+// Derived from packages/provider/openai_codex.go of zut
+// (github.com/bnema/zut), MIT License, Copyright (c) 2026 Patric Eckhart.
+// See ../../NOTICE for the full license text.
+
 package chatgpt
 
 import (
