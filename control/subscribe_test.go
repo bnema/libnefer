@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,6 +25,12 @@ import (
 // (a fixture may hold connections a test never reaches); tests assert the
 // number of calls where it matters.
 func scripted(t *testing.T, file string) *controlmocks.MockStreamDialer {
+	t.Helper()
+	return scriptedCount(t, file, new(atomic.Int32))
+}
+
+// scriptedCount is scripted and counts the Close calls of its streams.
+func scriptedCount(t *testing.T, file string, closes *atomic.Int32) *controlmocks.MockStreamDialer {
 	t.Helper()
 	conns, err := controltest.ReadStreamScript(filepath.Join("testdata", "stream", file))
 	require.NoError(t, err)
@@ -45,12 +52,12 @@ func scripted(t *testing.T, file string) *controlmocks.MockStreamDialer {
 			if !rep.OK {
 				return nil, rep.Err()
 			}
-			return scriptedStream(t, c), nil
+			return scriptedStream(t, c, closes), nil
 		}).Maybe()
 	return d
 }
 
-func scriptedStream(t *testing.T, c controltest.StreamConn) *controlmocks.MockStream {
+func scriptedStream(t *testing.T, c controltest.StreamConn, closes *atomic.Int32) *controlmocks.MockStream {
 	t.Helper()
 	var (
 		mu     sync.Mutex
@@ -81,6 +88,7 @@ func scriptedStream(t *testing.T, c controltest.StreamConn) *controlmocks.MockSt
 			}
 		}).Maybe()
 	st.EXPECT().Close().RunAndReturn(func() error {
+		closes.Add(1)
 		once.Do(func() { close(closed) })
 		return nil
 	}).Maybe()
