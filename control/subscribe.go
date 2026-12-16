@@ -76,8 +76,10 @@ const (
 // WithBackoff sets the reconnection schedule of a Subscription: it waits
 // initial before the first attempt, doubling up to max; after attempts
 // consecutive attempts without a confirmed connection, Next returns
-// ErrReconnect. attempts 0 disables reconnection. Dial ignores it. Defaults:
-// 100ms, 5s, 10.
+// ErrReconnect. A connection is confirmed by a reset followed by a valid state
+// or locked line, or by staying up for at least max after its reset; a reset
+// alone, or a connection that fails sooner, does not clear the budget.
+// attempts 0 disables reconnection. Dial ignores it. Defaults: 100ms, 5s, 10.
 func WithBackoff(initial, max time.Duration, attempts int) Option {
 	return func(c *dialConfig) {
 		c.backoffInitial, c.backoffMax, c.backoffAttempts, c.backoffSet = initial, max, attempts, true
@@ -101,6 +103,7 @@ type Subscription struct {
 	last    Event
 	haveRev bool
 	fresh   bool
+	resetAt time.Time // when the current connection delivered its reset
 	locked  bool
 	attempt int
 	lastErr error
@@ -188,6 +191,9 @@ func (s *Subscription) closeStream() {
 
 // lose drops the stream and reports the loss.
 func (s *Subscription) lose(err error) Event {
+	if s.fresh && time.Since(s.resetAt) >= s.max {
+		s.attempt = 0 // the connection outlived the longest backoff: it was healthy
+	}
 	s.closeStream()
 	s.fresh, s.locked = false, false
 	s.lastErr = err
@@ -238,6 +244,7 @@ func (s *Subscription) handleReset() Event {
 	ev := Event{Kind: EventReset, Rev: l.Rev, State: st,
 		Restarted: s.haveRev && l.Rev < s.last.Rev}
 	s.last, s.haveRev, s.fresh, s.locked = ev, true, true, false
+	s.resetAt = time.Now()
 	return ev
 }
 

@@ -234,3 +234,60 @@ func TestSubscribeReconnectCloseDuringBackoff(t *testing.T) {
 		d.AssertNumberOfCalls(t, "DialStream", 1)
 	})
 }
+
+// longLived returns a dialer whose every stream sends a reset, stays quiet for
+// lifetime, then drops.
+func longLived(t *testing.T, lifetime time.Duration, dials *atomic.Int32) *controlmocks.MockStreamDialer {
+	t.Helper()
+	d := controlmocks.NewMockStreamDialer(t)
+	d.EXPECT().DialStream(mock.Anything, mock.Anything).RunAndReturn(
+		func(context.Context, string) (control.Stream, error) {
+			dials.Add(1)
+			sent := false
+			st := controlmocks.NewMockStream(t)
+			st.EXPECT().Next(mock.Anything, mock.Anything).RunAndReturn(
+				func(_ context.Context, l *control.EventLine) error {
+					if !sent {
+						sent = true
+						*l = control.EventLine{State: append(l.State[:0], `{"output":"H"}`...)}
+						l.Event, l.Rev, l.Reset = "state", 1, true
+						return nil
+					}
+					time.Sleep(lifetime)
+					return io.EOF
+				}).Maybe()
+			st.EXPECT().Close().Return(nil).Maybe()
+			return st, nil
+		}).Maybe()
+	return d
+}
+
+func TestSubscribeLongLivedConnectionClearsBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dials atomic.Int32
+		s := subscribe(t, longLived(t, 400*time.Millisecond, &dials), backoff(3))
+		for i := range 15 { // far more cycles than the budget of 3
+			ev, err := s.Next(context.Background())
+			require.NoError(t, err, "cycle %d", i)
+			assert.Equal(t, control.EventReset, ev.Kind)
+			ev, err = s.Next(context.Background())
+			require.NoError(t, err, "cycle %d", i)
+			assert.Equal(t, control.EventDisconnected, ev.Kind)
+		}
+		assert.EqualValues(t, 15, dials.Load())
+	})
+}
+
+func TestSubscribeShortLivedConnectionsExhaustBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dials atomic.Int32
+		s := subscribe(t, longLived(t, 399*time.Millisecond, &dials), backoff(3))
+		var err error
+		for err == nil {
+			_, err = s.Next(context.Background())
+		}
+		assert.ErrorIs(t, err, control.ErrReconnect)
+		assert.ErrorIs(t, err, io.EOF)
+		assert.EqualValues(t, 4, dials.Load())
+	})
+}
