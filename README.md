@@ -174,16 +174,17 @@ each event, which allocates in proportion to the state.
 - `control/unixsock`: the adapter that speaks JSON lines over the unix socket,
   for requests and for the event stream.
 - `control/controltest`: an in-process fake control server for tests.
+- `session`: starts and removes isolated NeferWL sessions.
 - `examples/follow-state`: a program that prints a session's state events.
 - `examples/headless-editor`: a program that drives nvim in an isolated
   headless session.
 
 ## Headless proof
 
-`examples/headless-editor` starts its own isolated NeferWL session, opens nvim
-inside foot, types a line, captures the screen, saves and quits, then prints one
-JSON line and writes the capture as a PNG. It exits 1 if the saved text is wrong
-or the capture has too few colours.
+`examples/headless-editor` starts its own isolated NeferWL session with
+`session.Start`, opens nvim inside foot, types a line, captures the screen,
+saves and quits, then prints one JSON line and writes the capture as a PNG.
+It exits 1 if the saved text is wrong or the capture has too few colours.
 
 It needs `neferwl` (or `NEFERWL_BIN`), `foot`, `nvim` and a Vulkan device.
 
@@ -209,11 +210,12 @@ longer one is `ErrProtocol` and the stream is dropped.
 
 In scope: `hello`, `query state`, `do`, `inject` (key, press, release, type,
 pointer, swipe), single `shot` captures and `subscribe` (the state stream),
-with wait levels and `until` predicates.
+with wait levels and `until` predicates; isolated session lifecycle through
+the `neferwl session new` and `rm` commands (`session`).
 
-Not in scope: session lifecycle (`neferwl session new` and `rm`), admin
-commands and `quit` (`Do` refuses them with `ErrNotAllowed`), continuous
-capture, runtime output management and typed per-change diffs.
+Not in scope: admin commands and `quit` (`Do` refuses them with
+`ErrNotAllowed`), continuous capture, runtime output management and typed
+per-change diffs.
 
 ## Safety
 
