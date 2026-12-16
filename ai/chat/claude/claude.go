@@ -23,7 +23,8 @@ const (
 	apiVersion     = "2023-06-01"
 
 	// defaultMaxTokens applies when ChatRequest.MaxTokens is unset; the
-	// Messages API requires max_tokens.
+	// Messages API requires max_tokens. zut took this from its model
+	// catalog, which is not ported, so a fixed default is used instead.
 	defaultMaxTokens = 8192
 
 	// Claude Code identity used with subscription OAuth. These values mimic

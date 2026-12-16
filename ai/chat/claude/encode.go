@@ -200,7 +200,9 @@ func encodeImage(img ai.Image) imageBlock {
 
 // reconcileMIME returns the media type implied by the image's magic bytes,
 // or the declared one when the signature is unknown. Anthropic rejects the
-// request when the declared type disagrees with the bytes.
+// request when the declared type disagrees with the bytes. Unlike zut, images
+// are never downscaled: that would need golang.org/x/image, and callers are
+// expected to send images within Anthropic's size limits.
 func reconcileMIME(data []byte, declared string) string {
 	switch {
 	case bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}):
