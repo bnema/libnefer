@@ -266,13 +266,21 @@ func TestStreamCancelMidStream(t *testing.T) {
 
 func TestStreamCancelWithoutReader(t *testing.T) {
 	// A consumer that stops reading must not wedge the goroutine after cancel.
+	// The handler must not depend on the server noticing the client's close
+	// (it only watches the connection once the request body is consumed), so
+	// the test releases it explicitly before srv.Close waits for it.
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for i := 0; i < 100; i++ {
 			writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
 		}
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
 	}))
 	defer srv.Close()
+	defer close(release)
 	ctx, cancel := context.WithCancel(context.Background())
 	ch, err := newChat(t, srv).Stream(ctx, ai.ChatRequest{Model: "m"})
 	require.NoError(t, err)
