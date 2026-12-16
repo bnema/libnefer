@@ -120,6 +120,20 @@ func (e *HTTPError) Error() string {
 	return "ai: http status " + strconv.Itoa(e.Status) + ": " + e.Code
 }
 
+// StreamError is a failure the provider reported in the middle of a chat
+// stream. Code is the provider's error code when it is a plain identifier,
+// otherwise empty; provider text is never included.
+type StreamError struct {
+	Code string
+}
+
+func (e *StreamError) Error() string {
+	if e.Code == "" {
+		return "ai: stream error"
+	}
+	return "ai: stream error: " + e.Code
+}
+
 const (
 	// SampleRate is the PCM capture sample rate in Hz (s16le mono).
 	SampleRate = 24000

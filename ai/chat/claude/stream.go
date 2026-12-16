@@ -9,7 +9,6 @@ package claude
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -137,7 +136,9 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser, names nameLookup) <-
 				}
 				switch p.Delta.Type {
 				case "text_delta":
-					send(ai.TextDelta{Text: p.Delta.Text})
+					if !send(ai.TextDelta{Text: p.Delta.Text}) {
+						return false, nil
+					}
 				case "input_json_delta":
 					if b, ok := blocks[p.Index]; ok {
 						if b.args.Len()+len(p.Delta.PartialJSON) > sse.MaxToolArgs {
@@ -159,7 +160,9 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser, names nameLookup) <-
 					if err != nil {
 						return false, err
 					}
-					send(ai.ToolCallEvent{Call: ai.ToolCall{ID: b.id, Name: b.name, Args: args}})
+					if !send(ai.ToolCallEvent{Call: ai.ToolCall{ID: b.id, Name: b.name, Args: args}}) {
+						return false, nil
+					}
 				}
 			case "message_start":
 				var p struct {
@@ -201,7 +204,7 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser, names nameLookup) <-
 					} `json:"error"`
 				}
 				_ = json.Unmarshal([]byte(ev.Data), &p) // best effort: the failure itself is what matters
-				return false, errors.New("stream error: " + sse.SafeCode(p.Error.Type))
+				return false, &ai.StreamError{Code: sse.SafeCode(p.Error.Type)}
 			}
 			return false, nil
 		},

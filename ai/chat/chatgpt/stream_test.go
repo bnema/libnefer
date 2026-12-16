@@ -547,3 +547,13 @@ func TestStreamFunctionCallDoneWithoutAdded(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamErrorIsTyped(t *testing.T) {
+	d := lastDone(t, streamOf(t, `{"type":"error","error":{"code":"rate_limit_exceeded"}}`))
+	var se *ai.StreamError
+	require.ErrorAs(t, d.Err, &se)
+	assert.Equal(t, "rate_limit_exceeded", se.Code)
+	d = lastDone(t, streamOf(t, `{"type":"error","error":{"code":"Bearer sk-secret"}}`))
+	require.ErrorAs(t, d.Err, &se)
+	assert.Empty(t, se.Code)
+}

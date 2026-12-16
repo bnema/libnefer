@@ -577,3 +577,13 @@ func TestStreamStopReason(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamErrorIsTyped(t *testing.T) {
+	d := lastDone(t, streamOf(t, ai.ChatRequest{}, [2]string{"error", `{"error":{"type":"overloaded_error"}}`}))
+	var se *ai.StreamError
+	require.ErrorAs(t, d.Err, &se)
+	assert.Equal(t, "overloaded_error", se.Code)
+	d = lastDone(t, streamOf(t, ai.ChatRequest{}, [2]string{"error", `{"error":{"type":"Bearer sk-secret"}}`}))
+	require.ErrorAs(t, d.Err, &se)
+	assert.Empty(t, se.Code)
+}

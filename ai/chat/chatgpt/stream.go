@@ -107,7 +107,9 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 					calls[p.OutputIndex] = &callAcc{id: p.Item.CallID, name: p.Item.Name}
 				}
 			case "response.output_text.delta":
-				send(ai.TextDelta{Text: p.Delta})
+				if !send(ai.TextDelta{Text: p.Delta}) {
+					return false, nil
+				}
 			case "response.function_call_arguments.delta":
 				if a, ok := calls[p.OutputIndex]; ok {
 					if a.args.Len()+len(p.Delta) > sse.MaxToolArgs {
@@ -144,7 +146,9 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 				if err != nil {
 					return false, err
 				}
-				send(ai.ToolCallEvent{Call: ai.ToolCall{ID: a.id, Name: a.name, Args: args}})
+				if !send(ai.ToolCallEvent{Call: ai.ToolCall{ID: a.id, Name: a.name, Args: args}}) {
+					return false, nil
+				}
 			case "response.completed", "response.done":
 				if p.Response.Status != "" && p.Response.Status != "completed" {
 					return false, fmt.Errorf("%w: status %q", ErrNotCompleted, sse.SafeCode(p.Response.Status))
@@ -168,7 +172,7 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 				if code == "" {
 					code = p.Code
 				}
-				return false, errors.New("stream error: " + sse.SafeCode(code))
+				return false, &ai.StreamError{Code: sse.SafeCode(code)}
 			}
 			return false, nil
 		},
