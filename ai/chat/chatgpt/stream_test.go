@@ -527,3 +527,23 @@ func TestInjectedClientIsNotModified(t *testing.T) {
 	New(Options{Creds: aimocks.NewMockCredentialSource(t), HTTP: client})
 	assert.Nil(t, client.CheckRedirect)
 }
+
+func TestStreamFunctionCallDoneWithoutAdded(t *testing.T) {
+	evs := streamOf(t, fcDone(`{"path":"a"}`), done)
+	call, ok := evs[0].(ai.ToolCallEvent)
+	require.True(t, ok)
+	assert.Equal(t, "c1", call.Call.ID)
+	assert.Equal(t, "read", call.Call.Name)
+	assert.JSONEq(t, `{"path":"a"}`, string(call.Call.Args))
+	require.NoError(t, lastDone(t, evs).Err)
+
+	for name, item := range map[string]string{
+		"no call_id": `{"type":"function_call","name":"read","arguments":"{}"}`,
+		"no name":    `{"type":"function_call","call_id":"c1","arguments":"{}"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			evs := streamOf(t, `{"type":"response.output_item.done","output_index":0,"item":`+item+`}`, done)
+			require.ErrorIs(t, lastDone(t, evs).Err, sse.ErrProtocol)
+		})
+	}
+}

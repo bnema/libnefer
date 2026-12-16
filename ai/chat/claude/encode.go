@@ -255,6 +255,9 @@ func encodeToolResultContent(parts []ai.Part) (json.RawMessage, error) {
 	for _, p := range parts {
 		switch v := p.(type) {
 		case ai.Text:
+			if v.Text == "" {
+				continue
+			}
 			arr = append(arr, textBlock{Type: "text", Text: v.Text})
 		case ai.Image:
 			arr = append(arr, encodeImage(v))

@@ -118,7 +118,14 @@ func (c *Chat) run(ctx context.Context, body io.ReadCloser) <-chan ai.Event {
 			case "response.output_item.done":
 				a, ok := calls[p.OutputIndex]
 				if !ok {
-					break
+					// No prior added event: build the call from the item.
+					if p.Item.Type != "function_call" {
+						break
+					}
+					if p.Item.CallID == "" || p.Item.Name == "" {
+						return false, fmt.Errorf("%w: function_call without call_id or name", sse.ErrProtocol)
+					}
+					a = &callAcc{id: p.Item.CallID, name: p.Item.Name}
 				}
 				delete(calls, p.OutputIndex)
 				acc, final := a.args.String(), p.Item.Arguments

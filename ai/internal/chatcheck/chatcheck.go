@@ -25,6 +25,8 @@ func invalid(format string, a ...any) error {
 //     and Image parts;
 //   - Text and Image only in the roles that can carry them is a provider
 //     matter and is left to the adapter;
+//   - a message has at least one non-empty part: non-empty text, an image, a
+//     tool call or a tool result (a result with no parts still counts);
 //   - with toolResultsFirst, ToolResult parts precede every other part of
 //     their message (the Claude Messages API requires it).
 //
@@ -34,11 +36,14 @@ func Messages(msgs []ai.Message, toolResultsFirst bool) error {
 		if m.Role != ai.RoleUser && m.Role != ai.RoleAssistant {
 			return invalid("message %d: unknown role %q", i, string(m.Role))
 		}
-		other := false
+		other, nonEmpty := false, false
 		for j, p := range m.Parts {
 			switch v := p.(type) {
-			case ai.Text, ai.Image:
+			case ai.Text:
 				other = true
+				nonEmpty = nonEmpty || v.Text != ""
+			case ai.Image:
+				other, nonEmpty = true, true
 			case ai.ToolCall:
 				if m.Role != ai.RoleAssistant {
 					return invalid("message %d part %d: tool call in a %s message", i, j, m.Role)
@@ -46,7 +51,7 @@ func Messages(msgs []ai.Message, toolResultsFirst bool) error {
 				if v.ID == "" || v.Name == "" {
 					return invalid("message %d part %d: tool call needs an id and a name", i, j)
 				}
-				other = true
+				other, nonEmpty = true, true
 			case ai.ToolResult:
 				if m.Role != ai.RoleUser {
 					return invalid("message %d part %d: tool result in a %s message", i, j, m.Role)
@@ -54,6 +59,7 @@ func Messages(msgs []ai.Message, toolResultsFirst bool) error {
 				if v.CallID == "" {
 					return invalid("message %d part %d: tool result needs a call id", i, j)
 				}
+				nonEmpty = true
 				if toolResultsFirst && other {
 					return invalid("message %d part %d: tool results must come first in a user message", i, j)
 				}
@@ -67,6 +73,9 @@ func Messages(msgs []ai.Message, toolResultsFirst bool) error {
 			default:
 				return invalid("message %d part %d: unsupported %T (use value parts)", i, j, p)
 			}
+		}
+		if !nonEmpty {
+			return invalid("message %d: no non-empty part", i)
 		}
 	}
 	return nil

@@ -241,6 +241,8 @@ func TestBuildRequestRejectsMalformedMessages(t *testing.T) {
 		"nil part":             user(nil),
 		"nested call":          user(ai.ToolResult{CallID: "c", Parts: []ai.Part{ai.ToolCall{ID: "c", Name: "n"}}}),
 		"assistant image":      asst(ai.Image{MIME: "image/png", Data: []byte{1}}),
+		"empty text":           user(ai.Text{}),
+		"no parts":             user(),
 		"call args not object": asst(ai.ToolCall{ID: "c", Name: "n", Args: json.RawMessage(`"x"`)}),
 		"call args malformed":  asst(ai.ToolCall{ID: "c", Name: "n", Args: json.RawMessage(`{`)}),
 	} {
@@ -261,4 +263,13 @@ func TestBuildRequestToolResultsFirst(t *testing.T) {
 	require.Len(t, body.Messages[0].Content, 2)
 	assert.Equal(t, "tool_result", body.Messages[0].Content[0].Type)
 	assert.Equal(t, "text", body.Messages[0].Content[1].Type)
+}
+
+func TestToolResultContentSkipsEmptyText(t *testing.T) {
+	raw, err := encodeToolResultContent([]ai.Part{ai.Text{}, ai.Image{MIME: "image/png", Data: pngMagic}, ai.Text{Text: ""}})
+	require.NoError(t, err)
+	var arr []wireBlock
+	require.NoError(t, json.Unmarshal(raw, &arr))
+	require.Len(t, arr, 1)
+	assert.Equal(t, "image", arr[0].Type)
 }

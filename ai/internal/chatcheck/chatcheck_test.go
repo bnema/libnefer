@@ -19,7 +19,11 @@ func TestMessagesValid(t *testing.T) {
 		user(ai.ToolResult{CallID: "c", Parts: []ai.Part{ai.Text{Text: "r"}, img}}, ai.Text{Text: "more"}, img),
 	}, true))
 	require.NoError(t, Messages(nil, true))
-	require.NoError(t, Messages([]ai.Message{user()}, true))
+	// Tool-call-only and tool-result-only messages are valid.
+	require.NoError(t, Messages([]ai.Message{
+		assistant(ai.ToolCall{ID: "c", Name: "n"}),
+		user(ai.ToolResult{CallID: "c"}),
+	}, true))
 }
 
 func TestMessagesInvalid(t *testing.T) {
@@ -27,6 +31,9 @@ func TestMessagesInvalid(t *testing.T) {
 		msgs  []ai.Message
 		first bool
 	}{
+		"no parts":             {[]ai.Message{user()}, false},
+		"empty text":           {[]ai.Message{user(ai.Text{})}, false},
+		"all empty texts":      {[]ai.Message{assistant(ai.Text{}, ai.Text{})}, false},
 		"unknown role":         {[]ai.Message{{Role: "system"}}, false},
 		"tool call from user":  {[]ai.Message{user(ai.ToolCall{ID: "c", Name: "n"})}, false},
 		"result from model":    {[]ai.Message{assistant(ai.ToolResult{CallID: "c"})}, false},
