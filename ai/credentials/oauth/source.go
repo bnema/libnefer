@@ -48,7 +48,9 @@ func (s *Source) LoggedIn() error {
 // it serializes refreshes, so concurrent callers cause one token request.
 // Several Sources over the same store are safe too: when a refresh fails
 // because another one already rotated the refresh token, the newer saved token
-// is used.
+// is used. If such a refresh fails while racing another process, the returned
+// token may be stale and the provider then yields ai.ErrLoginExpired: retry
+// once on ai.ErrLoginExpired before asking the user to log in again.
 func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

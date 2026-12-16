@@ -31,7 +31,8 @@ var _ ai.CredentialStore = (*Store)(nil)
 func New(path string) *Store { return &Store{Path: path} }
 
 // DefaultPath is $XDG_STATE_HOME/<app>/auth.json. Per the XDG specification a
-// relative XDG_STATE_HOME is ignored; without an absolute one the base is
+// relative XDG_STATE_HOME is ignored (unlike nefervox's current resolver);
+// without an absolute one the base is
 // ~/.local/state. It returns an error when neither can be determined, or when
 // app is not a plain directory name.
 func DefaultPath(app string) (string, error) {
