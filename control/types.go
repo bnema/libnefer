@@ -12,6 +12,9 @@ const (
 	OpDo     = "do"
 	OpInject = "inject"
 	OpShot   = "shot"
+
+	// OpSubscribe starts the state event stream.
+	OpSubscribe = "subscribe"
 )
 
 // Inject kinds.
@@ -117,6 +120,7 @@ type Reply struct {
 	Done      WaitLevel `json:"done"`
 	Diff      Diff      `json:"diff"`
 	State     State     `json:"state"`
+	Rev       uint64    `json:"rev,omitempty"` // 0 without read access
 	Late      []uint64  `json:"late"`
 	ErrorCode string    `json:"error,omitempty"`
 	Detail    string    `json:"detail,omitempty"`
@@ -126,6 +130,18 @@ type Reply struct {
 	V        int       `json:"v,omitempty"`
 	Caps     []string  `json:"caps,omitempty"`
 	Commands []Command `json:"commands,omitempty"`
+}
+
+// EventLine is one subscription line as sent by the server. State keeps the
+// raw object; its capacity is reused across decodes.
+type EventLine struct {
+	Event   string          `json:"event"`
+	Rev     uint64          `json:"rev,omitempty"`
+	Prev    uint64          `json:"prev,omitempty"`
+	Reset   bool            `json:"reset,omitempty"`
+	Changed Changes         `json:"changed,omitempty"`
+	Error   string          `json:"error,omitempty"`
+	State   json.RawMessage `json:"state,omitempty"`
 }
 
 // Hello extracts the handshake information from a hello reply. The result
