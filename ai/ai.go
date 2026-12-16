@@ -1,0 +1,151 @@
+// Package ai is the provider-neutral domain for subscription-based AI
+// providers: identities, capabilities, errors and redacted credentials.
+package ai
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"time"
+)
+
+// Provider identifies a subscription provider.
+type Provider string
+
+// Known providers.
+const (
+	ChatGPT Provider = "chatgpt"
+	Claude  Provider = "claude"
+)
+
+// Capability is a feature a provider may offer.
+type Capability string
+
+// Known capabilities.
+const (
+	Transcribe       Capability = "transcribe"
+	TranscribeStream Capability = "transcribe-stream"
+	Images           Capability = "images"
+	Tools            Capability = "tools"
+)
+
+// Support is the state of one matrix cell. The zero value is Unknown.
+type Support int
+
+// Support values.
+const (
+	// Unknown means support is unverified: callers may try, without guarantee.
+	Unknown Support = iota
+	// Yes means the capability is known to work.
+	Yes
+	// No means the capability is known not to exist.
+	No
+)
+
+func (s Support) String() string {
+	switch s {
+	case Yes:
+		return "yes"
+	case No:
+		return "no"
+	default:
+		return "unknown"
+	}
+}
+
+// Matrix maps providers to their per-capability support. Missing cells are Unknown.
+type Matrix map[Provider]map[Capability]Support
+
+// Support returns the cell for p and c, or Unknown when absent.
+func (m Matrix) Support(p Provider, c Capability) Support {
+	return m[p][c]
+}
+
+// Require returns an *UnsupportedError when the cell is No. Yes and Unknown pass.
+func (m Matrix) Require(p Provider, c Capability) error {
+	if m.Support(p, c) == No {
+		return &UnsupportedError{Provider: p, Capability: c}
+	}
+	return nil
+}
+
+// DefaultMatrix is the capability matrix of the built-in providers.
+var DefaultMatrix = Matrix{
+	ChatGPT: {Transcribe: Yes, TranscribeStream: Yes, Images: Yes, Tools: Yes},
+	Claude:  {Transcribe: Yes, TranscribeStream: Yes, Images: Yes, Tools: Yes},
+}
+
+// Require checks DefaultMatrix; see Matrix.Require.
+func Require(p Provider, c Capability) error { return DefaultMatrix.Require(p, c) }
+
+// Sentinel errors.
+var (
+	ErrUnsupported  = errors.New("ai: capability not supported")
+	ErrNotLoggedIn  = errors.New("ai: not logged in")
+	ErrLoginExpired = errors.New("ai: login expired, log in again")
+)
+
+// UnsupportedError reports a capability a provider is known not to offer.
+type UnsupportedError struct {
+	Provider   Provider
+	Capability Capability
+}
+
+func (e *UnsupportedError) Error() string {
+	return fmt.Sprintf("ai: provider %q does not support %q", string(e.Provider), string(e.Capability))
+}
+
+// Is makes errors.Is(err, ErrUnsupported) true.
+func (e *UnsupportedError) Is(target error) bool { return target == ErrUnsupported }
+
+// HTTPError is a non-success HTTP response. It carries only the status and the
+// provider's error code; bodies are never included.
+type HTTPError struct {
+	Status int
+	Code   string
+}
+
+func (e *HTTPError) Error() string {
+	if e.Code == "" {
+		return "ai: http status " + strconv.Itoa(e.Status)
+	}
+	return "ai: http status " + strconv.Itoa(e.Status) + ": " + e.Code
+}
+
+// Audio is audio to transcribe.
+type Audio struct {
+	Data     []byte
+	Filename string
+	MIMEType string
+	Duration time.Duration
+}
+
+const redacted = "[redacted]"
+
+// Credential is a ready-to-use secret for one provider. It never prints its secrets.
+type Credential struct {
+	Provider    Provider
+	AccessToken string
+	AccountID   string
+}
+
+func (Credential) String() string               { return redacted }
+func (Credential) GoString() string             { return redacted }
+func (Credential) LogValue() slog.Value         { return slog.StringValue(redacted) }
+func (c Credential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+
+// StoredCredential is the persisted login, including refresh material.
+// It never prints its secrets.
+type StoredCredential struct {
+	Provider     Provider
+	AccessToken  string
+	RefreshToken string
+	AccountID    string
+	ExpiresAt    time.Time
+}
+
+func (StoredCredential) String() string               { return redacted }
+func (StoredCredential) GoString() string             { return redacted }
+func (StoredCredential) LogValue() slog.Value         { return slog.StringValue(redacted) }
+func (c StoredCredential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }

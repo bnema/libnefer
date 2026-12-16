@@ -2,18 +2,19 @@
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
+MODULES ?= . ai
 
 test:
-	CGO_ENABLED=0 go test ./...
+	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test ./...) || exit 1; done
 
 race:
-	CGO_ENABLED=1 go test -race ./...
+	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=1 go test -race ./...) || exit 1; done
 
 vet:
-	go vet ./...
+	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
 
 lint:
-	staticcheck ./...
+	@for m in $(MODULES); do (cd $$m && staticcheck ./...) || exit 1; done
 
 mocks:
 	$(MOCKERY)
