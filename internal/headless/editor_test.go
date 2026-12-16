@@ -40,6 +40,15 @@ func TestDistinctColours(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func waitReady(path string, deadline time.Time) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return readReady(context.Background(), f, deadline)
+}
+
 func mkfifo(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "f.fifo")
@@ -90,4 +99,16 @@ func TestValidPath(t *testing.T) {
 func TestOpenEditorRejectsInvalidMark(t *testing.T) {
 	_, err := OpenEditor(context.Background(), nil, &Session{Root: "/tmp/x"}, "bad mark", "/tmp/x/f")
 	assert.ErrorIs(t, err, control.ErrInvalidArgument)
+}
+
+func TestReadReadyCancel(t *testing.T) {
+	f, err := os.OpenFile(mkfifo(t), os.O_RDWR, 0)
+	require.NoError(t, err)
+	defer f.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	err = readReady(ctx, f, time.Time{})
+	assert.Error(t, err)
+	assert.Less(t, time.Since(start), time.Second)
 }

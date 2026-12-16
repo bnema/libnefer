@@ -31,19 +31,15 @@ func validPath(p string) error {
 	return nil
 }
 
-// waitReady reads one line from the FIFO at path and requires it to be
-// "ready". It never blocks past deadline.
-func waitReady(path string, deadline time.Time) error {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
+// readReady reads one line from f and requires it to be "ready". It stops at
+// deadline or when ctx is cancelled.
+func readReady(ctx context.Context, f *os.File, deadline time.Time) error {
+	stop := context.AfterFunc(ctx, func() { _ = f.SetReadDeadline(time.Now()) })
+	defer stop()
+	if err := f.SetReadDeadline(deadline); err != nil {
 		return err
 	}
-	defer f.Close()
-	return readReady(f, deadline)
-}
-
-func readReady(f *os.File, deadline time.Time) error {
-	if err := f.SetReadDeadline(deadline); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	line, err := bufio.NewReader(f).ReadString('\n')
@@ -86,13 +82,13 @@ func OpenEditor(ctx context.Context, c *control.Client, s *Session, mark, file s
 	rep, err := c.Do(ctx, "spawn --mark "+mark+" foot -e nvim -u "+vimrc+" -i NONE -n "+file,
 		control.WithUntil(control.WindowMappedMark(mark)), control.Timeout(20*time.Second))
 	if err != nil {
-		return control.Window{}, err
+		return control.Window{}, fmt.Errorf("headless: spawn editor: %w", err)
 	}
 	dl := time.Now().Add(10 * time.Second)
 	if d, ok := ctx.Deadline(); ok && d.Before(dl) {
 		dl = d
 	}
-	if err := readReady(f, dl); err != nil {
+	if err := readReady(ctx, f, dl); err != nil {
 		return control.Window{}, fmt.Errorf("headless: waiting for nvim: %w", err)
 	}
 	for _, w := range rep.State.Windows {
@@ -109,46 +105,46 @@ func RunProof(ctx context.Context, c *control.Client, s *Session, marker string)
 	var p Proof
 	shots, err := c.Shot(ctx, nil, true, 10*time.Second)
 	if err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: baseline shot: %w", err)
 	}
 	if len(shots) == 0 {
 		return p, fmt.Errorf("headless: baseline shot is empty")
 	}
 	if p.BaselineColours, err = DistinctColours(shots[0].PNG); err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: baseline colours: %w", err)
 	}
 	file := filepath.Join(s.Root, "proof.txt")
 	win, err := OpenEditor(ctx, c, s, "nvh-ed", file)
 	if err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: open editor: %w", err)
 	}
 	// nvim starts in normal mode: "i" enters insert mode.
 	if _, err = c.Type(ctx, "i"+marker); err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: type marker: %w", err)
 	}
 	if _, err = c.Key(ctx, "Escape"); err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: leave insert mode: %w", err)
 	}
 	shots, err = c.Shot(ctx, nil, true, 10*time.Second)
 	if err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: editor shot: %w", err)
 	}
 	if len(shots) == 0 {
 		return p, fmt.Errorf("headless: editor shot is empty")
 	}
 	p.Shot = shots[0].PNG
 	if p.Colours, err = DistinctColours(p.Shot); err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: editor colours: %w", err)
 	}
 	if _, err = c.Type(ctx, ":wq"); err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: save and quit: %w", err)
 	}
 	if _, err = c.Key(ctx, "Return", control.WithUntil(control.Unmapped(win.ID)), control.Timeout(10*time.Second)); err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: save and quit: %w", err)
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return p, err
+		return p, fmt.Errorf("headless: read saved file: %w", err)
 	}
 	p.Saved = string(b)
 	if p.Saved != marker+"\n" {

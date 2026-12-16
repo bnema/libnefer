@@ -63,8 +63,9 @@ func run() (code int) {
 		"png":              *out,
 	})
 	fmt.Println(string(line))
-	if p.Saved != *marker+"\n" || p.Colours < 32 || p.Colours <= p.BaselineColours {
-		fmt.Fprintln(os.Stderr, "proof failed: unexpected saved text or colour counts")
+	// RunProof has already verified the saved text.
+	if p.Colours < 32 || p.Colours <= p.BaselineColours {
+		fmt.Fprintln(os.Stderr, "proof failed: unexpected colour counts")
 		return 1
 	}
 	return 0

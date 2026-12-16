@@ -155,8 +155,7 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 		err = fmt.Errorf("headless: session new: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if err != nil {
-		_ = s.Close()
-		return nil, err
+		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
 }
@@ -208,10 +207,7 @@ func (s *Session) Close() error {
 				errs = append(errs, fmt.Errorf("headless: session rm: %w: %s", err, strings.TrimSpace(stderr.String())))
 			}
 		}
-		dir := filepath.Dir(s.Control)
-		if s.Control == "" {
-			dir = filepath.Join(s.RuntimeDir, "neferwl", "sessions", s.ID)
-		}
+		dir := filepath.Join(s.RuntimeDir, "neferwl", "sessions", s.ID)
 		if _, err := os.Stat(dir); err == nil {
 			errs = append(errs, fmt.Errorf("headless: session dir %s still exists", dir))
 		}
