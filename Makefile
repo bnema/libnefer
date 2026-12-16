@@ -1,4 +1,4 @@
-.PHONY: test race vet lint mocks mocks-check fakes-check check
+.PHONY: test race vet lint mocks mocks-check fakes-check check e2e
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
@@ -12,9 +12,11 @@ race:
 
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
+	go vet -tags e2e ./...
 
 lint:
 	@for m in $(MODULES); do (cd $$m && staticcheck ./...) || exit 1; done
+	staticcheck -tags e2e ./...
 
 # mockery v3 errors out when no packages are configured; skip those modules.
 mocks:
@@ -37,3 +39,7 @@ fakes-check:
 	if [ -n "$$out" ]; then printf '%s\n' "$$out" 'handwritten test double: generate with Mockery v3' >&2; exit 1; fi
 
 check: vet lint test fakes-check mocks-check
+
+# Needs neferwl (or NEFERWL_BIN), foot, nvim and a Vulkan device; not part of check.
+e2e:
+	CGO_ENABLED=0 go test -tags e2e -count=1 -v ./internal/headless
