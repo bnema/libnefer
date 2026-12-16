@@ -250,6 +250,10 @@ func (c *Client) send(ctx context.Context, req Request) (Reply, error) {
 	defer func() { <-c.sem }()
 	rep, err := c.tr.RoundTrip(ctx, req)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil && err == cerr {
+			// The transport gave up before sending anything; it stays usable.
+			return Reply{}, err
+		}
 		if c.isClosed() {
 			return Reply{}, ErrClosed
 		}

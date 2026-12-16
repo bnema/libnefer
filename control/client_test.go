@@ -278,6 +278,23 @@ func TestTransportErrorClosesClient(t *testing.T) {
 	assert.NoError(t, c.Close())
 }
 
+func TestBareContextErrorKeepsClientOpen(t *testing.T) {
+	c, tr := dialed(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	// The client's own gate rejects an already-ended ctx, so the cancel
+	// lands while the transport holds the call.
+	tr.EXPECT().RoundTrip(ctx, mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ control.Request) (control.Reply, error) {
+			cancel()
+			return control.Reply{}, ctx.Err()
+		}).Once()
+	_, err := c.Type(ctx, "x")
+	assert.ErrorIs(t, err, context.Canceled)
+	tr.EXPECT().RoundTrip(context.Background(), mock.Anything).Return(control.Reply{OK: true}, nil).Once()
+	_, err = c.Type(context.Background(), "x")
+	require.NoError(t, err)
+}
+
 func TestProtocolErrorClosesClient(t *testing.T) {
 	c, tr := dialed(t)
 	tr.EXPECT().RoundTrip(mock.Anything, mock.Anything).Return(control.Reply{}, control.ErrProtocol).Once()
