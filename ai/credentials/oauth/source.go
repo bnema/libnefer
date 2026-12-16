@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	"bnema.dev/libnefer/ai"
@@ -19,7 +20,9 @@ type Source struct {
 	Client   Client
 	// AppName names the application in the login hint; empty means DefaultAppName.
 	AppName string
-	mu      sync.Mutex
+	// Log receives refresh failures (never secrets); nil means slog.Default.
+	Log *slog.Logger
+	mu  sync.Mutex
 }
 
 var _ ai.CredentialSource = (*Source)(nil)
@@ -45,9 +48,13 @@ func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 		return ai.Credential{}, err
 	}
 	tok := *c.OAuth
-	if tok.Expired(s.Client.now()) && tok.RefreshToken != "" {
+	if tok.Expired(s.Client.now()) && tok.RefreshToken == "" {
+		return ai.Credential{}, fmt.Errorf("%w: no refresh token", ai.ErrLoginExpired)
+	}
+	if tok.Expired(s.Client.now()) {
 		next, err := s.Client.Refresh(ctx, tok)
 		if err != nil {
+			s.log().Warn("token refresh failed, using the stale token", "provider", string(s.Provider), "error", err.Error())
 			// The stale token gets a 401, which asks for a new login.
 			return ai.Credential{AccessToken: tok.AccessToken, AccountID: tok.AccountID}, nil
 		}
@@ -58,6 +65,13 @@ func (s *Source) Credential(ctx context.Context) (ai.Credential, error) {
 		tok = next
 	}
 	return ai.Credential{AccessToken: tok.AccessToken, AccountID: tok.AccountID}, nil
+}
+
+func (s *Source) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
 }
 
 func (s *Source) notLoggedIn() error {
