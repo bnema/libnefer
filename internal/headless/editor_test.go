@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/control"
+	"bnema.dev/libnefer/session"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -99,7 +100,7 @@ func TestValidPath(t *testing.T) {
 }
 
 func TestOpenEditorRejectsInvalidMark(t *testing.T) {
-	_, err := OpenEditor(context.Background(), nil, &Session{Root: "/tmp/x"}, "bad mark", "/tmp/x/f")
+	_, err := OpenEditor(context.Background(), nil, &session.Session{Root: "/tmp/x"}, "bad mark", "/tmp/x/f")
 	assert.ErrorIs(t, err, control.ErrInvalidArgument)
 }
 

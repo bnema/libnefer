@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/internal/headless"
+	"bnema.dev/libnefer/session"
 )
 
 func main() { os.Exit(run()) }
@@ -29,7 +30,7 @@ func run() (code int) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
-	s, err := headless.Start(ctx, headless.Options{Bin: *bin})
+	s, err := session.Start(ctx, session.Options{Bin: *bin})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "start:", err)
 		return 1

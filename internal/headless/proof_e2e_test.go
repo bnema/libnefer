@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/control"
+	"bnema.dev/libnefer/session"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func requireTools(t *testing.T) string {
 	t.Helper()
-	bin, err := ResolveBin()
+	bin, err := session.ResolveBin()
 	if err != nil {
 		t.Skip("neferwl not found: " + err.Error())
 	}
@@ -30,12 +31,16 @@ func requireTools(t *testing.T) string {
 	return bin
 }
 
-func start(t *testing.T) (context.Context, *Session, *control.Client) {
+func start(t *testing.T) (context.Context, *session.Session, *control.Client) {
 	t.Helper()
 	bin := requireTools(t)
+	for _, key := range []string{"XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(key, t.TempDir())
+	}
+	t.Setenv("WAYLAND_DISPLAY", "")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
-	s, err := Start(ctx, Options{Bin: bin})
+	s, err := session.Start(ctx, session.Options{Bin: bin})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	c, err := s.Dial(ctx)
@@ -44,7 +49,7 @@ func start(t *testing.T) (context.Context, *Session, *control.Client) {
 	return ctx, s, c
 }
 
-func assertGone(t *testing.T, s *Session) {
+func assertGone(t *testing.T, s *session.Session) {
 	t.Helper()
 	assert.NoDirExists(t, filepath.Join(s.RuntimeDir, "neferwl", "sessions", s.ID))
 	assert.NoDirExists(t, s.Root)

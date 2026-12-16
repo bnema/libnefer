@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/control"
+	"bnema.dev/libnefer/session"
 )
 
 // Proof is the result of RunProof.
@@ -56,7 +57,7 @@ func readReady(ctx context.Context, f *os.File, deadline time.Time) error {
 
 // OpenEditor spawns nvim in foot under mark, waits for the window to map and
 // for nvim's UIEnter signal, and returns the window.
-func OpenEditor(ctx context.Context, c *control.Client, s *Session, mark, file string) (control.Window, error) {
+func OpenEditor(ctx context.Context, c *control.Client, s *session.Session, mark, file string) (control.Window, error) {
 	if !control.ValidMarkName(mark) {
 		return control.Window{}, fmt.Errorf("headless: invalid mark %q: %w", mark, control.ErrInvalidArgument)
 	}
@@ -103,7 +104,7 @@ func OpenEditor(ctx context.Context, c *control.Client, s *Session, mark, file s
 
 // RunProof opens nvim, types marker, captures the screen, saves and quits.
 // It does not judge the colour counts.
-func RunProof(ctx context.Context, c *control.Client, s *Session, marker string) (Proof, error) {
+func RunProof(ctx context.Context, c *control.Client, s *session.Session, marker string) (Proof, error) {
 	var p Proof
 	shots, err := c.Shot(ctx, nil, true, 10*time.Second)
 	if err != nil {

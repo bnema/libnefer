@@ -1,6 +1,6 @@
 //go:build unix
 
-package headless
+package session
 
 import (
 	"bytes"
@@ -84,14 +84,14 @@ func parseReady(out []byte, id, rt string) (string, error) {
 		Control string `json:"control"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(out), &r); err != nil {
-		return "", fmt.Errorf("headless: bad ready line %q: %w", out, err)
+		return "", fmt.Errorf("session: bad ready line %q: %w", out, err)
 	}
 	if r.ID != id {
-		return "", fmt.Errorf("headless: ready id %q, want %q", r.ID, id)
+		return "", fmt.Errorf("session: ready id %q, want %q", r.ID, id)
 	}
 	want := control.SocketPath(rt, control.SessionID(id))
 	if r.Control != want {
-		return "", fmt.Errorf("headless: control %q, want %q", r.Control, want)
+		return "", fmt.Errorf("session: control %q, want %q", r.Control, want)
 	}
 	return r.Control, nil
 }
@@ -102,7 +102,7 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 	if bin == "" {
 		var err error
 		if bin, err = ResolveBin(); err != nil {
-			return nil, fmt.Errorf("headless: neferwl not found: %w", err)
+			return nil, fmt.Errorf("session: neferwl not found: %w", err)
 		}
 	}
 	if o.Size == "" {
@@ -154,7 +154,7 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 	if err == nil {
 		s.Control, err = parseReady(out, id, s.RuntimeDir)
 	} else {
-		err = fmt.Errorf("headless: session new: %w: %s", err, strings.TrimSpace(stderr.String()))
+		err = fmt.Errorf("session: session new: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if err != nil {
 		return nil, errors.Join(err, s.Close())
@@ -173,24 +173,24 @@ func (s *Session) PID(ctx context.Context) (int, error) {
 	cmd.Env = s.env
 	out, err := cmd.Output()
 	if err != nil {
-		return 0, fmt.Errorf("headless: session ls: %w", err)
+		return 0, fmt.Errorf("session: session ls: %w", err)
 	}
 	var list []struct {
 		ID  string `json:"id"`
 		PID int    `json:"pid"`
 	}
 	if err := json.Unmarshal(out, &list); err != nil {
-		return 0, fmt.Errorf("headless: session ls output: %w", err)
+		return 0, fmt.Errorf("session: session ls output: %w", err)
 	}
 	for _, e := range list {
 		if e.ID == s.ID {
 			if e.PID <= 1 {
-				return 0, fmt.Errorf("headless: session %s has invalid pid %d", s.ID, e.PID)
+				return 0, fmt.Errorf("session: session %s has invalid pid %d", s.ID, e.PID)
 			}
 			return e.PID, nil
 		}
 	}
-	return 0, fmt.Errorf("headless: session %s not listed", s.ID)
+	return 0, fmt.Errorf("session: session %s not listed", s.ID)
 }
 
 // Close removes the session and its root. It is idempotent.
@@ -206,12 +206,12 @@ func (s *Session) Close() error {
 		if err := cmd.Run(); err != nil {
 			var ee *exec.ExitError
 			if !(errors.As(err, &ee) && ee.ExitCode() == 1 && strings.Contains(stderr.String(), "is not live")) {
-				errs = append(errs, fmt.Errorf("headless: session rm: %w: %s", err, strings.TrimSpace(stderr.String())))
+				errs = append(errs, fmt.Errorf("session: session rm: %w: %s", err, strings.TrimSpace(stderr.String())))
 			}
 		}
 		dir := filepath.Join(s.RuntimeDir, "neferwl", "sessions", s.ID)
 		if _, err := os.Stat(dir); err == nil {
-			errs = append(errs, fmt.Errorf("headless: session dir %s still exists", dir))
+			errs = append(errs, fmt.Errorf("session: session dir %s still exists", dir))
 		}
 		if err := os.RemoveAll(s.Root); err != nil {
 			errs = append(errs, err)
