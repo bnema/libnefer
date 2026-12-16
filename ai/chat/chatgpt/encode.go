@@ -1,12 +1,14 @@
 package chatgpt
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/chatcheck"
 )
 
 // Wire types, derived from zut's openai_codex.go.
@@ -142,6 +144,9 @@ func encodeRequest(req ai.ChatRequest) (*request, error) {
 		})
 	}
 
+	if err := chatcheck.Messages(req.Messages, false); err != nil {
+		return nil, fmt.Errorf("chatgpt: %w", err)
+	}
 	msgIdx := 0
 	for _, m := range req.Messages {
 		switch m.Role {
@@ -162,7 +167,11 @@ func encodeRequest(req ai.ChatRequest) (*request, error) {
 						out.Input = append(out.Input, inputMessage{Role: "user", Content: content})
 						content = []any{}
 					}
-					out.Input = append(out.Input, encodeToolResult(v))
+					res, err := encodeToolResult(v)
+					if err != nil {
+						return nil, err
+					}
+					out.Input = append(out.Input, res)
 				default:
 					return nil, fmt.Errorf("chatgpt: unsupported user part %T", p)
 				}
@@ -187,12 +196,14 @@ func encodeRequest(req ai.ChatRequest) (*request, error) {
 					})
 				case ai.ToolCall:
 					args := string(v.Args)
-					if args == "" || !json.Valid(v.Args) {
+					if args == "" {
 						args = "{}"
+					} else if !validObject(v.Args) {
+						return nil, fmt.Errorf("chatgpt: tool call %q arguments are not a JSON object", v.ID)
 					}
 					out.Input = append(out.Input, functionCall{Type: "function_call", CallID: v.ID, Name: v.Name, Arguments: args})
 				case ai.Image:
-					// Assistant images cannot be replayed as input.
+					return nil, fmt.Errorf("chatgpt: image in an assistant message: %w", ai.ErrUnsupported)
 				default:
 					return nil, fmt.Errorf("chatgpt: unsupported assistant part %T", p)
 				}
@@ -213,11 +224,12 @@ func encodeImage(img ai.Image) inputImage {
 }
 
 // encodeToolResult flattens a result to the string function_call_output
-// carries. Image bytes cannot ride along, so an image-only result leaves a
-// short note and callers send the image in a following user message.
-func encodeToolResult(tr ai.ToolResult) functionCallOutput {
+// carries. That item holds text only, so a result with an image cannot be sent
+// faithfully: it is rejected with ai.ErrUnsupported rather than replaced by a
+// note. Callers that need the image should put it in a following user message
+// themselves.
+func encodeToolResult(tr ai.ToolResult) (functionCallOutput, error) {
 	var text strings.Builder
-	images := 0
 	for _, p := range tr.Parts {
 		switch v := p.(type) {
 		case ai.Text:
@@ -226,16 +238,14 @@ func encodeToolResult(tr ai.ToolResult) functionCallOutput {
 			}
 			text.WriteString(v.Text)
 		case ai.Image:
-			images++
+			return functionCallOutput{}, fmt.Errorf("chatgpt: images in a tool result: %w", ai.ErrUnsupported)
 		}
 	}
-	out := text.String()
-	if out == "" && images > 0 {
-		if images == 1 {
-			out = "[image returned; see the following message]"
-		} else {
-			out = fmt.Sprintf("[%d images returned; see the following message]", images)
-		}
-	}
-	return functionCallOutput{Type: "function_call_output", CallID: tr.CallID, Output: out}
+	return functionCallOutput{Type: "function_call_output", CallID: tr.CallID, Output: text.String()}, nil
+}
+
+// validObject reports whether raw is one JSON object.
+func validObject(raw json.RawMessage) bool {
+	b := bytes.TrimSpace(raw)
+	return len(b) > 0 && b[0] == '{' && json.Valid(b)
 }

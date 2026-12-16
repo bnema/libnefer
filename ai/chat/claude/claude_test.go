@@ -226,3 +226,39 @@ func TestBuildRequestErrors(t *testing.T) {
 	_, err = c.buildRequest(context.Background(), ai.ChatRequest{Model: "m", Messages: []ai.Message{{Role: "system"}}})
 	assert.Error(t, err)
 }
+
+func TestBuildRequestRejectsMalformedMessages(t *testing.T) {
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: testToken}, nil)
+	c := New(Options{Creds: creds})
+	user := func(p ...ai.Part) ai.Message { return ai.Message{Role: ai.RoleUser, Parts: p} }
+	asst := func(p ...ai.Part) ai.Message { return ai.Message{Role: ai.RoleAssistant, Parts: p} }
+	for name, m := range map[string]ai.Message{
+		"call from user":       user(ai.ToolCall{ID: "c", Name: "n"}),
+		"result from model":    asst(ai.ToolResult{CallID: "c"}),
+		"result after text":    user(ai.Text{Text: "x"}, ai.ToolResult{CallID: "c"}),
+		"pointer image":        user(&ai.Image{}),
+		"nil part":             user(nil),
+		"nested call":          user(ai.ToolResult{CallID: "c", Parts: []ai.Part{ai.ToolCall{ID: "c", Name: "n"}}}),
+		"assistant image":      asst(ai.Image{MIME: "image/png", Data: []byte{1}}),
+		"call args not object": asst(ai.ToolCall{ID: "c", Name: "n", Args: json.RawMessage(`"x"`)}),
+		"call args malformed":  asst(ai.ToolCall{ID: "c", Name: "n", Args: json.RawMessage(`{`)}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := c.buildRequest(context.Background(), ai.ChatRequest{Model: "m", Messages: []ai.Message{m}})
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestBuildRequestToolResultsFirst(t *testing.T) {
+	_, body, _ := build(t, "", ai.ChatRequest{Model: "m", Messages: []ai.Message{
+		{Role: ai.RoleUser, Parts: []ai.Part{
+			ai.ToolResult{CallID: "c", Parts: []ai.Part{ai.Text{Text: "r"}}},
+			ai.Text{Text: "next"},
+		}},
+	}})
+	require.Len(t, body.Messages[0].Content, 2)
+	assert.Equal(t, "tool_result", body.Messages[0].Content[0].Type)
+	assert.Equal(t, "text", body.Messages[0].Content[1].Type)
+}

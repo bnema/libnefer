@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/chatcheck"
 )
 
 // Wire types, derived from zut's anthropic.go.
@@ -110,6 +111,9 @@ func encodeRequest(req ai.ChatRequest) (*request, error) {
 		out.Tools[n-1].CacheControl = ephemeral()
 	}
 
+	if err := chatcheck.Messages(req.Messages, true); err != nil {
+		return nil, fmt.Errorf("claude: %w", err)
+	}
 	for _, m := range req.Messages {
 		var role string
 		switch m.Role {
@@ -162,19 +166,21 @@ func encodeParts(parts []ai.Part, assistant bool) ([]any, error) {
 		switch v := p.(type) {
 		case ai.Text:
 			if v.Text == "" {
-				continue
+				continue // the API rejects empty text blocks; there is nothing to send
 			}
 			out = append(out, textBlock{Type: "text", Text: v.Text})
 		case ai.Image:
 			// Anthropic only accepts image blocks in user messages.
 			if assistant {
-				continue
+				return nil, fmt.Errorf("claude: image in an assistant message: %w", ai.ErrUnsupported)
 			}
 			out = append(out, encodeImage(v))
 		case ai.ToolCall:
 			args := v.Args
-			if len(args) == 0 || !json.Valid(args) {
+			if len(args) == 0 {
 				args = json.RawMessage("{}")
+			} else if !validObject(args) {
+				return nil, fmt.Errorf("claude: tool call %q arguments are not a JSON object", v.ID)
 			}
 			out = append(out, toolUseBlock{Type: "tool_use", ID: v.ID, Name: toClaudeCodeToolName(v.Name), Input: args})
 		case ai.ToolResult:
@@ -307,4 +313,10 @@ func (n nameLookup) local(wire string) string {
 		return l
 	}
 	return wire
+}
+
+// validObject reports whether raw is one JSON object.
+func validObject(raw json.RawMessage) bool {
+	b := bytes.TrimSpace(raw)
+	return len(b) > 0 && b[0] == '{' && json.Valid(b)
 }

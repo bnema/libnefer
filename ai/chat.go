@@ -18,6 +18,13 @@ type Message struct {
 }
 
 // Part is a message content item: Text, Image, ToolCall or ToolResult.
+//
+// Parts are values: use ai.Text{...}, never *ai.Text. A nil part, a pointer
+// part, or a part in a message that cannot carry it (a ToolCall outside an
+// assistant message, a ToolResult outside a user message) makes a chat adapter
+// return an error; nothing is silently dropped. Adapters add their own limits,
+// for example Claude wants tool results first in a user message, and ChatGPT
+// tool results cannot hold images (ai.ErrUnsupported).
 type Part interface{ isPart() }
 
 // Text is plain text.

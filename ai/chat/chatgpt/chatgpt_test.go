@@ -164,7 +164,7 @@ func TestBuildRequestToolCallAndResult(t *testing.T) {
 		}},
 		{Role: ai.RoleUser, Parts: []ai.Part{
 			ai.ToolResult{CallID: "call_1", Parts: []ai.Part{ai.Text{Text: "one"}, ai.Text{Text: "two"}}},
-			ai.ToolResult{CallID: "call_2", Parts: []ai.Part{ai.Image{MIME: "image/png", Data: data}}},
+			ai.ToolResult{CallID: "call_2", Parts: []ai.Part{ai.Text{Text: "see below"}}},
 			ai.ToolResult{CallID: "call_3", IsError: true, Parts: []ai.Part{ai.Text{Text: "bad"}}},
 			ai.Text{Text: "Tool output included the following image content:"},
 			ai.Image{MIME: "image/png", Data: data},
@@ -184,7 +184,7 @@ func TestBuildRequestToolCallAndResult(t *testing.T) {
 		assert.Equal(t, body.Input[1+i].CallID, out[i].CallID, "matches function_call")
 	}
 	assert.Equal(t, "one\ntwo", out[0].Output)
-	assert.Contains(t, out[1].Output, "image")
+	assert.Equal(t, "see below", out[1].Output)
 	assert.Equal(t, "bad", out[2].Output)
 	// Mirrored image goes into a following user message.
 	last := body.Input[7]
@@ -210,4 +210,37 @@ func TestBuildRequestErrors(t *testing.T) {
 	assert.Error(t, err)
 	_, err = c.buildRequest(context.Background(), ai.ChatRequest{Model: "m", Messages: []ai.Message{{Role: "system"}}})
 	assert.Error(t, err)
+}
+
+func TestBuildRequestRejectsToolResultImages(t *testing.T) {
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: testToken}, nil)
+	_, err := New(Options{Creds: creds}).buildRequest(context.Background(), ai.ChatRequest{Model: "m", Messages: []ai.Message{
+		{Role: ai.RoleUser, Parts: []ai.Part{ai.ToolResult{CallID: "c", Parts: []ai.Part{ai.Image{MIME: "image/png", Data: []byte{1}}}}}},
+	}})
+	require.ErrorIs(t, err, ai.ErrUnsupported)
+	assert.NotContains(t, err.Error(), "following message")
+}
+
+func TestBuildRequestRejectsMalformedMessages(t *testing.T) {
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: testToken}, nil)
+	c := New(Options{Creds: creds})
+	user := func(p ...ai.Part) ai.Message { return ai.Message{Role: ai.RoleUser, Parts: p} }
+	asst := func(p ...ai.Part) ai.Message { return ai.Message{Role: ai.RoleAssistant, Parts: p} }
+	for name, m := range map[string]ai.Message{
+		"call from user":       user(ai.ToolCall{ID: "c", Name: "n"}),
+		"result from model":    asst(ai.ToolResult{CallID: "c"}),
+		"pointer text":         user(&ai.Text{Text: "x"}),
+		"nil part":             user(nil),
+		"nested call":          user(ai.ToolResult{CallID: "c", Parts: []ai.Part{ai.ToolCall{ID: "c", Name: "n"}}}),
+		"assistant image":      asst(ai.Image{MIME: "image/png", Data: []byte{1}}),
+		"call args not object": asst(ai.ToolCall{ID: "c", Name: "n", Args: json.RawMessage(`[1]`)}),
+		"call args malformed":  asst(ai.ToolCall{ID: "c", Name: "n", Args: json.RawMessage(`{`)}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := c.buildRequest(context.Background(), ai.ChatRequest{Model: "m", Messages: []ai.Message{m}})
+			assert.Error(t, err)
+		})
+	}
 }
