@@ -31,7 +31,7 @@ func newChat(t *testing.T, srv *httptest.Server) *Chat {
 	})
 }
 
-func sse(w http.ResponseWriter, data string) {
+func writeSSE(w http.ResponseWriter, data string) {
 	fmt.Fprintf(w, "data: %s\n\n", data)
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
@@ -58,12 +58,12 @@ func TestStreamText(t *testing.T) {
 		assert.Equal(t, "/codex/responses", r.URL.Path)
 		assert.Equal(t, testAccount, r.Header.Get("chatgpt-account-id"))
 		w.Header().Set("Content-Type", "text/event-stream")
-		sse(w, `{"type":"response.created","response":{"id":"resp_1"}}`)
-		sse(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[]}}`)
-		sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"Hel"}`)
-		sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"lo"}`)
-		sse(w, `{"type":"response.output_item.done","output_index":0,"item":{"type":"message"}}`)
-		sse(w, `{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":12,"output_tokens":5}}}`)
+		writeSSE(w, `{"type":"response.created","response":{"id":"resp_1"}}`)
+		writeSSE(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[]}}`)
+		writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"Hel"}`)
+		writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"lo"}`)
+		writeSSE(w, `{"type":"response.output_item.done","output_index":0,"item":{"type":"message"}}`)
+		writeSSE(w, `{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":12,"output_tokens":5}}}`)
 	}))
 	defer srv.Close()
 	ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{
@@ -90,15 +90,15 @@ func TestStreamFunctionCallRoundTrip(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls == 1 {
-			sse(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_1"}}`)
-			sse(w, `{"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_1"}}`)
-			sse(w, `{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":""}}`)
-			sse(w, `{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"path\""}`)
-			sse(w, `{"type":"response.function_call_arguments.delta","output_index":1,"delta":":\"a\"}"}`)
-			sse(w, `{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"call_1","name":"read","arguments":"{\"path\":\"a\"}"}}`)
-			sse(w, `{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls"}}`)
-			sse(w, `{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls","arguments":""}}`)
-			sse(w, `{"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":4}}}`)
+			writeSSE(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_1"}}`)
+			writeSSE(w, `{"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_1"}}`)
+			writeSSE(w, `{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":""}}`)
+			writeSSE(w, `{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"path\""}`)
+			writeSSE(w, `{"type":"response.function_call_arguments.delta","output_index":1,"delta":":\"a\"}"}`)
+			writeSSE(w, `{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"call_1","name":"read","arguments":"{\"path\":\"a\"}"}}`)
+			writeSSE(w, `{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls"}}`)
+			writeSSE(w, `{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call_2","name":"ls","arguments":""}}`)
+			writeSSE(w, `{"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":4}}}`)
 			return
 		}
 		// Second turn: call and output came back with matching call ids.
@@ -108,9 +108,9 @@ func TestStreamFunctionCallRoundTrip(t *testing.T) {
 		assert.Equal(t, "function_call_output", body.Input[2].Type)
 		assert.Equal(t, "call_1", body.Input[2].CallID)
 		assert.Equal(t, "files", body.Input[2].Output)
-		sse(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message"}}`)
-		sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"done"}`)
-		sse(w, `{"type":"response.completed","response":{}}`)
+		writeSSE(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message"}}`)
+		writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"done"}`)
+		writeSSE(w, `{"type":"response.completed","response":{}}`)
 	}))
 	defer srv.Close()
 	c := newChat(t, srv)
@@ -180,8 +180,8 @@ func TestStreamErrorEvents(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
-				sse(w, data)
+				writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
+				writeSSE(w, data)
 			}))
 			defer srv.Close()
 			ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{Model: "m"})
@@ -199,7 +199,7 @@ func TestStreamErrorEvents(t *testing.T) {
 
 func TestStreamTruncated(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
+		writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
 	}))
 	defer srv.Close()
 	ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{Model: "m"})
@@ -213,8 +213,8 @@ func TestStreamCancelMidStream(t *testing.T) {
 	before := runtime.NumGoroutine()
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sse(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message"}}`)
-		sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"first"}`)
+		writeSSE(w, `{"type":"response.output_item.added","output_index":0,"item":{"type":"message"}}`)
+		writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"first"}`)
 		select {
 		case <-r.Context().Done():
 		case <-release:
@@ -243,7 +243,7 @@ func TestStreamCancelWithoutReader(t *testing.T) {
 	// A consumer that stops reading must not wedge the goroutine after cancel.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for i := 0; i < 100; i++ {
-			sse(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
+			writeSSE(w, `{"type":"response.output_text.delta","output_index":0,"delta":"x"}`)
 		}
 		<-r.Context().Done()
 	}))

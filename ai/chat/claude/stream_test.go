@@ -31,7 +31,7 @@ func newChat(t *testing.T, srv *httptest.Server) *Chat {
 	})
 }
 
-func sse(w http.ResponseWriter, event, data string) {
+func writeSSE(w http.ResponseWriter, event, data string) {
 	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
@@ -51,14 +51,14 @@ func collect(t *testing.T, ch <-chan ai.Event) []ai.Event {
 func TestStreamText(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		sse(w, "message_start", `{"type":"message_start","message":{"usage":{"input_tokens":12,"output_tokens":1}}}`)
-		sse(w, "ping", `{"type":"ping"}`)
-		sse(w, "content_block_start", `{"index":0,"content_block":{"type":"text","text":""}}`)
-		sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"Hel"}}`)
-		sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"lo"}}`)
-		sse(w, "content_block_stop", `{"index":0}`)
-		sse(w, "message_delta", `{"delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`)
-		sse(w, "message_stop", `{}`)
+		writeSSE(w, "message_start", `{"type":"message_start","message":{"usage":{"input_tokens":12,"output_tokens":1}}}`)
+		writeSSE(w, "ping", `{"type":"ping"}`)
+		writeSSE(w, "content_block_start", `{"index":0,"content_block":{"type":"text","text":""}}`)
+		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"Hel"}}`)
+		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"lo"}}`)
+		writeSSE(w, "content_block_stop", `{"index":0}`)
+		writeSSE(w, "message_delta", `{"delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`)
+		writeSSE(w, "message_stop", `{}`)
 	}))
 	defer srv.Close()
 	ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{
@@ -87,17 +87,17 @@ func TestStreamToolUseRoundTrip(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls == 1 {
 			assert.Equal(t, "Bash", body.Tools[0].Name)
-			sse(w, "content_block_start", `{"index":0,"content_block":{"type":"text","text":""}}`)
-			sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"ok"}}`)
-			sse(w, "content_block_stop", `{"index":0}`)
-			sse(w, "content_block_start", `{"index":1,"content_block":{"type":"tool_use","id":"call-1","name":"Bash","input":{}}}`)
-			sse(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"cmd\""}}`)
-			sse(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":":\"ls\"}"}}`)
-			sse(w, "content_block_stop", `{"index":1}`)
-			sse(w, "content_block_start", `{"index":2,"content_block":{"type":"tool_use","id":"call-2","name":"ListMcpResourcesTool","input":{}}}`)
-			sse(w, "content_block_stop", `{"index":2}`)
-			sse(w, "message_delta", `{"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}`)
-			sse(w, "message_stop", `{}`)
+			writeSSE(w, "content_block_start", `{"index":0,"content_block":{"type":"text","text":""}}`)
+			writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"ok"}}`)
+			writeSSE(w, "content_block_stop", `{"index":0}`)
+			writeSSE(w, "content_block_start", `{"index":1,"content_block":{"type":"tool_use","id":"call-1","name":"Bash","input":{}}}`)
+			writeSSE(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"cmd\""}}`)
+			writeSSE(w, "content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":":\"ls\"}"}}`)
+			writeSSE(w, "content_block_stop", `{"index":1}`)
+			writeSSE(w, "content_block_start", `{"index":2,"content_block":{"type":"tool_use","id":"call-2","name":"ListMcpResourcesTool","input":{}}}`)
+			writeSSE(w, "content_block_stop", `{"index":2}`)
+			writeSSE(w, "message_delta", `{"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}`)
+			writeSSE(w, "message_stop", `{}`)
 			return
 		}
 		// Second turn: the tool call and its result came back with matching ids.
@@ -105,8 +105,8 @@ func TestStreamToolUseRoundTrip(t *testing.T) {
 		assert.Equal(t, "Bash", body.Messages[1].Content[0].Name)
 		assert.Equal(t, "call-1", body.Messages[1].Content[0].ID)
 		assert.Equal(t, "call-1", body.Messages[2].Content[0].ToolUseID)
-		sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"done"}}`)
-		sse(w, "message_stop", `{}`)
+		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"done"}}`)
+		writeSSE(w, "message_stop", `{}`)
 	}))
 	defer srv.Close()
 	c := newChat(t, srv)
@@ -170,8 +170,8 @@ func TestStreamRateLimited(t *testing.T) {
 
 func TestStreamErrorEvent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
-		sse(w, "error", `{"type":"error","error":{"type":"overloaded_error","message":"secret-body"}}`)
+		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
+		writeSSE(w, "error", `{"type":"error","error":{"type":"overloaded_error","message":"secret-body"}}`)
 	}))
 	defer srv.Close()
 	ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{Model: "m"})
@@ -187,7 +187,7 @@ func TestStreamErrorEvent(t *testing.T) {
 
 func TestStreamTruncated(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
+		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
 	}))
 	defer srv.Close()
 	ch, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{Model: "m"})
@@ -201,7 +201,7 @@ func TestStreamCancelMidStream(t *testing.T) {
 	before := runtime.NumGoroutine()
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"first"}}`)
+		writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"first"}}`)
 		select {
 		case <-r.Context().Done():
 		case <-release:
@@ -230,7 +230,7 @@ func TestStreamCancelWithoutReader(t *testing.T) {
 	// A consumer that stops reading must not wedge the goroutine after cancel.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for i := 0; i < 100; i++ {
-			sse(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
+			writeSSE(w, "content_block_delta", `{"index":0,"delta":{"type":"text_delta","text":"x"}}`)
 		}
 		<-r.Context().Done()
 	}))
