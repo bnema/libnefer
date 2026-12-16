@@ -91,6 +91,25 @@ server's own error code.
   ports and the `Client`. It does not import `net`.
 - `control/unixsock`: the adapter that speaks JSON lines over the unix socket.
 - `control/controltest`: an in-process fake control server for tests.
+- `examples/headless-editor`: a program that drives nvim in an isolated
+  headless session.
+
+## Headless proof
+
+`examples/headless-editor` starts its own isolated NeferWL session, opens nvim
+inside foot, types a line, captures the screen, saves and quits, then prints one
+JSON line and writes the capture as a PNG. It exits 1 if the saved text is wrong
+or the capture has too few colours.
+
+It needs `neferwl` (or `NEFERWL_BIN`), `foot`, `nvim` and a Vulkan device.
+
+    go run ./examples/headless-editor -out /tmp/headless-editor.png
+    make e2e
+
+The session is created and removed with the `neferwl session new` and
+`session rm` commands, under a temporary directory in `/tmp`. The user's own
+desktop and runtime directory are not touched. `make e2e` runs the same flow as
+tests, plus a timeout case and a compositor crash case. CI does not run them.
 
 ## Limits
 
