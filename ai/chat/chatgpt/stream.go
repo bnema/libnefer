@@ -26,45 +26,16 @@ func (c *Chat) Stream(ctx context.Context, req ai.ChatRequest) (<-chan ai.Event,
 	}
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("chatgpt: %w", scrub(err))
+		return nil, fmt.Errorf("chatgpt: %w", sse.TransportError(err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusUnauthorized {
 			return nil, ai.ErrLoginExpired
 		}
-		return nil, &ai.HTTPError{Status: resp.StatusCode, Code: errorCode(resp.Body)}
+		return nil, &ai.HTTPError{Status: resp.StatusCode, Code: sse.ErrorCode(resp.Body)}
 	}
 	return c.run(ctx, resp.Body), nil
-}
-
-// scrub drops the request URL wrapper from transport errors.
-func scrub(err error) error {
-	var ue interface{ Unwrap() error }
-	if errors.As(err, &ue) {
-		return ue.Unwrap()
-	}
-	return err
-}
-
-// errorCode reads the provider error code (never the message) from an error
-// body.
-func errorCode(r io.Reader) string {
-	var b struct {
-		Code  string `json:"code"`
-		Error struct {
-			Code string `json:"code"`
-			Type string `json:"type"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(io.LimitReader(r, 64<<10)).Decode(&b)
-	switch {
-	case b.Error.Code != "":
-		return b.Error.Code
-	case b.Error.Type != "":
-		return b.Error.Type
-	}
-	return b.Code
 }
 
 type callAcc struct {

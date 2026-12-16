@@ -28,37 +28,16 @@ func (c *Chat) Stream(ctx context.Context, req ai.ChatRequest) (<-chan ai.Event,
 	names := newNameLookup(req.Tools)
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("claude: %w", scrub(err))
+		return nil, fmt.Errorf("claude: %w", sse.TransportError(err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusUnauthorized {
 			return nil, ai.ErrLoginExpired
 		}
-		return nil, &ai.HTTPError{Status: resp.StatusCode, Code: errorCode(resp.Body)}
+		return nil, &ai.HTTPError{Status: resp.StatusCode, Code: sse.ErrorCode(resp.Body)}
 	}
 	return c.run(ctx, resp.Body, names), nil
-}
-
-// scrub drops the request URL wrapper from transport errors.
-func scrub(err error) error {
-	var ue interface{ Unwrap() error }
-	if errors.As(err, &ue) {
-		return ue.Unwrap()
-	}
-	return err
-}
-
-// errorCode reads the provider error type (never the message) from an error
-// body.
-func errorCode(r io.Reader) string {
-	var b struct {
-		Error struct {
-			Type string `json:"type"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(io.LimitReader(r, 64<<10)).Decode(&b)
-	return b.Error.Type
 }
 
 type toolAcc struct {

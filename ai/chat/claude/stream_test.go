@@ -3,12 +3,15 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,4 +406,114 @@ func TestBuildRequestRejectsWireNameCollisions(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+func plainChat(t *testing.T, base string, client *http.Client) *Chat {
+	t.Helper()
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: testToken}, nil).Maybe()
+	return New(Options{Creds: creds, BaseURL: base, HTTP: client})
+}
+
+func TestMalformedBaseURLIsSanitized(t *testing.T) {
+	for _, base := range []string{
+		"http://user:sentinel-secret@host:bad port/",
+		"sentinel-secret",
+		"ftp://sentinel-secret.example/",
+		"http://",
+		"%zzsentinel-secret",
+	} {
+		_, err := plainChat(t, base, nil).Stream(context.Background(), ai.ChatRequest{Model: "m"})
+		require.Error(t, err, base)
+		assert.ErrorIs(t, err, ErrInvalidBaseURL, base)
+		assert.NotContains(t, err.Error(), "sentinel-secret", base)
+	}
+}
+
+func TestTransportErrorHasNoURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	base := srv.URL + "/sentinel-secret-path"
+	srv.Close() // connection refused
+	_, err := plainChat(t, base, nil).Stream(context.Background(), ai.ChatRequest{Model: "m"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "sentinel-secret")
+	assert.NotContains(t, err.Error(), srv.URL)
+	var ue *url.Error
+	assert.False(t, errors.As(err, &ue), "no *url.Error wrapper")
+}
+
+func TestTransportErrorKeepsContextIdentity(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := plainChat(t, srv.URL, &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Stream(ctx, ai.ChatRequest{Model: "m"})
+	assert.ErrorIs(t, err, context.Canceled)
+
+	ctx, cancel = context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err = plainChat(t, srv.URL, &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Stream(ctx, ai.ChatRequest{Model: "m"})
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), srv.URL)
+}
+
+func TestErrorCodeIsFilteredToIdentifiers(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"plain":      {`{"error":{"code":"rate_limit_exceeded","type":"x"}}`, "rate_limit_exceeded"},
+		"type":       {`{"error":{"type":"rate_limit_error"}}`, "rate_limit_error"},
+		"secret":     {`{"error":{"code":"Bearer sentinel-secret","type":"sentinel secret"}}`, ""},
+		"uppercase":  {`{"error":{"code":"RateLimit"}}`, ""},
+		"too long":   {`{"error":{"code":"` + strings.Repeat("a", 65) + `"}}`, ""},
+		"newline":    {`{"error":{"code":"a\\nb"}}`, ""},
+		"not json":   {"sentinel-secret", ""},
+		"top-level":  {`{"code":"model_not_found"}`, "model_not_found"},
+		"falls back": {`{"error":{"code":"Bad Code","type":"overloaded_error"}}`, "overloaded_error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusTooManyRequests)
+				io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			_, err := newChat(t, srv).Stream(context.Background(), ai.ChatRequest{Model: "m"})
+			var he *ai.HTTPError
+			require.ErrorAs(t, err, &he)
+			assert.Equal(t, 429, he.Status)
+			assert.Equal(t, tc.want, he.Code)
+			assert.NotContains(t, err.Error(), "sentinel")
+		})
+	}
+}
+
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { leaked.Store(true) }))
+	defer other.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/messages", http.StatusTemporaryRedirect)
+	}))
+	defer first.Close()
+
+	// Default client, and an injected one: neither follows.
+	for name, client := range map[string]*http.Client{
+		"default":  nil,
+		"injected": {Transport: &http.Transport{DisableKeepAlives: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := plainChat(t, first.URL, client).Stream(context.Background(), ai.ChatRequest{Model: "m"})
+			var he *ai.HTTPError
+			require.ErrorAs(t, err, &he)
+			assert.Equal(t, http.StatusTemporaryRedirect, he.Status)
+			assert.False(t, leaked.Load(), "the redirect target must never be contacted")
+			assert.NotContains(t, err.Error(), other.URL)
+		})
+	}
+}
+
+func TestInjectedClientIsNotModified(t *testing.T) {
+	client := &http.Client{}
+	New(Options{Creds: aimocks.NewMockCredentialSource(t), HTTP: client})
+	assert.Nil(t, client.CheckRedirect)
 }

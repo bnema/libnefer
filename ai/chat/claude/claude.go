@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 )
 
 const (
@@ -41,11 +42,17 @@ var versionSegmentSuffix = regexp.MustCompile(`/v\d+$`)
 type Options struct {
 	// Creds supplies the OAuth access token. Required.
 	Creds ai.CredentialSource
-	// HTTP is the client used for requests; http.DefaultClient when nil.
+	// HTTP is the client used for requests; a default client when nil. It is
+	// copied and the copy never follows redirects, so credentials cannot be
+	// forwarded to another host; a redirect surfaces as an *ai.HTTPError.
 	HTTP *http.Client
 	// BaseURL overrides the API root (tests); defaults to api.anthropic.com.
 	BaseURL string
 }
+
+// ErrInvalidBaseURL reports an Options.BaseURL that is not an absolute http(s)
+// URL. The error never contains the URL.
+var ErrInvalidBaseURL = sse.ErrBaseURL
 
 // Chat talks to the Claude Messages API.
 type Chat struct {
@@ -56,10 +63,7 @@ type Chat struct {
 
 // New returns a Chat adapter.
 func New(o Options) *Chat {
-	c := &Chat{creds: o.Creds, http: o.HTTP, base: strings.TrimRight(o.BaseURL, "/")}
-	if c.http == nil {
-		c.http = http.DefaultClient
-	}
+	c := &Chat{creds: o.Creds, http: sse.Client(o.HTTP), base: strings.TrimRight(o.BaseURL, "/")}
 	if c.base == "" {
 		c.base = defaultBaseURL
 	}
@@ -109,6 +113,9 @@ func (c *Chat) buildRequest(ctx context.Context, req ai.ChatRequest) (*http.Requ
 	if cred.AccessToken == "" {
 		return nil, ai.ErrNotLoggedIn
 	}
+	if err := sse.ValidateBase(c.base); err != nil {
+		return nil, fmt.Errorf("claude: %w", err)
+	}
 	wire, err := encodeRequest(req)
 	if err != nil {
 		return nil, err
@@ -119,7 +126,7 @@ func (c *Chat) buildRequest(ctx context.Context, req ai.ChatRequest) (*http.Requ
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, messagesURL(c.base), bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("claude: %w", sse.ErrBaseURL)
 	}
 	// Claude-Code-shaped request: same headers and values as the official CLI.
 	// Any drift triggers Anthropic's anti-abuse check.
