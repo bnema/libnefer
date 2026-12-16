@@ -17,3 +17,6 @@ packages:
   bnema.dev/libnefer/ai/stt/chatgpt:
     interfaces:
       RealtimeConn:
+  bnema.dev/libnefer/ai/stt/anthropic:
+    interfaces:
+      VoiceConn:
