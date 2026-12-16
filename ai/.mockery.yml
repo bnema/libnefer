@@ -1,0 +1,16 @@
+template: testify
+formatter: goimports
+structname: '{{.Mock}}{{.InterfaceName}}'
+all: false
+filename: mocks.go
+dir: internal/mocks/{{.SrcPackageName}}
+pkgname: '{{.SrcPackageName}}mocks'
+packages:
+  bnema.dev/libnefer/ai:
+    interfaces:
+      CredentialSource:
+      CredentialStore:
+      Authenticator:
+      Transcriber:
+      StreamTranscriber:
+      Chat:

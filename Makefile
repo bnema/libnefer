@@ -16,13 +16,19 @@ vet:
 lint:
 	@for m in $(MODULES); do (cd $$m && staticcheck ./...) || exit 1; done
 
+# mockery v3 errors out when no packages are configured; skip those modules.
 mocks:
-	$(MOCKERY)
+	@for m in $(MODULES); do \
+		if grep -qE '^  [^ #]' $$m/.mockery.yml; then (cd $$m && $(MOCKERY)) || exit 1; \
+		else echo "mocks: $$m: no packages configured, skipping"; fi; \
+	done
 
 # Committed mocks must match the ports.
 mocks-check: mocks
-	git diff --exit-code -- internal/mocks
-	@test -z "$$(git ls-files --others --exclude-standard -- internal/mocks)"
+	@for m in $(MODULES); do \
+		git diff --exit-code -- $$m/internal/mocks || exit 1; \
+		test -z "$$(git ls-files --others --exclude-standard -- $$m/internal/mocks)" || { echo "untracked mocks in $$m/internal/mocks" >&2; exit 1; }; \
+	done
 
 # Tests use Mockery mocks, never hand-written doubles.
 # Exception: net.Pipe peers in control/unixsock tests (synctest) stand in for the wire, not a port; they are not named fake/stub/etc.
