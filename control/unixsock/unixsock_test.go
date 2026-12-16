@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/control"
+	"bnema.dev/libnefer/control/controltest"
 )
 
 // serve runs script against the server end of a pipe. script receives each
@@ -208,43 +209,15 @@ func TestServerClosingIsTransportError(t *testing.T) {
 	assert.False(t, errors.Is(err, control.ErrProtocol))
 }
 
-// socketRuntimeDir starts a unix socket server for session "demo" under a
-// short runtime dir (unix socket paths are length-limited).
-func socketRuntimeDir(t *testing.T, script func(n int, req control.Request) []byte) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "u")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	p := control.SocketPath(dir, "demo")
-	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o700))
-	ln, err := net.Listen("unix", p)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() })
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			serve(t, conn, script)
-		}
-	}()
-	return dir
-}
-
 func TestDialEndToEnd(t *testing.T) {
-	dir := socketRuntimeDir(t, func(_ int, req control.Request) []byte {
-		switch req.Op {
-		case control.OpHello:
-			b, _ := json.Marshal(map[string]any{"id": req.ID, "ok": true, "v": 1,
-				"commands": []map[string]any{{"name": "output-add", "kind": "admin"}}})
-			return append(b, '\n')
-		case control.OpQuery:
-			return []byte(`{"id":` + itoa(req.ID) + `,"ok":true,"done":"committed","state":{"output":"HEADLESS-1","window":null}}` + "\n")
-		}
-		return nil
+	srv := controltest.NewServer(t, "demo")
+	srv.Handle(control.OpHello, func(control.Request) control.Reply {
+		return control.Reply{OK: true, V: 1, Commands: []control.Command{{Name: "output-add", Kind: "admin"}}}
 	})
-	c, err := Dial(context.Background(), "demo", control.WithRuntimeDir(dir))
+	srv.Handle(control.OpQuery, func(control.Request) control.Reply {
+		return control.Reply{OK: true, Done: control.Committed, State: control.State{Output: "HEADLESS-1"}}
+	})
+	c, err := Dial(context.Background(), "demo", control.WithRuntimeDir(srv.RuntimeDir()))
 	require.NoError(t, err)
 	defer c.Close()
 	assert.Equal(t, 1, c.Hello().Version)
@@ -258,9 +231,4 @@ func TestDialEndToEnd(t *testing.T) {
 func TestDialMissingSession(t *testing.T) {
 	_, err := Dial(context.Background(), "demo", control.WithRuntimeDir(t.TempDir()))
 	assert.ErrorIs(t, err, control.ErrSessionNotFound)
-}
-
-func itoa(n int64) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }

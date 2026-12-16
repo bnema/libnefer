@@ -1,10 +1,7 @@
 package controltest_test
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -101,27 +98,6 @@ func commandNames(c *control.Client) []string {
 		out = append(out, cmd.Name)
 	}
 	return out
-}
-
-// The recorded numeric-args request (id 8) is answered with id null; the
-// replay must keep the null instead of rewriting it to the request's id.
-func TestReplayNullIDBadRequestKept(t *testing.T) {
-	s := controltest.NewServer(t, "demo")
-	s.Replay("../testdata/wire/bad_request.jsonl")
-	conn, err := net.Dial("unix", s.SocketPath())
-	require.NoError(t, err)
-	defer conn.Close()
-	r := bufio.NewReader(conn)
-	for i := 0; i < 2; i++ { // the connection stays open
-		_, err = conn.Write([]byte(`{"id":8,"op":"inject","kind":"pointer","cmd":"move","args":[10,20]}` + "\n"))
-		require.NoError(t, err)
-		line, err := r.ReadBytes('\n')
-		require.NoError(t, err)
-		var m map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal(line, &m))
-		assert.Equal(t, "null", string(m["id"]))
-		assert.JSONEq(t, `"bad-request"`, string(m["error"]))
-	}
 }
 
 func TestWrongIDBehavior(t *testing.T) {

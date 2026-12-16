@@ -156,9 +156,22 @@ func TestContractShots(t *testing.T) {
 	assert.Empty(t, rep.Shots[0].PNG)
 	assert.JSONEq(t, `{"id":3,"op":"do","action":"focus-workspace 1","wait":"presented","shot":["HEADLESS-1"]}`, string(s.RawRequests()[2]))
 
+	// shot:true was never recorded: strict replay refuses it, with a diagnostic.
 	_, err = c.Do(ctx, "focus-workspace 1", control.WithShot())
-	require.NoError(t, err)
+	assert.ErrorIs(t, err, control.ErrBadRequest)
 	assert.Contains(t, string(s.RawRequests()[3]), `"shot":true`)
+}
+
+func TestContractShotTrueWithScriptedReply(t *testing.T) {
+	s := controltest.NewServer(t, "demo")
+	s.Handle(control.OpDo, func(req control.Request) control.Reply {
+		assert.Equal(t, true, req.Shot)
+		return control.Reply{OK: true, Done: control.Presented, Shots: []control.Shot{{Output: "a", Seq: 1}, {Output: "b", Seq: 1}}}
+	})
+	c := dial(t, s, "demo")
+	rep, err := c.Do(context.Background(), "focus-workspace 1", control.WithShot())
+	require.NoError(t, err)
+	assert.Len(t, rep.Shots, 2)
 }
 
 func TestContractFailureReplies(t *testing.T) {

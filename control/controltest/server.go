@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,12 @@ import (
 )
 
 // Handler computes the reply to one request. The server sets the reply ID.
+//
+// A handler runs on the goroutine serving its connection, with no server lock
+// held, so handlers for different connections may run at the same time and
+// must be safe for that. It should return promptly. It must not call Close:
+// Close waits for every connection goroutine, including the one running the
+// handler, and would deadlock. It receives its own copy of the request.
 type Handler func(control.Request) control.Reply
 
 // Behavior makes the server misbehave for matching requests.
@@ -26,7 +33,9 @@ type Behavior struct {
 	WrongID bool
 	// Garbage answers with a line that is not JSON.
 	Garbage bool
-	// Silent never answers.
+	// Silent never answers: the connection stays open and unanswered, and
+	// further input on it is discarded, until the peer closes it or the
+	// server closes.
 	Silent bool
 }
 
@@ -74,7 +83,7 @@ func NewServer(t testing.TB, id string, opts ...Option) *Server {
 	s := &Server{
 		t:         t,
 		done:      make(chan struct{}),
-		handlers:  map[string]Handler{control.OpHello: defaultHello},
+		handlers:  map[string]Handler{},
 		behaviors: map[string]Behavior{},
 		conns:     map[net.Conn]struct{}{},
 	}
@@ -125,7 +134,9 @@ func (s *Server) RuntimeDir() string { return s.runtimeDir }
 func (s *Server) SocketPath() string { return s.path }
 
 // Handle scripts the reply for an op ("hello", "query", "do", "inject",
-// "shot"), replacing any earlier handler or replay for it.
+// "shot"). A handler always takes precedence over a replayed recording and
+// over the built-in hello reply, whatever the order of the calls. Handle
+// replaces an earlier handler for the same op.
 func (s *Server) Handle(op string, h Handler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,18 +150,57 @@ func (s *Server) SetBehavior(op string, b Behavior) {
 	s.behaviors[op] = b
 }
 
-// Requests returns the requests received so far, in order.
+// Requests returns the requests received so far, in order. The result is a
+// deep copy: changing it does not affect the server or later calls. A line
+// that did not decode into a control.Request appears with only its Op set
+// (when it had one); RawRequests has the line itself.
 func (s *Server) Requests() []control.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]control.Request(nil), s.reqs...)
+	out := make([]control.Request, len(s.reqs))
+	for i, r := range s.reqs {
+		out[i] = cloneRequest(r)
+	}
+	return out
 }
 
-// RawRequests returns the request lines exactly as received.
+// RawRequests returns the request lines exactly as received, each a copy.
 func (s *Server) RawRequests() [][]byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([][]byte(nil), s.raw...)
+	out := make([][]byte, len(s.raw))
+	for i, l := range s.raw {
+		out[i] = bytes.Clone(l)
+	}
+	return out
+}
+
+func cloneRequest(r control.Request) control.Request {
+	r.Args = slices.Clone(r.Args)
+	r.Outputs = slices.Clone(r.Outputs)
+	r.Shot = cloneAny(r.Shot)
+	return r
+}
+
+func cloneAny(v any) any {
+	switch x := v.(type) {
+	case []string:
+		return slices.Clone(x)
+	case []any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i] = cloneAny(x[i])
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = cloneAny(e)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 // Close stops the server and drops its connections. It is idempotent.
@@ -193,6 +243,45 @@ func (s *Server) accept() {
 	}
 }
 
+// incoming is one request line as the server saw it.
+type incoming struct {
+	raw   []byte
+	norm  string // canonical JSON without "id"; "" when the line is not a JSON object
+	op    string // best-effort op, also for lines that do not decode into a Request
+	req   control.Request
+	typed bool // the line decoded into a control.Request
+}
+
+func parseIncoming(line []byte) incoming {
+	in := incoming{raw: bytes.Clone(line)}
+	in.norm, in.op = normalizeRequest(line)
+	if err := json.Unmarshal(line, &in.req); err == nil {
+		in.typed = true
+	} else {
+		in.req = control.Request{Op: in.op}
+	}
+	return in
+}
+
+// normalizeRequest returns the canonical form of a request line minus its id
+// (keys sorted, numbers kept as written), and its op. Both are "" when the
+// line is not a JSON object.
+func normalizeRequest(line []byte) (norm, op string) {
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil || m == nil {
+		return "", ""
+	}
+	delete(m, "id")
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "", ""
+	}
+	op, _ = m["op"].(string)
+	return string(b), op
+}
+
 func (s *Server) serve(conn net.Conn) {
 	defer s.wg.Done()
 	defer func() {
@@ -207,34 +296,26 @@ func (s *Server) serve(conn net.Conn) {
 		if err != nil {
 			return
 		}
-		line = bytes.TrimRight(line, "\r\n")
-		var req control.Request
-		if err := json.Unmarshal(line, &req); err != nil {
-			s.record(line, control.Request{})
-			if !s.write(conn, []byte(`{"id":null,"ok":false,"done":"","diff":{},"late":null,"error":"bad-request"}`)) {
-				return
-			}
-			continue
-		}
-		s.record(line, req)
-		if !s.answer(conn, req) {
+		in := parseIncoming(bytes.TrimRight(line, "\r\n"))
+		s.record(in)
+		if !s.answer(conn, r, in) {
 			return
 		}
 	}
 }
 
-func (s *Server) record(line []byte, req control.Request) {
+func (s *Server) record(in incoming) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.raw = append(s.raw, bytes.Clone(line))
-	s.reqs = append(s.reqs, req)
+	s.raw = append(s.raw, bytes.Clone(in.raw))
+	s.reqs = append(s.reqs, cloneRequest(in.req))
 }
 
-// answer writes the reply for req, honoring behaviors. It reports whether the
+// answer writes the reply for in, honoring behaviors. It reports whether the
 // connection should stay open.
-func (s *Server) answer(conn net.Conn, req control.Request) bool {
+func (s *Server) answer(conn net.Conn, r *bufio.Reader, in incoming) bool {
 	s.mu.Lock()
-	b, ok := s.behaviors[req.Op]
+	b, ok := s.behaviors[in.op]
 	if !ok {
 		b = s.behaviors[""]
 	}
@@ -248,15 +329,20 @@ func (s *Server) answer(conn net.Conn, req control.Request) bool {
 		}
 	}
 	if b.Silent {
-		<-s.done
-		return false
+		// Discard input until the peer closes (or the server closes the
+		// connection, which also ends the read).
+		for {
+			if _, err := r.ReadByte(); err != nil {
+				return false
+			}
+		}
 	}
 	if b.Garbage {
 		return s.write(conn, []byte("this is not json"))
 	}
-	out := s.reply(req)
+	out := s.reply(in)
 	if b.WrongID {
-		out = withID(out, req.ID+1000, false)
+		out = withID(out, in.req.ID+1000, false)
 	}
 	return s.write(conn, out)
 }
@@ -266,28 +352,45 @@ func (s *Server) write(conn net.Conn, line []byte) bool {
 	return err == nil
 }
 
-// reply builds the reply line for req: a handler, else a replay, else a
-// bad-request failure naming the missing script.
-func (s *Server) reply(req control.Request) []byte {
+// reply builds the reply line for in. Precedence: an explicit Handle, then a
+// replayed recording, then the built-in hello reply. Anything else gets a
+// bad-request failure that names the request. A line that did not decode into
+// a request is answered like the real server does: by a recording that
+// matches its raw form, else by a bad-request with a null id.
+func (s *Server) reply(in incoming) []byte {
 	s.mu.Lock()
-	h := s.handlers[req.Op]
-	rp := s.findReplay(req)
+	var h Handler
+	if in.typed {
+		h = s.handlers[in.req.Op]
+	}
+	rp := s.findReplay(in)
 	s.mu.Unlock()
 	switch {
 	case h != nil:
-		rep := h(req)
-		rep.ID = req.ID
+		rep := h(cloneRequest(in.req))
+		rep.ID = in.req.ID
 		b, err := json.Marshal(rep)
 		if err != nil {
-			return []byte(`{"id":null,"ok":false,"error":"bad-request","detail":"controltest: cannot encode reply"}`)
+			return failure(in.req.ID, "controltest: cannot encode handler reply: "+err.Error())
 		}
 		return b
+	case rp != nil && in.typed:
+		return withID(rp, in.req.ID, true)
 	case rp != nil:
-		return withID(rp, req.ID, true)
+		return rp // the recording answered an undecodable line; keep its id
+	case !in.typed:
+		return []byte(`{"id":null,"ok":false,"done":"","diff":{},"late":null,"error":"bad-request"}`)
+	case in.req.Op == control.OpHello:
+		rep := defaultHello(in.req)
+		rep.ID = in.req.ID
+		b, _ := json.Marshal(rep)
+		return b
 	}
-	rep := control.Reply{ID: req.ID, ErrorCode: "bad-request",
-		Detail: fmt.Sprintf("controltest: no script for op %q", req.Op), Done: ""}
-	b, _ := json.Marshal(rep)
+	return failure(in.req.ID, "controltest: no handler or recording for request "+in.norm)
+}
+
+func failure(id int64, detail string) []byte {
+	b, _ := json.Marshal(control.Reply{ID: id, ErrorCode: "bad-request", Detail: detail})
 	return b
 }
 
