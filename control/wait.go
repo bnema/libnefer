@@ -44,7 +44,9 @@ type Until string
 // WindowMappedApp holds when a window with the app ID mapped after the request.
 func WindowMappedApp(appID string) Until { return Until("window-mapped app_id=" + appID) }
 
-// WindowMappedMark holds when a window with the mark mapped after the request.
+// WindowMappedMark holds once a window holds the mark that did not hold it
+// before the request. A window that gains the mark counts, as does a newly
+// mapped one; a window that already held it does not.
 func WindowMappedMark(mark string) Until { return Until("window-mapped mark=" + mark) }
 
 // FocusedApp holds when a window with the app ID has focus.

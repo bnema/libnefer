@@ -48,21 +48,42 @@ func main() {
 		log.Fatal(err)
 	}
 
-	shots, err := c.Shot(ctx, nil, true, 5*time.Second) // all outputs, PNG bytes inline
+	// All outputs. The PNG files are written by the session; Path names them.
+	shots, err := c.Shot(ctx, nil, false, 5*time.Second)
 	if err != nil {
 		log.Fatal(err)
 	}
 	for _, s := range shots {
-		fmt.Println(s.Output, s.Path, len(s.PNG))
+		fmt.Println(s.Output, s.Path)
 	}
 }
 ```
 
-Requests take options: `control.Wait(level)`, `control.WithUntil(u)`,
-`control.Timeout(d)`, `control.Target(mark)` (for `Do`) and `control.WithShot(outputs...)`.
-A server-side failure is returned as an error that matches a sentinel with
-`errors.Is` (`ErrTimeout`, `ErrNoTarget`, `ErrUnknownCommand`, ...). A `timeout`
-also returns the partial `Reply`; the action may have run.
+`Do` and the input methods (`Key`, `Press`, `Release`, `Type`, `PointerMove`,
+`PointerClick`, `PointerDown`, `PointerUp`, `Swipe`) take options:
+`control.Wait(level)`, `control.WithUntil(u)`, `control.Timeout(d)`,
+`control.WithShot(outputs...)` and, for `Do` only, `control.Target(mark)`. An
+option that is given is always validated: an empty `Wait`, `WithUntil` or
+`Target`, or a zero `Timeout`, is an error, not a default.
+
+Those methods return the `Reply` together with an error when the server
+refuses or times out. A failure is an error that matches a sentinel with
+`errors.Is` (`ErrTimeout`, `ErrNoTarget`, `ErrUnknownCommand`, ...). A
+`timeout` also returns the partial `Reply` (state, diff, late windows): the
+action may have run, so check the state before retrying.
+
+`Shot(ctx, outputs, inline, timeout)` returns the shots and an error, not a
+`Reply`. On success it returns every shot. When the server answers with a
+failure (`timeout`, `capture-failed`, ...), it returns the error together with
+whatever shots that reply carried, which may be a partial set; after a
+transport or protocol error it returns none. With `inline` set the PNG bytes
+are in `Shot.PNG`; without it only the files are written and `Shot.Path` names
+them. To capture as part of an action, use `WithShot` and read `Reply.Shots`.
+
+Errors are checked in this order: argument validation (`ErrInvalidArgument`,
+`ErrNotAllowed`) before anything is sent; then the client state (`ErrClosed`)
+and the call's context; then transport and protocol failures; then the
+server's own error code.
 
 ## Layout
 
@@ -70,6 +91,15 @@ also returns the partial `Reply`; the action may have run.
   ports and the `Client`. It does not import `net`.
 - `control/unixsock`: the adapter that speaks JSON lines over the unix socket.
 - `control/controltest`: an in-process fake control server for tests.
+
+## Limits
+
+A reply line is capped at 1 MiB. Inline PNGs are base64 text on the wire, so a
+single inline capture of a large output can exceed the cap. An oversize reply
+is `ErrProtocol` and the client is closed. Prefer captures without `inline`
+and read the files at `Shot.Path`, or capture one small output at a time.
+A request line is capped at 1 MiB as well, and is refused with
+`ErrInvalidArgument` before it is sent.
 
 ## Scope
 
@@ -83,11 +113,19 @@ capture, runtime output management and event streams.
 
 ## Safety
 
-- The session id is always explicit and validated (`[a-z0-9-]`, 1 to 32
-  characters). `NEFERWL_SESSION`, `NEFERWL_CONTROL` and `WAYLAND_DISPLAY` are
-  never read.
+- The session id is always explicit and validated: 1 to 32 characters from
+  `[a-z0-9-]`, and it does not start with `-`. `NEFERWL_SESSION`,
+  `NEFERWL_CONTROL` and `WAYLAND_DISPLAY` are never read.
 - The only environment variable read is `XDG_RUNTIME_DIR`; override it with
-  `control.WithRuntimeDir`. An empty value is `ErrSessionNotFound`.
+  `control.WithRuntimeDir`. The directory must be absolute
+  (`ErrInvalidArgument` otherwise) and an empty value is `ErrSessionNotFound`.
+- The runtime directory is the trust boundary. It must belong to your user and
+  be private to it, as `$XDG_RUNTIME_DIR` is. Below it, the `neferwl`,
+  `sessions` and session directories and the socket node must exist and must
+  not be symbolic links; otherwise the call fails with `ErrSessionNotFound`
+  and names the reason. The check runs before dialing and is not atomic with
+  it, so it does not protect against another process that can write in that
+  directory.
 - Requests are never retried or re-sent on another connection.
 - After a transport or protocol error (wrong reply id, malformed or oversized
   line, I/O failure, context cancellation mid-request) the client closes and

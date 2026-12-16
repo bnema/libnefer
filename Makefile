@@ -1,6 +1,7 @@
 .PHONY: test race vet lint mocks mocks-check fakes-check check
 
-MOCKERY ?= $(HOME)/go/bin/mockery
+# mockery from PATH, else from the Go bin directory.
+MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
 
 test:
 	CGO_ENABLED=0 go test ./...
@@ -14,9 +15,8 @@ vet:
 lint:
 	staticcheck ./...
 
-# mockery v3 errors out when no packages are configured; skip until some are.
 mocks:
-	@if grep -qE '^  [^ #]' .mockery.yml; then $(MOCKERY); else echo 'mocks: no packages configured, skipping'; fi
+	$(MOCKERY)
 
 # Committed mocks must match the ports.
 mocks-check: mocks
