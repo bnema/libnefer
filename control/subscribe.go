@@ -199,63 +199,87 @@ func protocolErr(format string, a ...any) error {
 
 // handle interprets s.line. It reports false when the line is skipped.
 func (s *Subscription) handle() (Event, bool) {
-	l := &s.line
-	switch l.Event {
+	switch s.line.Event {
 	case "state":
-		if l.Reset {
-			if l.Rev == 0 {
-				return s.lose(protocolErr("zero rev")), true
-			}
-			if len(l.State) == 0 {
-				return s.lose(protocolErr("state line without state")), true
-			}
-			var st State
-			if err := json.Unmarshal(l.State, &st); err != nil {
-				return s.lose(protocolErr("decode state: %v", err)), true
-			}
-			ev := Event{Kind: EventReset, Rev: l.Rev, State: st,
-				Restarted: s.haveRev && l.Rev < s.last.Rev}
-			s.last, s.haveRev, s.fresh, s.locked = ev, true, true, false
-			return ev, true
+		if s.line.Reset {
+			return s.handleReset(), true
 		}
-		switch {
-		case !s.fresh:
-			return s.lose(protocolErr("state line before reset")), true
-		case l.Prev != s.last.Rev:
-			return s.lose(protocolErr("prev %d, last rev %d", l.Prev, s.last.Rev)), true
-		case l.Rev <= l.Prev:
-			return s.lose(protocolErr("rev %d not above prev %d", l.Rev, l.Prev)), true
-		case len(l.State) == 0:
-			return s.lose(protocolErr("state line without state")), true
-		}
-		var st State
-		if err := json.Unmarshal(l.State, &st); err != nil {
-			return s.lose(protocolErr("decode state: %v", err)), true
-		}
-		ev := Event{Kind: EventState, Rev: l.Rev, Prev: l.Prev, Changed: l.Changed, State: st}
-		s.last = ev
-		s.attempt = 0 // a reset followed by a valid line confirms the connection
-		return ev, true
+		return s.handleState(), true
 	case "locked":
-		if s.locked {
-			return Event{}, false
-		}
-		if s.fresh {
-			s.attempt = 0
-		}
-		s.locked, s.fresh = true, false
-		return Event{Kind: EventLocked}, true
+		return s.handleLocked()
 	case "end":
-		code := l.Error
-		if code == "" {
-			code = "unknown"
-		}
-		s.term = &Error{Code: code}
-		s.closeStream()
-		s.fresh = false
-		return Event{Kind: EventEnd, Err: s.term}, true
+		return s.handleEnd(), true
 	}
 	return Event{}, false
+}
+
+// decodeLineState decodes the state of s.line, or returns the protocol error.
+func (s *Subscription) decodeLineState() (State, error) {
+	var st State
+	if len(s.line.State) == 0 {
+		return st, protocolErr("state line without state")
+	}
+	if err := json.Unmarshal(s.line.State, &st); err != nil {
+		return st, protocolErr("decode state: %v", err)
+	}
+	return st, nil
+}
+
+func (s *Subscription) handleReset() Event {
+	l := &s.line
+	if l.Rev == 0 {
+		return s.lose(protocolErr("zero rev"))
+	}
+	st, err := s.decodeLineState()
+	if err != nil {
+		return s.lose(err)
+	}
+	ev := Event{Kind: EventReset, Rev: l.Rev, State: st,
+		Restarted: s.haveRev && l.Rev < s.last.Rev}
+	s.last, s.haveRev, s.fresh, s.locked = ev, true, true, false
+	return ev
+}
+
+func (s *Subscription) handleState() Event {
+	l := &s.line
+	switch {
+	case !s.fresh:
+		return s.lose(protocolErr("state line before reset"))
+	case l.Prev != s.last.Rev:
+		return s.lose(protocolErr("prev %d, last rev %d", l.Prev, s.last.Rev))
+	case l.Rev <= l.Prev:
+		return s.lose(protocolErr("rev %d not above prev %d", l.Rev, l.Prev))
+	}
+	st, err := s.decodeLineState()
+	if err != nil {
+		return s.lose(err)
+	}
+	ev := Event{Kind: EventState, Rev: l.Rev, Prev: l.Prev, Changed: l.Changed, State: st}
+	s.last = ev
+	s.attempt = 0 // a reset followed by a valid line confirms the connection
+	return ev
+}
+
+func (s *Subscription) handleLocked() (Event, bool) {
+	if s.locked {
+		return Event{}, false // consecutive duplicate
+	}
+	if s.fresh {
+		s.attempt = 0
+	}
+	s.locked, s.fresh = true, false
+	return Event{Kind: EventLocked}, true
+}
+
+func (s *Subscription) handleEnd() Event {
+	code := s.line.Error
+	if code == "" {
+		code = "unknown"
+	}
+	s.term = &Error{Code: code}
+	s.closeStream()
+	s.fresh = false
+	return Event{Kind: EventEnd, Err: s.term}
 }
 
 // backoffFor returns the wait before attempt k (1-based).
@@ -290,25 +314,12 @@ func (s *Subscription) reconnect(ctx context.Context) error {
 		return ErrClosed
 	}
 	s.attempt = k
-	path, err := checkSessionPath(s.runtimeDir, s.sid)
+	err := s.redial(ctx)
 	if err == nil {
-		dctx, cancel := context.WithCancel(ctx)
-		stop := context.AfterFunc(s.base, cancel)
-		var st Stream
-		st, err = s.d.DialStream(dctx, path)
-		stop()
-		cancel()
-		if err == nil {
-			s.mu.Lock()
-			if s.closed.Load() {
-				s.mu.Unlock()
-				_ = st.Close()
-				return ErrClosed
-			}
-			s.st, s.fresh, s.locked = st, false, false
-			s.mu.Unlock()
-			return nil
-		}
+		return nil
+	}
+	if errors.Is(err, errClosedDuringDial) {
+		return ErrClosed
 	}
 	if s.closed.Load() {
 		return ErrClosed
@@ -317,13 +328,48 @@ func (s *Subscription) reconnect(ctx context.Context) error {
 		s.attempt--
 		return cerr
 	}
+	if terr := classifyDialErr(err); terr != nil {
+		s.term = terr
+		return terr
+	}
+	s.lastErr = err
+	return nil
+}
+
+var errClosedDuringDial = errors.New("closed during dial")
+
+// redial dials a new stream and installs it, unless Close won the race.
+func (s *Subscription) redial(ctx context.Context) error {
+	path, err := checkSessionPath(s.runtimeDir, s.sid)
+	if err != nil {
+		return err
+	}
+	dctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.base, cancel)
+	st, err := s.d.DialStream(dctx, path)
+	stop()
+	cancel()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed.Load() {
+		_ = st.Close()
+		return errClosedDuringDial
+	}
+	s.st, s.fresh, s.locked = st, false, false
+	return nil
+}
+
+// classifyDialErr returns err when a failed dial cannot be fixed by retrying
+// (a refusal, a bad request or a malformed ack), nil when it is retryable.
+func classifyDialErr(err error) error {
 	for _, t := range []error{ErrForbidden, ErrBadRequest, ErrInvalidArgument, ErrProtocol} {
 		if errors.Is(err, t) {
-			s.term = err
 			return err
 		}
 	}
-	s.lastErr = err
 	return nil
 }
 
