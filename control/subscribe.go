@@ -27,11 +27,13 @@ const (
 	EventEnd
 	// EventDisconnected means the stream was lost; the next call reconnects.
 	EventDisconnected
-	// EventInput reports non-control user input: physical devices or Wayland
-	// virtual devices. Control-socket injection (Key, Type, ...) never
-	// produces it. The server coalesces it to 100 ms and sends nothing while
-	// locked or without read. It carries no key or pointer data, no Rev and
-	// no State, and does not change Current().
+	// EventInput reports non-control user input: physical devices, Wayland
+	// virtual devices, or text an input method commits (not its preedit).
+	// Control-socket injection (Key, Type, ...) never produces it, even when
+	// an input method commits text for injected keys. The server sends at
+	// most one per 100 ms and nothing while locked or without read. It
+	// carries no key, text or pointer data, no Rev and no State, and does
+	// not change Current().
 	EventInput
 )
 

@@ -144,12 +144,14 @@ Event kinds:
   reconnects.
 - `EventEnd`: the server ended the subscription (`Err` is its `*Error`). It is
   terminal.
-- `EventInput`: non-control user input, from physical devices or Wayland
-  virtual devices. Control-socket injection (`Key`, `Type`, `PointerMove`, …)
-  never produces it. The server coalesces it to 100 ms and sends none while
-  the desktop is locked or without `read`. It carries no key or pointer data,
-  no `Rev` and no `State`; it does not change `Current()`, and `WaitRev` skips
-  it.
+- `EventInput`: non-control user input, from physical devices, Wayland
+  virtual devices, or text an input method commits (not its preedit).
+  Control-socket injection (`Key`, `Type`, `PointerMove`, …) never produces
+  it, even when an input method commits text for injected keys. The server
+  coalesces it to at most one event per 100 ms and sends none while the
+  desktop is locked or without `read`. It carries no key, text or pointer
+  data, no `Rev` and no `State`; it does not change `Current()`, and `WaitRev`
+  skips it.
 
 `c.Hello().Events` lists the stream event kinds the server supports. The list
 does not depend on the caller's capabilities. `nil` means an older server that
@@ -294,6 +296,16 @@ a temporary runtime directory. Pass `server.RuntimeDir()` to
 `control.WithRuntimeDir`. Script replies with `Handle`, replay recorded wire
 files with `Replay`, inspect what the client sent with `Requests()`, and
 simulate failures with `Behavior` (delay, wrong id, garbage, silence).
+
+The default hello has no `events` list, so it looks like an older server
+(`Hello().Events` is `nil`). To test `EventInput` handling, script a hello
+that lists the events:
+
+```go
+server.Handle(control.OpHello, func(control.Request) control.Reply {
+	return control.Reply{OK: true, V: 1, Events: []string{"state", "input"}}
+})
+```
 
 `server.ReplayStream(paths...)` serves subscriptions from stream scripts, one
 scripted connection per subscribe request. The fixtures in
