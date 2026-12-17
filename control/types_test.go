@@ -311,3 +311,36 @@ func TestStateIgnoresUnknownFields(t *testing.T) {
 		t.Fatalf("marshal lost fields: %s", out)
 	}
 }
+
+func TestStateGeometry(t *testing.T) {
+	const fixture = `{"outputs":[{"name":"DP-1","x":-1600,"y":120,"width":1600,"height":900,"scale":1.25}],"windows":[{"id":42,"floating":true,"rect":{"x":15.5,"y":24.25,"width":640.75,"height":480.5}},{"id":9,"fullscreen":true},{"id":7}],"workspaces":[{"overflow":"cascade","cover":9,"columns":[{"x":-10.5,"y":4.25,"width":700.5,"height":880.75,"tabbed":true,"active":1,"windows":[{"id":7,"x":-9.5,"y":28.25,"width":698.5,"height":856.75}]}],"future":true}]}`
+	var s control.State
+	if err := json.Unmarshal([]byte(fixture), &s); err != nil {
+		t.Fatal(err)
+	}
+	if want := []control.Output{{Name: "DP-1", X: -1600, Y: 120, Width: 1600, Height: 900, Scale: 1.25}}; !reflect.DeepEqual(s.Outputs, want) {
+		t.Errorf("outputs = %+v, want %+v", s.Outputs, want)
+	}
+	wantWindows := []control.Window{
+		{ID: 42, Floating: true, Rect: &control.Rect{X: 15.5, Y: 24.25, Width: 640.75, Height: 480.5}},
+		{ID: 9, Fullscreen: true},
+		{ID: 7},
+	}
+	if !reflect.DeepEqual(s.Windows, wantWindows) {
+		t.Errorf("windows = %+v, want %+v", s.Windows, wantWindows)
+	}
+	wantWorkspaces := []control.Workspace{{Overflow: "cascade", Cover: 9, Columns: []control.Column{{
+		X: -10.5, Y: 4.25, Width: 700.5, Height: 880.75, Tabbed: true, Active: 1,
+		Windows: []control.Tile{{ID: 7, X: -9.5, Y: 28.25, Width: 698.5, Height: 856.75}},
+	}}}}
+	if !reflect.DeepEqual(s.Workspaces, wantWorkspaces) {
+		t.Errorf("workspaces = %+v, want %+v", s.Workspaces, wantWorkspaces)
+	}
+	if string(s.Raw) != fixture {
+		t.Fatalf("Raw changed: %s", s.Raw)
+	}
+	out, err := json.Marshal(s)
+	if err != nil || string(out) != fixture {
+		t.Fatalf("round trip = %s (%v), want original fixture", out, err)
+	}
+}

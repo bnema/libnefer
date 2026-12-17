@@ -227,21 +227,57 @@ func (s State) MarshalJSON() ([]byte, error) {
 
 // Output is a compositor output.
 type Output struct {
-	Name        string `json:"name"`
-	Active      int    `json:"active"`
-	Count       int    `json:"count"`
-	Workspace   string `json:"workspace"`
-	WorkspaceID string `json:"workspace_id"`
+	Name        string  `json:"name"`
+	Active      int     `json:"active"`
+	Count       int     `json:"count"`
+	Workspace   string  `json:"workspace"`
+	WorkspaceID string  `json:"workspace_id"`
+	X           int     `json:"x"`
+	Y           int     `json:"y"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+	Scale       float64 `json:"scale"`
 }
 
 // Workspace is a workspace.
 type Workspace struct {
-	ID      string `json:"id"`
-	Number  int    `json:"number"`
-	Name    string `json:"name"`
-	Output  string `json:"output"`
-	Visible bool   `json:"visible"`
-	Focused uint64 `json:"focused"`
+	ID       string   `json:"id"`
+	Number   int      `json:"number"`
+	Name     string   `json:"name"`
+	Output   string   `json:"output"`
+	Visible  bool     `json:"visible"`
+	Focused  uint64   `json:"focused"`
+	Overflow string   `json:"overflow"`
+	Cover    uint64   `json:"cover"`
+	Columns  []Column `json:"columns"`
+}
+
+// Rect is a rectangle in output-local logical pixels.
+type Rect struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// Column is a workspace column in output-local logical pixels.
+type Column struct {
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	Width   float64 `json:"width"`
+	Height  float64 `json:"height"`
+	Tabbed  bool    `json:"tabbed"`
+	Active  int     `json:"active"` // 1-based visible tab, or 0 when not tabbed
+	Windows []Tile  `json:"windows"`
+}
+
+// Tile is a tiled window's geometry in output-local logical pixels.
+type Tile struct {
+	ID     uint64  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
 }
 
 // Window is a mapped window. Fields not listed here stay available in
@@ -260,6 +296,7 @@ type Window struct {
 	IdleInhibit        bool     `json:"idle_inhibit"`
 	ShortcutsInhibited bool     `json:"shortcuts_inhibited"`
 	PointerConstraint  string   `json:"pointer_constraint"`
+	Rect               *Rect    `json:"rect"` // nil when no floating rect is reported
 	Floating           bool     `json:"floating"`
 	Fullscreen         bool     `json:"fullscreen"`
 	StashIndex         int      `json:"stash_index"`

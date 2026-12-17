@@ -159,7 +159,7 @@ func TestGoldenRepliesLoseNothing(t *testing.T) {
 				typed.Raw = nil
 				tb, err := json.Marshal(typed)
 				require.NoError(t, err)
-				assertTypedSubset(t, raw.(map[string]any), decodeMap(t, tb), fmt.Sprintf("%s #%d", file, i))
+				assertTypedSubset(t, raw.(map[string]any), decodeMap(t, tb), fmt.Sprintf("%s #%d", file, i), "")
 			}
 			for _, sh := range rep.Shots {
 				if sh.PNG != nil {
@@ -286,20 +286,37 @@ func TestGoldenWindowAndDiff(t *testing.T) {
 // assertTypedSubset checks every key of typed (the re-encoded typed state)
 // against the recording, descending into objects and arrays. Typed omits
 // recorded keys it does not model; those are skipped, but a key it does carry
-// must hold the recorded value.
-func assertTypedSubset(t *testing.T, recorded, typed map[string]any, where string) {
+// must hold the recorded value. Older recordings may omit the geometry
+// keys listed in absentGeometryDefault.
+func assertTypedSubset(t *testing.T, recorded, typed map[string]any, where, path string) {
 	t.Helper()
 	for k, tv := range typed {
 		rv, ok := recorded[k]
 		if !ok {
+			if absentGeometryDefault(path, k, tv) {
+				continue
+			}
 			t.Errorf("%s: typed key %q is not in the recording", where, k)
 			continue
 		}
-		subsetValue(t, rv, tv, where+"."+k)
+		subsetValue(t, rv, tv, where+"."+k, path+"."+k)
 	}
 }
 
-func subsetValue(t *testing.T, rv, tv any, where string) {
+func absentGeometryDefault(path, key string, value any) bool {
+	switch path {
+	case ".outputs[]":
+		switch key {
+		case "x", "y", "width", "height", "scale":
+			return value == float64(0)
+		}
+	case ".window", ".windows[]":
+		return key == "rect" && value == nil
+	}
+	return false
+}
+
+func subsetValue(t *testing.T, rv, tv any, where, path string) {
 	t.Helper()
 	switch x := tv.(type) {
 	case map[string]any:
@@ -308,7 +325,7 @@ func subsetValue(t *testing.T, rv, tv any, where string) {
 			t.Errorf("%s: recorded value is %T, typed is an object", where, rv)
 			return
 		}
-		assertTypedSubset(t, r, x, where)
+		assertTypedSubset(t, r, x, where, path)
 	case []any:
 		r, ok := rv.([]any)
 		if !ok {
@@ -324,7 +341,7 @@ func subsetValue(t *testing.T, rv, tv any, where string) {
 			return
 		}
 		for i := range x {
-			subsetValue(t, r[i], x[i], fmt.Sprintf("%s[%d]", where, i))
+			subsetValue(t, r[i], x[i], fmt.Sprintf("%s[%d]", where, i), path+"[]")
 		}
 	default:
 		if !reflect.DeepEqual(rv, tv) {
