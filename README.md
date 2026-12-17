@@ -99,6 +99,9 @@ server's own error code.
   window `ID`. Rectangles for floats, columns and tiles use output-local
   logical pixels (`X`, `Y`, `Width`, `Height`).
 
+A server without geometry leaves these fields at zero (and `Rect` nil). Check
+`Output.Scale > 0` or `Width > 0` before using the geometry.
+
 `State.Raw` retains the full JSON, including fields outside the typed subset.
 
 ## Follow state
@@ -141,12 +144,23 @@ Event kinds:
   reconnects.
 - `EventEnd`: the server ended the subscription (`Err` is its `*Error`). It is
   terminal.
-- `EventInput`: physical user input. It does not change `Current()`, and
-  `WaitRev` skips it.
+- `EventInput`: non-control user input, from physical devices or Wayland
+  virtual devices. Control-socket injection (`Key`, `Type`, `PointerMove`, …)
+  never produces it. The server coalesces it to 100 ms and sends none while
+  the desktop is locked or without `read`. It carries no key or pointer data,
+  no `Rev` and no `State`; it does not change `Current()`, and `WaitRev` skips
+  it.
 
-`c.Hello().Events` lists the stream event kinds the server advertises. Check
-for `"input"` before relying on `EventInput`; older servers omit the list
-(`nil`).
+`c.Hello().Events` lists the stream event kinds the server supports. The list
+does not depend on the caller's capabilities. `nil` means an older server that
+does not send it; an empty list means a server without subscriptions. Check
+for `"input"` before relying on `EventInput`:
+
+```go
+if slices.Contains(c.Hello().Events, "input") {
+	// EventInput is available
+}
+```
 
 Staleness is explicit. `Current()` returns the last state, its revision and
 `fresh`, which is false before the first reset and after a lock or a
