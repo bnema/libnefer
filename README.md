@@ -62,9 +62,11 @@ func main() {
 `Do` and the input methods (`Key`, `Press`, `Release`, `Type`, `PointerMove`,
 `PointerClick`, `PointerDown`, `PointerUp`, `Swipe`) take options:
 `control.Wait(level)`, `control.WithUntil(u)`, `control.Timeout(d)`,
-`control.WithShot(outputs...)` and, for `Do` only, `control.Target(mark)`. An
-option that is given is always validated: an empty `Wait`, `WithUntil` or
-`Target`, or a zero `Timeout`, is an error, not a default.
+and `control.WithShot(outputs...)`. For `Do` only, `control.Target(mark)`
+selects a window by mark and `control.TargetWindow(id)` selects it by ID
+(`id:N` on the wire). A zero ID or combining the two target options returns
+`ErrInvalidArgument`. An empty `Wait`, `WithUntil` or `Target`, or a zero
+`Timeout`, is an error, not a default.
 
 Those methods return the `Reply` together with an error when the server
 refuses or times out. A failure is an error that matches a sentinel with
@@ -84,6 +86,20 @@ Errors are checked in this order: argument validation (`ErrInvalidArgument`,
 `ErrNotAllowed`) before anything is sent; then the client state (`ErrClosed`)
 and the call's context; then transport and protocol failures; then the
 server's own error code.
+
+## State geometry
+
+- `Output.X`, `Y`, `Width` and `Height` describe the output in the global
+  logical layout. `Output.Scale` gives its scale factor.
+- `Window.Rect` is the floating window's rectangle, or `nil` if absent.
+  Tiled window rectangles live in `Workspace.Columns[].Windows` instead.
+- `Workspace.Overflow` gives the overflow mode and `Workspace.Cover` gives the
+  active fullscreen window ID (0 for none). Each `Column` has `Tabbed` and
+  `Active` (the 1-based visible tab, or 0 when not tabbed); each `Tile` has a
+  window `ID`. Rectangles for floats, columns and tiles use output-local
+  logical pixels (`X`, `Y`, `Width`, `Height`).
+
+`State.Raw` retains the full JSON, including fields outside the typed subset.
 
 ## Follow state
 
@@ -125,6 +141,12 @@ Event kinds:
   reconnects.
 - `EventEnd`: the server ended the subscription (`Err` is its `*Error`). It is
   terminal.
+- `EventInput`: physical user input. It does not change `Current()`, and
+  `WaitRev` skips it.
+
+`c.Hello().Events` lists the stream event kinds the server advertises. Check
+for `"input"` before relying on `EventInput`; older servers omit the list
+(`nil`).
 
 Staleness is explicit. `Current()` returns the last state, its revision and
 `fresh`, which is false before the first reset and after a lock or a
