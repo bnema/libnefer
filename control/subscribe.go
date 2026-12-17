@@ -27,6 +27,8 @@ const (
 	EventEnd
 	// EventDisconnected means the stream was lost; the next call reconnects.
 	EventDisconnected
+	// EventInput reports physical user input without changing the state.
+	EventInput
 )
 
 func (k EventKind) String() string {
@@ -41,6 +43,8 @@ func (k EventKind) String() string {
 		return "end"
 	case EventDisconnected:
 		return "disconnected"
+	case EventInput:
+		return "input"
 	}
 	return "unknown"
 }
@@ -216,6 +220,8 @@ func (s *Subscription) handle() (Event, bool) {
 		return s.handleLocked()
 	case "end":
 		return s.handleEnd(), true
+	case "input":
+		return Event{Kind: EventInput}, true
 	}
 	return Event{}, false
 }
@@ -385,7 +391,8 @@ func classifyDialErr(err error) error {
 // rev, typically the Rev of a Reply. If the current state is fresh and already
 // reaches rev, it returns that event without reading. A lock, a disconnection
 // or a session restart before rev is reached is reported with ErrStale; the
-// event is returned with the error. A server end returns the server's error.
+// event is returned with the error. Input events are skipped. A server end
+// returns the server's error.
 func (s *Subscription) WaitRev(ctx context.Context, rev uint64) (Event, error) {
 	if rev == 0 {
 		return Event{}, fmt.Errorf("%w: revision 0 (the reply has no revision)", ErrInvalidArgument)

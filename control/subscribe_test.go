@@ -257,3 +257,52 @@ func TestSubscribeRejectsNullState(t *testing.T) {
 		})
 	}
 }
+
+func TestSubscribeInput(t *testing.T) {
+	ctx := context.Background()
+	s := subscribe(t, scripted(t, "input.jsonl"))
+	reset, err := s.Next(ctx)
+	require.NoError(t, err)
+	require.Equal(t, control.EventReset, reset.Kind)
+
+	input, err := s.Next(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, control.Event{Kind: control.EventInput}, input)
+	assert.Equal(t, "input", input.Kind.String())
+	state, rev, fresh := s.Current()
+	assert.Equal(t, reset.State, state)
+	assert.Equal(t, reset.Rev, rev)
+	assert.True(t, fresh)
+
+	next, err := s.Next(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, control.EventState, next.Kind)
+	assert.EqualValues(t, 4, next.Rev)
+	assert.Equal(t, reset.Rev, next.Prev)
+}
+
+func TestWaitRevSkipsInput(t *testing.T) {
+	s := subscribe(t, scripted(t, "input.jsonl"))
+	ctx := context.Background()
+	reset, err := s.Next(ctx)
+	require.NoError(t, err)
+	require.Equal(t, control.EventReset, reset.Kind)
+
+	ev, err := s.WaitRev(ctx, 4)
+	require.NoError(t, err)
+	assert.Equal(t, control.EventState, ev.Kind)
+	assert.EqualValues(t, 4, ev.Rev)
+}
+
+func TestHelloEvents(t *testing.T) {
+	var rep control.Reply
+	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"ok":true,"v":1}`), &rep))
+	assert.Nil(t, rep.Hello().Events)
+
+	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"ok":true,"v":1,"events":["state","locked","end","input"]}`), &rep))
+	want := []string{"state", "locked", "end", "input"}
+	h := rep.Hello()
+	require.Equal(t, want, h.Events)
+	h.Events[0] = "changed"
+	assert.Equal(t, want, rep.Events)
+}

@@ -1,0 +1,6 @@
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":3,"reset":true,"state":{"output":"DP-1"}}
+{"event":"input"}
+{"event":"state","rev":4,"prev":3,"changed":["focus"],"state":{"output":"DP-1","window":{"id":1}}}
+# hold

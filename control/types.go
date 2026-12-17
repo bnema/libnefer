@@ -3,6 +3,7 @@ package control
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Wire operations.
@@ -111,6 +112,7 @@ type Hello struct {
 	Version  int
 	Caps     []string
 	Commands []Command
+	Events   []string `json:"events"` // advertised stream event kinds, nil if absent
 }
 
 // Reply is one reply line. A failed reply still carries the state.
@@ -130,6 +132,7 @@ type Reply struct {
 	V        int       `json:"v,omitempty"`
 	Caps     []string  `json:"caps,omitempty"`
 	Commands []Command `json:"commands,omitempty"`
+	Events   []string  `json:"events,omitempty"`
 }
 
 // EventLine is one subscription line as sent by the server. State keeps the
@@ -147,12 +150,12 @@ type EventLine struct {
 // Hello extracts the handshake information from a hello reply. The result
 // does not share memory with the reply.
 func (r Reply) Hello() Hello {
-	return Hello{Version: r.V, Caps: r.Caps, Commands: r.Commands}.clone()
+	return Hello{Version: r.V, Caps: r.Caps, Commands: r.Commands, Events: r.Events}.clone()
 }
 
 // clone returns a deep copy of h.
 func (h Hello) clone() Hello {
-	out := Hello{Version: h.Version, Caps: append([]string(nil), h.Caps...)}
+	out := Hello{Version: h.Version, Caps: append([]string(nil), h.Caps...), Events: slices.Clone(h.Events)}
 	if h.Commands != nil {
 		out.Commands = make([]Command, len(h.Commands))
 		for i, c := range h.Commands {
