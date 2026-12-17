@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 
 	"bnema.dev/libnefer/control"
 	"bnema.dev/libnefer/control/unixsock"
@@ -35,6 +36,18 @@ func run() int {
 	if *runtimeDir != "" {
 		opts = append(opts, control.WithRuntimeDir(*runtimeDir))
 	}
+	// The hello reply says whether the server sends input events.
+	c, err := unixsock.Dial(ctx, *session, opts...)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dial:", err)
+		return 1
+	}
+	inputEvents := slices.Contains(c.Hello().Events, "input")
+	_ = c.Close()
+	if !inputEvents {
+		fmt.Println("server sends no input events")
+	}
+
 	sub, err := unixsock.Subscribe(ctx, *session, opts...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "subscribe:", err)
@@ -60,6 +73,10 @@ func run() int {
 			fmt.Printf("state rev=%d prev=%d changed=%s skipped=%d\n", ev.Rev, ev.Prev, ev.Changed, ev.Skipped())
 		case control.EventLocked:
 			fmt.Println("locked: state is stale")
+		case control.EventInput:
+			if inputEvents {
+				fmt.Println("input: user activity")
+			}
 		case control.EventDisconnected:
 			fmt.Printf("disconnected: %v; reconnecting\n", ev.Err)
 		case control.EventEnd:
