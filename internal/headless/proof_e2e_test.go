@@ -17,13 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func requireTools(t *testing.T) string {
+func requireTools(t *testing.T, tools ...string) string {
 	t.Helper()
 	bin, err := session.ResolveBin()
 	if err != nil {
 		t.Skip("neferwl not found: " + err.Error())
 	}
-	for _, tool := range []string{"foot", "nvim"} {
+	for _, tool := range tools {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip(tool + " not found")
 		}
@@ -31,9 +31,16 @@ func requireTools(t *testing.T) string {
 	return bin
 }
 
+// start starts an isolated session for a test that needs foot and nvim.
 func start(t *testing.T) (context.Context, *session.Session, *control.Client) {
 	t.Helper()
-	bin := requireTools(t)
+	return startWith(t, "foot", "nvim")
+}
+
+// startWith starts an isolated session, skipping when a tool is missing.
+func startWith(t *testing.T, tools ...string) (context.Context, *session.Session, *control.Client) {
+	t.Helper()
+	bin := requireTools(t, tools...)
 	for _, key := range []string{"XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
 		t.Setenv(key, t.TempDir())
 	}
