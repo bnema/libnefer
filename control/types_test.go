@@ -3,6 +3,7 @@ package control_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -10,7 +11,10 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/mock"
+
 	"bnema.dev/libnefer/control"
+	controlmocks "bnema.dev/libnefer/internal/mocks/control"
 )
 
 // wirePairs returns the request/reply line pairs of one recorded file.
@@ -319,6 +323,59 @@ func TestStateIgnoresUnknownFields(t *testing.T) {
 	if string(out) != in {
 		t.Fatalf("marshal lost fields: %s", out)
 	}
+}
+
+func TestHelloEvents(t *testing.T) {
+	for _, tt := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"older server", `{"id":1,"ok":true,"v":1}`, nil},
+		{"no subscriptions", `{"id":1,"ok":true,"v":1,"events":[]}`, []string{}},
+		{"listed", `{"id":1,"ok":true,"v":1,"events":["state","locked","end","input"]}`, []string{"state", "locked", "end", "input"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var rep control.Reply
+			if err := json.Unmarshal([]byte(tt.line), &rep); err != nil {
+				t.Fatal(err)
+			}
+			h := rep.Hello()
+			if !reflect.DeepEqual(h.Events, tt.want) {
+				t.Fatalf("Events = %#v, want %#v", h.Events, tt.want)
+			}
+			out, err := json.Marshal(rep)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var back control.Reply
+			if err := json.Unmarshal(out, &back); err != nil || !reflect.DeepEqual(back.Events, tt.want) {
+				t.Fatalf("re-encoded %s: Events = %#v (%v), want %#v", out, back.Events, err, tt.want)
+			}
+			if len(h.Events) > 0 {
+				h.Events[0] = "changed"
+				if rep.Events[0] != tt.want[0] {
+					t.Error("Reply.Hello shares Events with the reply")
+				}
+			}
+		})
+	}
+
+	t.Run("client copy", func(t *testing.T) {
+		tr := controlmocks.NewMockTransport(t)
+		d := controlmocks.NewMockDialer(t)
+		d.EXPECT().Dial(mock.Anything, mock.Anything).Return(tr, nil).Once()
+		tr.EXPECT().RoundTrip(mock.Anything, control.Request{Op: control.OpHello}).
+			Return(control.Reply{OK: true, V: 1, Events: []string{"state", "input"}}, nil).Once()
+		c, err := control.Dial(context.Background(), d, "demo", control.WithRuntimeDir(runtimeDir(t, "demo")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := c.Hello()
+		h.Events[1] = "changed"
+		if got := c.Hello().Events; !reflect.DeepEqual(got, []string{"state", "input"}) {
+			t.Fatalf("Client.Hello shares Events: %v", got)
+		}
+	})
 }
 
 func TestStateGeometry(t *testing.T) {

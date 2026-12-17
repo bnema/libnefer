@@ -17,8 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/control"
-	"bnema.dev/libnefer/control/controltest"
-	"bnema.dev/libnefer/control/unixsock"
 	controlmocks "bnema.dev/libnefer/internal/mocks/control"
 )
 
@@ -165,6 +163,14 @@ func TestDoBuildsRequest(t *testing.T) {
 		control.Timeout(300*time.Millisecond), control.Target("N"), control.WithShot("HEADLESS-1"))
 	require.NoError(t, err)
 	assert.True(t, rep.OK)
+}
+
+func TestTargetWindow(t *testing.T) {
+	c, tr := dialed(t)
+	tr.EXPECT().RoundTrip(mock.Anything, control.Request{Op: control.OpDo, Action: "close-window", Target: "id:18446744073709551615"}).
+		Return(control.Reply{OK: true, Done: control.Committed}, nil).Once()
+	_, err := c.Do(context.Background(), "close-window", control.TargetWindow(^uint64(0)))
+	require.NoError(t, err)
 }
 
 func TestWithShotAllOutputs(t *testing.T) {
@@ -403,22 +409,25 @@ func TestHelloMutationRace(t *testing.T) {
 
 func TestExplicitEmptyOptionsAreErrors(t *testing.T) {
 	ctx := context.Background()
-	tests := map[string]control.ReqOption{
-		"empty wait":      control.Wait(""),
-		"empty until":     control.WithUntil(""),
-		"empty target":    control.Target(""),
-		"zero timeout":    control.Timeout(0),
-		"negative":        control.Timeout(-time.Second),
-		"bad target":      control.Target("a:b"),
-		"long target":     control.Target(strings.Repeat("a", 65)),
-		"unknown until":   control.WithUntil("focused window=1"),
-		"empty shot name": control.WithShot(""),
-		"mixed shot name": control.WithShot("tv", ""),
+	tests := map[string][]control.ReqOption{
+		"empty wait":      {control.Wait("")},
+		"empty until":     {control.WithUntil("")},
+		"empty target":    {control.Target("")},
+		"zero timeout":    {control.Timeout(0)},
+		"negative":        {control.Timeout(-time.Second)},
+		"bad target":      {control.Target("a:b")},
+		"long target":     {control.Target(strings.Repeat("a", 65))},
+		"unknown until":   {control.WithUntil("focused window=1")},
+		"empty shot name": {control.WithShot("")},
+		"mixed shot name": {control.WithShot("tv", "")},
+		"zero window ID":  {control.TargetWindow(0)},
+		"mark then ID":    {control.Target("m"), control.TargetWindow(1)},
+		"ID then mark":    {control.TargetWindow(1), control.Target("m")},
 	}
-	for name, opt := range tests {
+	for name, opts := range tests {
 		t.Run(name, func(t *testing.T) {
 			c, _ := dialed(t)
-			_, err := c.Do(ctx, "focus-workspace 1", opt)
+			_, err := c.Do(ctx, "focus-workspace 1", opts...)
 			assert.ErrorIs(t, err, control.ErrInvalidArgument)
 		})
 	}
@@ -427,6 +436,8 @@ func TestExplicitEmptyOptionsAreErrors(t *testing.T) {
 		_, err := c.Key(ctx, "A", control.Target("m"))
 		assert.ErrorIs(t, err, control.ErrInvalidArgument)
 		_, err = c.Key(ctx, "A", control.Target(""))
+		assert.ErrorIs(t, err, control.ErrInvalidArgument)
+		_, err = c.Key(ctx, "A", control.TargetWindow(1))
 		assert.ErrorIs(t, err, control.ErrInvalidArgument)
 	})
 	t.Run("empty shot output", func(t *testing.T) {
@@ -612,34 +623,4 @@ func TestConcurrentCallsAndCloseAreRaceFree(t *testing.T) {
 	go func() { defer wg.Done(); _ = c.Close() }()
 	go func() { defer wg.Done(); _ = c.Close() }()
 	wg.Wait()
-}
-
-func TestTargetWindow(t *testing.T) {
-	ctx := context.Background()
-	s := controltest.NewServer(t, "demo")
-	s.Handle(control.OpDo, func(control.Request) control.Reply {
-		return control.Reply{OK: true, Done: control.Committed}
-	})
-	c, err := unixsock.Dial(ctx, "demo", control.WithRuntimeDir(s.RuntimeDir()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = c.Close() })
-
-	_, err = c.Do(ctx, "close-window", control.TargetWindow(^uint64(0)))
-	require.NoError(t, err)
-	requests := s.Requests()
-	require.Len(t, requests, 2)
-	assert.Equal(t, control.OpDo, requests[1].Op)
-	assert.Equal(t, "id:18446744073709551615", requests[1].Target)
-
-	for _, opts := range [][]control.ReqOption{
-		{control.TargetWindow(0)},
-		{control.Target("mark"), control.TargetWindow(1)},
-		{control.TargetWindow(1), control.Target("mark")},
-	} {
-		_, err := c.Do(ctx, "close-window", opts...)
-		require.ErrorIs(t, err, control.ErrInvalidArgument)
-	}
-	_, err = c.Key(ctx, "A", control.TargetWindow(1))
-	require.ErrorIs(t, err, control.ErrInvalidArgument)
-	assert.Equal(t, requests, s.Requests(), "invalid options must not send requests")
 }

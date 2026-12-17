@@ -293,16 +293,3 @@ func TestWaitRevSkipsInput(t *testing.T) {
 	assert.Equal(t, control.EventState, ev.Kind)
 	assert.EqualValues(t, 4, ev.Rev)
 }
-
-func TestHelloEvents(t *testing.T) {
-	var rep control.Reply
-	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"ok":true,"v":1}`), &rep))
-	assert.Nil(t, rep.Hello().Events)
-
-	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"ok":true,"v":1,"events":["state","locked","end","input"]}`), &rep))
-	want := []string{"state", "locked", "end", "input"}
-	h := rep.Hello()
-	require.Equal(t, want, h.Events)
-	h.Events[0] = "changed"
-	assert.Equal(t, want, rep.Events)
-}
