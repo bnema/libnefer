@@ -286,14 +286,14 @@ func TestGoldenWindowAndDiff(t *testing.T) {
 // assertTypedSubset checks every key of typed (the re-encoded typed state)
 // against the recording, descending into objects and arrays. Typed omits
 // recorded keys it does not model; those are skipped, but a key it does carry
-// must hold the recorded value. Older recordings may omit the geometry
-// keys listed in absentGeometryDefault.
+// must hold the recorded value. The one key typed always carries but the
+// server may omit is a window's rect; see absentRect.
 func assertTypedSubset(t *testing.T, recorded, typed map[string]any, where, path string) {
 	t.Helper()
 	for k, tv := range typed {
 		rv, ok := recorded[k]
 		if !ok {
-			if absentGeometryDefault(path, k, tv) {
+			if absentRect(path, k, tv) {
 				continue
 			}
 			t.Errorf("%s: typed key %q is not in the recording", where, k)
@@ -303,17 +303,11 @@ func assertTypedSubset(t *testing.T, recorded, typed map[string]any, where, path
 	}
 }
 
-func absentGeometryDefault(path, key string, value any) bool {
-	switch path {
-	case ".outputs[]":
-		switch key {
-		case "x", "y", "width", "height", "scale":
-			return value == float64(0)
-		}
-	case ".window", ".windows[]":
-		return key == "rect" && value == nil
-	}
-	return false
+// absentRect reports a window rect that typed encodes as null and the
+// recording lacks. The protocol gives rect to floating windows only: tiled and
+// stashed windows have none, so its absence is not a lost field.
+func absentRect(path, key string, value any) bool {
+	return (path == ".window" || path == ".windows[]") && key == "rect" && value == nil
 }
 
 func subsetValue(t *testing.T, rv, tv any, where, path string) {

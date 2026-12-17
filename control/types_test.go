@@ -228,15 +228,24 @@ func TestRecordedFailureReplies(t *testing.T) {
 }
 
 func TestStateWindowFixture(t *testing.T) {
-	for _, r := range []control.Reply{reply(t, "state_window.jsonl", 0), reply(t, "do_spawn_window.jsonl", 0)} {
-		s := r.State
+	// The spawn reply has the window tiled; it was then made floating before
+	// state_window.jsonl was recorded.
+	tiled := control.Window{
+		ID: 1, AppID: "foot", PID: 4124104, Output: "HEADLESS-1", Workspace: 1, WorkspaceID: "63eaba57-1",
+		Visible: true, Column: 1, Row: 1, Marks: []string{"fx"},
+	}
+	floating := tiled
+	floating.Floating, floating.Column, floating.Row = true, 0, 0
+	floating.Rect = &control.Rect{Width: 1280, Height: 800}
+	for _, tt := range []struct {
+		file string
+		want control.Window
+	}{{"do_spawn_window.jsonl", tiled}, {"state_window.jsonl", floating}} {
+		s := reply(t, tt.file, 0).State
 		if s.Window == nil || s.FocusedID() != 1 || len(s.Windows) != 1 || len(s.Workspaces) != 2 {
-			t.Fatalf("state = %+v", s)
+			t.Fatalf("%s: state = %+v", tt.file, s)
 		}
-		want := control.Window{
-			ID: 1, AppID: "foot", PID: 468625, Output: "HEADLESS-1", Workspace: 1, WorkspaceID: "c8729bf2-1",
-			Visible: true, Column: 1, Row: 1, Marks: []string{"fx"},
-		}
+		want := tt.want
 		if !reflect.DeepEqual(*s.Window, want) || !reflect.DeepEqual(s.Windows[0], want) {
 			t.Errorf("window = %+v, want %+v", *s.Window, want)
 		}
