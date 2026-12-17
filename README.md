@@ -213,7 +213,8 @@ each event, which allocates in proportion to the state.
   for requests and for the event stream.
 - `control/controltest`: an in-process fake control server for tests.
 - `session`: starts and removes isolated NeferWL sessions.
-- `examples/follow-state`: a program that prints a session's state events.
+- `examples/follow-state`: a program that prints a session's state and input
+  events.
 - `examples/headless-editor`: a program that drives nvim in an isolated
   headless session.
 
