@@ -41,15 +41,24 @@ func TestNewID(t *testing.T) {
 func TestParseReady(t *testing.T) {
 	rt := "/tmp/r/rt"
 	good := control.SocketPath(rt, "nvh-aaaaaaaa")
-	got, err := parseReady([]byte(`{"id":"nvh-aaaaaaaa","control":"`+good+"\"}\n"), "nvh-aaaaaaaa", rt)
+	line := func(id, wayland, ctl string) []byte {
+		return []byte(fmt.Sprintf(`{"id":%q,"wayland":%q,"control":%q,"display":""}`+"\n", id, wayland, ctl))
+	}
+	got, err := parseReady(line("nvh-aaaaaaaa", "wayland-3", good), "nvh-aaaaaaaa", rt)
 	require.NoError(t, err)
-	assert.Equal(t, good, got)
-	_, err = parseReady([]byte(`{"id":"other","control":"`+good+`"}`), "nvh-aaaaaaaa", rt)
-	assert.Error(t, err)
-	_, err = parseReady([]byte(`{"id":"nvh-aaaaaaaa","control":"/x/control.sock"}`), "nvh-aaaaaaaa", rt)
-	assert.Error(t, err)
-	_, err = parseReady([]byte(`nope`), "nvh-aaaaaaaa", rt)
-	assert.Error(t, err)
+	assert.Equal(t, good, got.Control)
+	assert.Equal(t, "wayland-3", got.Wayland)
+	for name, out := range map[string][]byte{
+		"other id":       line("other", "wayland-3", good),
+		"other control":  line("nvh-aaaaaaaa", "wayland-3", "/x/control.sock"),
+		"no wayland":     []byte(`{"id":"nvh-aaaaaaaa","control":"` + good + `"}`),
+		"wayland path":   line("nvh-aaaaaaaa", "/run/wayland-3", good),
+		"wayland dotdot": line("nvh-aaaaaaaa", "..", good),
+		"not json":       []byte(`nope`),
+	} {
+		_, err := parseReady(out, "nvh-aaaaaaaa", rt)
+		assert.Error(t, err, name)
+	}
 }
 
 func TestResolveBin(t *testing.T) {

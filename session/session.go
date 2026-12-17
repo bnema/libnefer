@@ -33,6 +33,9 @@ type Options struct {
 // Do not copy a Session.
 type Session struct {
 	ID, Root, RuntimeDir, Control string
+	// Wayland is the session's Wayland socket name in RuntimeDir, for
+	// WAYLAND_DISPLAY.
+	Wayland string
 
 	ownedRoot string
 	ownedID   string
@@ -81,22 +84,28 @@ func newID() (string, error) {
 	return "nvh-" + hex.EncodeToString(b[:]), nil
 }
 
-func parseReady(out []byte, id, rt string) (string, error) {
-	var r struct {
-		ID      string `json:"id"`
-		Control string `json:"control"`
-	}
+type ready struct {
+	ID      string `json:"id"`
+	Wayland string `json:"wayland"`
+	Control string `json:"control"`
+}
+
+func parseReady(out []byte, id, rt string) (ready, error) {
+	var r ready
 	if err := json.Unmarshal(bytes.TrimSpace(out), &r); err != nil {
-		return "", fmt.Errorf("session: bad ready line %q: %w", out, err)
+		return ready{}, fmt.Errorf("session: bad ready line %q: %w", out, err)
 	}
 	if r.ID != id {
-		return "", fmt.Errorf("session: ready id %q, want %q", r.ID, id)
+		return ready{}, fmt.Errorf("session: ready id %q, want %q", r.ID, id)
 	}
 	want := control.SocketPath(rt, control.SessionID(id))
 	if r.Control != want {
-		return "", fmt.Errorf("session: control %q, want %q", r.Control, want)
+		return ready{}, fmt.Errorf("session: control %q, want %q", r.Control, want)
 	}
-	return r.Control, nil
+	if r.Wayland == "" || r.Wayland != filepath.Base(r.Wayland) || r.Wayland == "." || r.Wayland == ".." {
+		return ready{}, fmt.Errorf("session: bad wayland socket name %q", r.Wayland)
+	}
+	return r, nil
 }
 
 // Start creates a session through `neferwl session new`. The context bounds
@@ -158,7 +167,10 @@ func Start(ctx context.Context, o Options) (*Session, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err == nil {
-		s.Control, err = parseReady(out, id, s.RuntimeDir)
+		var r ready
+		if r, err = parseReady(out, id, s.RuntimeDir); err == nil {
+			s.Control, s.Wayland = r.Control, r.Wayland
+		}
 	} else {
 		err = fmt.Errorf("session: session new: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
