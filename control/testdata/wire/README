@@ -5,9 +5,12 @@ Each file alternates request line / reply line.
 The requests are sent in this order on one connection: hello, state,
 do_settled, do_timeout, do_unknown, inject, bad_request, shot,
 do_piggyback_shot, do_spawn_window, then an unrecorded
-`do toggle-floating` (target mark:fx, wait settled), state_window and
-do_target. state_window.jsonl therefore holds one floating window with a rect;
+`do toggle-floating` (target mark:fx, wait settled) and state_window.
+state_window.jsonl therefore holds one floating window with a rect;
 do_spawn_window.jsonl holds the same window tiled.
+
+do_target was recorded afterwards on a second connection to the same
+session, so its request id restarts and its state follows state_window.
 
 Edits made after recording:
 - Inline PNGs are replaced by a valid 1x1 PNG produced by Go's image/png.
