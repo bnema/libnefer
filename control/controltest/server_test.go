@@ -149,6 +149,21 @@ func TestIncompatibleHelloHandler(t *testing.T) {
 	assert.Equal(t, control.OpHello, reqs[0].Op)
 }
 
+// TestHelloHandlerEventLists checks that a scripted hello keeps the
+// difference between no event list (older server) and an empty one (server
+// without subscriptions) on the wire.
+func TestHelloHandlerEventLists(t *testing.T) {
+	for name, events := range map[string][]string{"absent": nil, "empty": {}, "input": {"state", "input"}} {
+		t.Run(name, func(t *testing.T) {
+			s := controltest.NewServer(t, "demo")
+			s.Handle(control.OpHello, func(control.Request) control.Reply {
+				return control.Reply{OK: true, V: 1, Events: events}
+			})
+			assert.Equal(t, events, dial(t, s, "demo").Hello().Events)
+		})
+	}
+}
+
 func TestTwoSessionsAreIsolated(t *testing.T) {
 	a := controltest.NewServer(t, "a")
 	b := controltest.NewServer(t, "b")

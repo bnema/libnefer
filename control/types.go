@@ -112,7 +112,10 @@ type Hello struct {
 	Version  int
 	Caps     []string
 	Commands []Command
-	Events   []string `json:"events"` // advertised stream event kinds, nil if absent
+	// Events lists the stream event kinds the server supports, whatever the
+	// caller's caps. nil means an older server that does not send the list;
+	// an empty list means a server without subscriptions.
+	Events []string
 }
 
 // Reply is one reply line. A failed reply still carries the state.
@@ -132,7 +135,9 @@ type Reply struct {
 	V        int       `json:"v,omitempty"`
 	Caps     []string  `json:"caps,omitempty"`
 	Commands []Command `json:"commands,omitempty"`
-	Events   []string  `json:"events,omitempty"`
+	// Events keeps an explicit [] (omitzero drops only nil): an empty list
+	// and an absent one mean different servers.
+	Events []string `json:"events,omitzero"`
 }
 
 // EventLine is one subscription line as sent by the server. State keeps the
