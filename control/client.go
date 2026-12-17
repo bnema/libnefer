@@ -37,17 +37,19 @@ func WithRuntimeDir(dir string) Option {
 }
 
 type reqConfig struct {
-	wait       WaitLevel
-	waitSet    bool
-	until      Until
-	untilSet   bool
-	timeout    time.Duration
-	timeoutSet bool
-	target     string
-	targetSet  bool
-	shot       any
-	shotSet    bool
-	shotErr    error
+	wait        WaitLevel
+	waitSet     bool
+	until       Until
+	untilSet    bool
+	timeout     time.Duration
+	timeoutSet  bool
+	target      string
+	targetSet   bool
+	windowID    uint64
+	windowIDSet bool
+	shot        any
+	shotSet     bool
+	shotErr     error
 }
 
 // ReqOption adjusts one request. An option that is supplied is always
@@ -75,6 +77,12 @@ func Timeout(d time.Duration) ReqOption {
 // "mark:NAME". Do only.
 func Target(mark string) ReqOption {
 	return func(c *reqConfig) { c.target, c.targetSet = mark, true }
+}
+
+// TargetWindow selects the window ID a Do action applies to; it is sent as
+// "id:N". The ID must be nonzero. Do only; cannot be combined with Target.
+func TargetWindow(id uint64) ReqOption {
+	return func(c *reqConfig) { c.windowID, c.windowIDSet = id, true }
 }
 
 // WithShot asks for a capture after the wait: every output when none is
@@ -311,14 +319,23 @@ func buildReq(req Request, opts []ReqOption, allowTarget bool) (Request, error) 
 		}
 		req.Timeout = cfg.timeout.String()
 	}
+	if (cfg.targetSet || cfg.windowIDSet) && !allowTarget {
+		return req, fmt.Errorf("%w: target applies to Do only", ErrInvalidArgument)
+	}
+	if cfg.targetSet && cfg.windowIDSet {
+		return req, fmt.Errorf("%w: Target and TargetWindow cannot be combined", ErrInvalidArgument)
+	}
 	if cfg.targetSet {
-		if !allowTarget {
-			return req, fmt.Errorf("%w: target applies to Do only", ErrInvalidArgument)
-		}
 		if !ValidMarkName(cfg.target) {
 			return req, fmt.Errorf("%w: invalid mark name %q", ErrInvalidArgument, cfg.target)
 		}
 		req.Target = "mark:" + cfg.target
+	}
+	if cfg.windowIDSet {
+		if cfg.windowID == 0 {
+			return req, fmt.Errorf("%w: window ID must be nonzero", ErrInvalidArgument)
+		}
+		req.Target = "id:" + strconv.FormatUint(cfg.windowID, 10)
 	}
 	if cfg.shotSet {
 		req.Shot = cfg.shot

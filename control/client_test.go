@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/control"
+	"bnema.dev/libnefer/control/controltest"
+	"bnema.dev/libnefer/control/unixsock"
 	controlmocks "bnema.dev/libnefer/internal/mocks/control"
 )
 
@@ -610,4 +612,34 @@ func TestConcurrentCallsAndCloseAreRaceFree(t *testing.T) {
 	go func() { defer wg.Done(); _ = c.Close() }()
 	go func() { defer wg.Done(); _ = c.Close() }()
 	wg.Wait()
+}
+
+func TestTargetWindow(t *testing.T) {
+	ctx := context.Background()
+	s := controltest.NewServer(t, "demo")
+	s.Handle(control.OpDo, func(control.Request) control.Reply {
+		return control.Reply{OK: true, Done: control.Committed}
+	})
+	c, err := unixsock.Dial(ctx, "demo", control.WithRuntimeDir(s.RuntimeDir()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	_, err = c.Do(ctx, "close-window", control.TargetWindow(^uint64(0)))
+	require.NoError(t, err)
+	requests := s.Requests()
+	require.Len(t, requests, 2)
+	assert.Equal(t, control.OpDo, requests[1].Op)
+	assert.Equal(t, "id:18446744073709551615", requests[1].Target)
+
+	for _, opts := range [][]control.ReqOption{
+		{control.TargetWindow(0)},
+		{control.Target("mark"), control.TargetWindow(1)},
+		{control.TargetWindow(1), control.Target("mark")},
+	} {
+		_, err := c.Do(ctx, "close-window", opts...)
+		require.ErrorIs(t, err, control.ErrInvalidArgument)
+	}
+	_, err = c.Key(ctx, "A", control.TargetWindow(1))
+	require.ErrorIs(t, err, control.ErrInvalidArgument)
+	assert.Equal(t, requests, s.Requests(), "invalid options must not send requests")
 }
