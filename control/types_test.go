@@ -325,6 +325,27 @@ func TestStateIgnoresUnknownFields(t *testing.T) {
 	}
 }
 
+func TestHelloTagsVirtualInput(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		events []string
+		want   bool
+	}{
+		{"older server", nil, false},
+		{"empty", []string{}, false},
+		{"plain input only", []string{"state", "input"}, false},
+		{"similar token", []string{"input-virtual-other"}, false},
+		{"tagged input", []string{"state", "input", "input-virtual"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := control.Hello{Events: tc.events}
+			if got := h.TagsVirtualInput(); got != tc.want {
+				t.Fatalf("TagsVirtualInput() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHelloEvents(t *testing.T) {
 	for _, tt := range []struct {
 		name, line string

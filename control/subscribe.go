@@ -29,12 +29,14 @@ const (
 	EventDisconnected
 	// EventInput reports non-control user input: physical devices, Wayland
 	// virtual devices, or text an input method commits (not its preedit).
-	// Event.Virtual is true only for input from Wayland virtual devices.
+	// With "input-virtual" advertised in Hello.Events, Event.Virtual is true
+	// for virtual input and plain input is physical. Without the token,
+	// Event.Virtual is always false and plain input may come from virtual devices.
 	// Control-socket injection (Key, Type, ...) never produces it, even when
 	// an input method commits text for injected keys. The server sends at
-	// most one per 100 ms and nothing while locked or without read. It
-	// carries no key, text or pointer data, no Rev and no State, and does
-	// not change Current().
+	// most one event per 100 ms per source (physical, virtual) and nothing
+	// while locked or without read. It carries no key, text or pointer data,
+	// no Rev and no State, and does not change Current().
 	EventInput
 )
 

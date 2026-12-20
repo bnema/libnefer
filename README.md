@@ -146,11 +146,13 @@ Event kinds:
   terminal.
 - `EventInput`: non-control user input, from physical devices, Wayland
   virtual devices, or text an input method commits (not its preedit).
-  `Event.Virtual` is true only for input from a Wayland virtual keyboard or pointer.
+  When the server advertises `"input-virtual"`, `Event.Virtual` distinguishes
+  virtual input from plain (physical) input; without that token, `Virtual`
+  is always false and plain input may come from virtual devices.
   Control-socket injection (`Key`, `Type`, `PointerMove`, …) never produces
   it, even when an input method commits text for injected keys. The server
-  coalesces it to at most one event per 100 ms and sends none while the
-  desktop is locked or without `read`. It carries no key, text or pointer
+  coalesces it to at most one event per 100 ms per source (physical, virtual)
+  and sends none while the desktop is locked or without `read`. It carries no key, text or pointer
   data, no `Rev` and no `State`; it does not change `Current()`, and `WaitRev`
   skips it.
 
@@ -164,6 +166,10 @@ if slices.Contains(c.Hello().Events, "input") {
 	// EventInput is available
 }
 ```
+
+Use `c.Hello().TagsVirtualInput()` to check for `"input-virtual"`.
+`unixsock.Subscribe` sends `subscribe` directly and does not perform a hello
+handshake, so this check uses a separate control client.
 
 Staleness is explicit. `Current()` returns the last state, its revision and
 `fresh`, which is false before the first reset and after a lock or a

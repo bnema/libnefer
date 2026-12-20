@@ -159,6 +159,12 @@ func (r Reply) Hello() Hello {
 	return Hello{Version: r.V, Caps: r.Caps, Commands: r.Commands, Events: r.Events}.clone()
 }
 
+// TagsVirtualInput reports whether the server advertises the "input-virtual"
+// token, distinguishing virtual input from plain input events.
+func (h Hello) TagsVirtualInput() bool {
+	return slices.Contains(h.Events, "input-virtual")
+}
+
 // clone returns a deep copy of h.
 func (h Hello) clone() Hello {
 	out := Hello{Version: h.Version, Caps: append([]string(nil), h.Caps...), Events: slices.Clone(h.Events)}
