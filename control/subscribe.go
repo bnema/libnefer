@@ -29,6 +29,7 @@ const (
 	EventDisconnected
 	// EventInput reports non-control user input: physical devices, Wayland
 	// virtual devices, or text an input method commits (not its preedit).
+	// Event.Virtual is true only for input from Wayland virtual devices.
 	// Control-socket injection (Key, Type, ...) never produces it, even when
 	// an input method commits text for injected keys. The server sends at
 	// most one per 100 ms and nothing while locked or without read. It
@@ -66,7 +67,10 @@ type Event struct {
 	// earlier revs are void. It is best effort: the wire carries no session
 	// epoch, so any reset that follows EventDisconnected voids earlier revs.
 	Restarted bool
-	Err       error // EventEnd: the server's *Error; EventDisconnected: the cause
+	// Virtual means the EventInput came from a Wayland virtual keyboard or
+	// pointer, not from a physical device or input method.
+	Virtual bool
+	Err     error // EventEnd: the server's *Error; EventDisconnected: the cause
 }
 
 // Skipped returns how many revisions an EventState coalesced, 0 otherwise.
@@ -227,7 +231,7 @@ func (s *Subscription) handle() (Event, bool) {
 	case "end":
 		return s.handleEnd(), true
 	case "input":
-		return Event{Kind: EventInput}, true
+		return Event{Kind: EventInput, Virtual: s.line.Virtual}, true
 	}
 	return Event{}, false
 }

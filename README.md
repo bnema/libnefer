@@ -146,6 +146,7 @@ Event kinds:
   terminal.
 - `EventInput`: non-control user input, from physical devices, Wayland
   virtual devices, or text an input method commits (not its preedit).
+  `Event.Virtual` is true only for input from a Wayland virtual keyboard or pointer.
   Control-socket injection (`Key`, `Type`, `PointerMove`, …) never produces
   it, even when an input method commits text for injected keys. The server
   coalesces it to at most one event per 100 ms and sends none while the

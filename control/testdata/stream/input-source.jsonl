@@ -1,0 +1,8 @@
+# connect
+{"id":1,"ok":true}
+{"event":"state","rev":3,"reset":true,"state":{"output":"DP-1"}}
+{"event":"input","virtual":true}
+{"event":"input"}
+{"event":"input","virtual":false}
+{"event":"input","virtual":true,"future":{"nested":1}}
+# hold

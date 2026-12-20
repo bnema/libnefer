@@ -147,6 +147,7 @@ type EventLine struct {
 	Rev     uint64          `json:"rev,omitempty"`
 	Prev    uint64          `json:"prev,omitempty"`
 	Reset   bool            `json:"reset,omitempty"`
+	Virtual bool            `json:"virtual,omitempty"`
 	Changed Changes         `json:"changed,omitempty"`
 	Error   string          `json:"error,omitempty"`
 	State   json.RawMessage `json:"state,omitempty"`

@@ -74,6 +74,24 @@ func TestStreamContractGaps(t *testing.T) {
 	onlySubscribes(t, s, 1)
 }
 
+func TestStreamContractInputSource(t *testing.T) {
+	_, sub := streamSub(t, "input-source.jsonl", 0)
+	require.Equal(t, control.EventReset, nextEv(t, sub).Kind)
+	for _, tc := range []struct {
+		name    string
+		virtual bool
+	}{
+		{"virtual", true},
+		{"absent after virtual", false},
+		{"explicit false", false},
+		{"virtual with unknown field", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, control.Event{Kind: control.EventInput, Virtual: tc.virtual}, nextEv(t, sub))
+		})
+	}
+}
+
 func TestStreamContractLocked(t *testing.T) {
 	_, sub := streamSub(t, "locked.jsonl", 3)
 	for _, w := range []struct {
