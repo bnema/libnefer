@@ -39,7 +39,7 @@ func TestApplyOptionRejectsForeignTypes(t *testing.T) {
 	for name, o := range map[string]any{"nil": nil, "embedded": wrapped{Key("k")}} {
 		func() {
 			defer func() {
-				if r := recover(); r != "nefergui: unsupported option type" {
+				if r := recover(); r != "gui: unsupported option type" {
 					t.Errorf("%s: recovered %v", name, r)
 				}
 			}()

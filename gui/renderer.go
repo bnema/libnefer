@@ -1,6 +1,6 @@
 //go:build linux
 
-package nefergui
+package gui
 
 import "bnema.dev/libnefer/gui/internal/ui"
 

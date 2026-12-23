@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	nefergui "bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -43,10 +43,10 @@ type clipboardSeat interface {
 	ReadClipboardText(ctx context.Context, limit int, deliver func([]byte, error)) error
 }
 
-// renderer is the non-generic part of *nefergui.Renderer. Render is generic
+// renderer is the non-generic part of *gui.Renderer. Render is generic
 // over the model, so Surface holds it separately: a
-// newRenderer func(nefergui.RendererConfig) (renderer, func(*nefergui.Output) (bool, error), error)
-// field builds both, and a render func(*nefergui.Output) (bool, error) field
+// newRenderer func(gui.RendererConfig) (renderer, func(*gui.Output) (bool, error), error)
+// field builds both, and a render func(*gui.Output) (bool, error) field
 // keeps the closure of the last build.
 type renderer interface {
 	Wake() <-chan struct{}
@@ -54,7 +54,7 @@ type renderer interface {
 	Deadline() (time.Time, bool)
 	Resize(width, height int, scale float64)
 	Invalidate()
-	Input(ev *nefergui.Input) bool
+	Input(ev *gui.Input) bool
 	Released(buffer uint64) error
 	Close() error
 }
@@ -64,5 +64,5 @@ var (
 	_ fdWatcher     = (*wayland.Conn)(nil)
 	_ cursorSetter  = (*wayland.Seat)(nil)
 	_ clipboardSeat = (*wayland.Seat)(nil)
-	_ renderer      = (*nefergui.Renderer)(nil)
+	_ renderer      = (*gui.Renderer)(nil)
 )

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	nefergui "bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -18,7 +18,7 @@ type Config struct {
 	// Renderer holds Styles, Transparent, Clipboard and IME. MainDevice and
 	// Formats come from the surface's dmabuf feedback. [NewClipboard] gives
 	// the seat's clipboard.
-	Renderer nefergui.RendererConfig
+	Renderer gui.RendererConfig
 	// InputRegion forwards Output.InputRects to the surface when they change.
 	InputRegion bool
 	// Zoom is the initial zoom; 0 means 1.
@@ -29,7 +29,7 @@ type Config struct {
 	OnKey     func(*wayland.KeyEvent) bool
 	// OnInput sees each converted event that is about to reach NeferGUI; true
 	// requests a redraw. The event is delivered either way.
-	OnInput func(*nefergui.Input) bool
+	OnInput func(*gui.Input) bool
 }
 
 // Surface hosts one wayland surface and the NeferGUI renderer that draws
@@ -48,12 +48,12 @@ type Surface[T any] struct {
 
 	// newRenderer builds a renderer and its render closure; render keeps the
 	// closure of the last build.
-	newRenderer func(nefergui.RendererConfig) (renderer, func(*nefergui.Output) (bool, error), error)
-	render      func(*nefergui.Output) (bool, error)
+	newRenderer func(gui.RendererConfig) (renderer, func(*gui.Output) (bool, error), error)
+	render      func(*gui.Output) (bool, error)
 
 	r           renderer
 	fb          *wayland.Feedback // feedback r was built from
-	out         nefergui.Output
+	out         gui.Output
 	damage      []wayland.Rect
 	buf         wayland.Buffer  // reused: passed through an interface
 	pres        wayland.Present // reused: passed through an interface
@@ -64,8 +64,8 @@ type Surface[T any] struct {
 	stalled     bool // the gate is open but the last Render built nothing
 	zoom        float64
 	timer       *time.Timer
-	in          nefergui.Input // reused: passed through an interface
-	mods        nefergui.Modifiers
+	in          gui.Input // reused: passed through an interface
+	mods        gui.Modifiers
 	inside      bool                // the pointer is over the surface
 	want        wayland.CursorShape // shape of the last presented frame
 	sent        wayland.CursorShape // shape last sent to the seat
@@ -75,14 +75,14 @@ type Surface[T any] struct {
 
 // NewSurface hosts surf. The renderer is built later, from the first
 // configure with dmabuf feedback; until then Renderer and Wake return nil.
-func NewSurface[T any](conn *wayland.Conn, surf *wayland.Surface, cfg Config, model *T, view func(*nefergui.Frame, *T)) *Surface[T] {
+func NewSurface[T any](conn *wayland.Conn, surf *wayland.Surface, cfg Config, model *T, view func(*gui.Frame, *T)) *Surface[T] {
 	s := newSurface[T](conn, conn.Seat(), surf, cfg)
-	s.newRenderer = func(rc nefergui.RendererConfig) (renderer, func(*nefergui.Output) (bool, error), error) {
-		r, err := nefergui.NewRenderer(rc)
+	s.newRenderer = func(rc gui.RendererConfig) (renderer, func(*gui.Output) (bool, error), error) {
+		r, err := gui.NewRenderer(rc)
 		if err != nil {
 			return nil, nil, err
 		}
-		return r, func(out *nefergui.Output) (bool, error) { return r.Render(out, model, view) }, nil
+		return r, func(out *gui.Output) (bool, error) { return r.Render(out, model, view) }, nil
 	}
 	return s
 }
@@ -103,8 +103,8 @@ func newSurface[T any](conn fdWatcher, cursor cursorSetter, surf wlSurface, cfg 
 func (s *Surface[T]) ID() wayland.SurfaceID { return s.surf.ID() }
 
 // Renderer returns the renderer, or nil until it is built.
-func (s *Surface[T]) Renderer() *nefergui.Renderer {
-	r, _ := s.r.(*nefergui.Renderer)
+func (s *Surface[T]) Renderer() *gui.Renderer {
+	r, _ := s.r.(*gui.Renderer)
 	return r
 }
 
@@ -215,9 +215,9 @@ func (s *Surface[T]) KeyboardFocus(focused bool) {
 	if s.r == nil {
 		return
 	}
-	s.in = nefergui.Input{Kind: nefergui.InputFocusOut}
+	s.in = gui.Input{Kind: gui.InputFocusOut}
 	if focused {
-		s.in.Kind = nefergui.InputFocusIn
+		s.in.Kind = gui.InputFocusIn
 	}
 	s.input()
 }

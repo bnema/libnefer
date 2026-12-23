@@ -25,7 +25,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	nefergui "bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui"
 	"bnema.dev/libnefer/gui/host"
 	"bnema.dev/libnefer/wayland"
 )
@@ -47,18 +47,18 @@ type model struct{ count int }
 // constants, so they cannot disagree. NeferGUI does not report where a control
 // was laid out; inputRects is the button. SetInputRects copies the slice.
 var (
-	columnStyle = nefergui.Inline(fmt.Sprintf("padding:%dpx;gap:%dpx;color:#ffffff", pad, gap))
-	labelStyle  = nefergui.Inline(fmt.Sprintf("height:%dpx", labelH))
-	buttonStyle = nefergui.Inline(fmt.Sprintf("width:%dpx;height:%dpx;background:%s", buttonW, buttonH, buttonColor))
-	inputRects  = []nefergui.Rect{{X: pad, Y: buttonY, Width: buttonW, Height: buttonH}}
+	columnStyle = gui.Inline(fmt.Sprintf("padding:%dpx;gap:%dpx;color:#ffffff", pad, gap))
+	labelStyle  = gui.Inline(fmt.Sprintf("height:%dpx", labelH))
+	buttonStyle = gui.Inline(fmt.Sprintf("width:%dpx;height:%dpx;background:%s", buttonW, buttonH, buttonColor))
+	inputRects  = []gui.Rect{{X: pad, Y: buttonY, Width: buttonW, Height: buttonH}}
 )
 
 // view builds one frame from the model. Button.Activated is true during the
 // frame built after a click.
-func view(f *nefergui.Frame, m *model) {
+func view(f *gui.Frame, m *model) {
 	root := f.Root().Column(columnStyle)
 	root.TextInt("Count: ", int64(m.count), labelStyle)
-	if root.Button("Add one", nefergui.Key("add"), buttonStyle).Activated() {
+	if root.Button("Add one", gui.Key("add"), buttonStyle).Activated() {
 		m.count++
 	}
 	if err := f.SetInputRects(inputRects); err != nil {

@@ -684,7 +684,7 @@ func TestRendererMeasureLayoutError(t *testing.T) {
 		stack.Box().Rect(0, 0, 10, 10)
 	}
 	_, _, err := r.Measure(&m, flexStackWithRect, 100)
-	if err == nil || !strings.HasPrefix(err.Error(), "nefergui: measure: ") || !strings.Contains(err.Error(), "Rect") {
+	if err == nil || !strings.HasPrefix(err.Error(), "gui: measure: ") || !strings.Contains(err.Error(), "Rect") {
 		t.Fatalf("flex Stack with a Rect child: %v", err)
 	}
 	deep := func(f *Frame, _ *measureModel) {
@@ -695,7 +695,7 @@ func TestRendererMeasureLayoutError(t *testing.T) {
 		n.Text("x")
 	}
 	_, _, err = r.Measure(&m, deep, 100)
-	if !errors.Is(err, layout.ErrDepth) || !strings.HasPrefix(err.Error(), "nefergui: measure: ") {
+	if !errors.Is(err, layout.ErrDepth) || !strings.HasPrefix(err.Error(), "gui: measure: ") {
 		t.Fatalf("deep tree: %v, want a wrapped ErrDepth", err)
 	}
 	// The Renderer stays usable.

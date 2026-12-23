@@ -1,8 +1,8 @@
 //go:build linux
 
-// Package neferguitest provides a GPU-less Renderer for application tests.
+// Package guitest provides a GPU-less Renderer for application tests.
 //
-// NewRenderer returns the real nefergui.Renderer, so Resize, Input, Render,
+// NewRenderer returns the real gui.Renderer, so Resize, Input, Render,
 // Measure and Close run the same code as in the application: views are built,
 // laid out with a bundled font and hit-tested, and focus, keys and pointer
 // input behave as on screen. Nothing is drawn. Each Output reports only Buffer,
@@ -15,7 +15,7 @@
 // The package embeds Noto Sans Regular (OFL-1.1, see LICENSE-Noto.txt), so
 // tests need no installed fonts and render the same text metrics everywhere.
 // Only importers of this package carry the font.
-package neferguitest
+package guitest
 
 import (
 	_ "embed"
@@ -31,6 +31,6 @@ var notoSans []byte
 // NewRenderer returns a Renderer that draws nothing and needs no GPU or system
 // fonts. It honours cfg.Styles, cfg.Clipboard and cfg.IME and ignores
 // cfg.MainDevice, cfg.Formats and cfg.Transparent.
-func NewRenderer(cfg nefergui.RendererConfig) (*nefergui.Renderer, error) {
+func NewRenderer(cfg gui.RendererConfig) (*gui.Renderer, error) {
 	return ui.NewHeadlessRenderer(cfg, text.MemorySource{"NotoSans-Regular.ttf": notoSans})
 }

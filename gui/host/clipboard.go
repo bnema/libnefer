@@ -3,7 +3,7 @@ package host
 import (
 	"context"
 
-	nefergui "bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -34,4 +34,4 @@ func (c *Clipboard) ReadTextAsync(ctx context.Context, limit int, deliver func([
 	return c.seat.ReadClipboardText(ctx, limit, deliver)
 }
 
-var _ nefergui.Clipboard = (*Clipboard)(nil)
+var _ gui.Clipboard = (*Clipboard)(nil)

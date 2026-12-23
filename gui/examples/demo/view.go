@@ -21,7 +21,7 @@ type Model struct {
 	SaveUntil          time.Time // a fake save runs until then; zero when idle
 	Saved              bool      // the "saved" alert is shown
 	EditorWidth        float64   // editor pane width; the inspector takes the rest
-	Files              nefergui.Selection
+	Files              gui.Selection
 	Folders            [len(folders)]bool // expanded state per folder
 	Data               dataSet
 }
@@ -47,8 +47,8 @@ var folders = [...]struct {
 
 // sidebarTree draws the folders and files; Activated opens the item, and a
 // plain click on a page item opens its page.
-func sidebarTree(parent nefergui.Node, m *Model) {
-	tree, ev := parent.Tree(&m.Files, nefergui.Key("files"), nefergui.Class("files"))
+func sidebarTree(parent gui.Node, m *Model) {
+	tree, ev := parent.Tree(&m.Files, gui.Key("files"), gui.Class("files"))
 	for i := range folders {
 		f := &folders[i]
 		group, branch := tree.TreeBranch(f.label, f.value, m.Folders[i])
@@ -117,53 +117,53 @@ func (m *Model) tickSave(now time.Time) {
 	}
 }
 
-func home(parent nefergui.Node, m *Model) {
-	left, right, _ := parent.SplitPane(nefergui.Horizontal, &m.EditorWidth, 240, 1600, nefergui.Key("workspace"), nefergui.Class("workspace"))
-	editor := left.Column(nefergui.Class("editor-pane"))
-	tab := editor.Row(nefergui.Class("pane-bar"))
-	tab.Text("Untitled.txt", nefergui.Class("document-title"))
-	tab.Spacer(nefergui.Class("stretch"))
-	tab.Text("Plain text", nefergui.Class("hint"))
-	if editor.Textarea("Document", &m.Notes, nefergui.Key("document"), nefergui.Class("document-editor"), nefergui.Placeholder("Start writing…")).Changed() {
+func home(parent gui.Node, m *Model) {
+	left, right, _ := parent.SplitPane(gui.Horizontal, &m.EditorWidth, 240, 1600, gui.Key("workspace"), gui.Class("workspace"))
+	editor := left.Column(gui.Class("editor-pane"))
+	tab := editor.Row(gui.Class("pane-bar"))
+	tab.Text("Untitled.txt", gui.Class("document-title"))
+	tab.Spacer(gui.Class("stretch"))
+	tab.Text("Plain text", gui.Class("hint"))
+	if editor.Textarea("Document", &m.Notes, gui.Key("document"), gui.Class("document-editor"), gui.Placeholder("Start writing…")).Changed() {
 		m.NewPending = false
 		m.Status = "Unsaved changes · session only"
 	}
-	if m.Saved && editor.Alert(nefergui.AlertSuccess, "Saved", "The document is kept for this session.", true, nefergui.Key("saved"), nefergui.Class("save-alert")).Dismissed() {
+	if m.Saved && editor.Alert(gui.AlertSuccess, "Saved", "The document is kept for this session.", true, gui.Key("saved"), gui.Class("save-alert")).Dismissed() {
 		m.Saved = false
 	}
-	aside := right.Aside(nefergui.Class("inspector"))
-	aside.Text("PROPERTIES", nefergui.Class("eyebrow"))
-	tabs := aside.Tabs(nefergui.Key("property-tabs"))
-	tabs.Tab("General", "general", &m.Tab, nefergui.Key("general"))
-	tabs.Tab("Advanced", "advanced", &m.Tab, nefergui.Key("advanced"))
-	inspector := aside.TabPanel(m.Tab, nefergui.Class("property-panel"))
+	aside := right.Aside(gui.Class("inspector"))
+	aside.Text("PROPERTIES", gui.Class("eyebrow"))
+	tabs := aside.Tabs(gui.Key("property-tabs"))
+	tabs.Tab("General", "general", &m.Tab, gui.Key("general"))
+	tabs.Tab("Advanced", "advanced", &m.Tab, gui.Key("advanced"))
+	inspector := aside.TabPanel(m.Tab, gui.Class("property-panel"))
 	if m.Tab == "advanced" {
 		advanced(inspector, m)
 	} else {
 		general(inspector, m)
 	}
-	aside.Spacer(nefergui.Class("stretch"))
-	aside.Text("Changes stay in this session.", nefergui.Class("hint"))
+	aside.Spacer(gui.Class("stretch"))
+	aside.Text("Changes stay in this session.", gui.Class("hint"))
 }
 
-func general(inspector nefergui.Node, m *Model) {
-	inspector.Text("Author", nefergui.Class("field-label"))
-	inspector.Input("Author", &m.Name, nefergui.Key("name"), nefergui.Placeholder("Your name"))
-	if inspector.Button("Apply", nefergui.Key("continue"), nefergui.Disabled(m.Name == "")).Activated() {
+func general(inspector gui.Node, m *Model) {
+	inspector.Text("Author", gui.Class("field-label"))
+	inspector.Input("Author", &m.Name, gui.Key("name"), gui.Placeholder("Your name"))
+	if inspector.Button("Apply", gui.Key("continue"), gui.Disabled(m.Name == "")).Activated() {
 		m.Status = "Author set to " + m.Name + " · session only"
 	}
 	inspector.Separator()
-	inspector.Text("Interface density", nefergui.Class("field-label"))
-	inspector.Select("Interface density", densities, &m.Density, nefergui.Key("density"))
+	inspector.Text("Interface density", gui.Class("field-label"))
+	inspector.Select("Interface density", densities, &m.Density, gui.Key("density"))
 }
 
-func advanced(inspector nefergui.Node, m *Model) {
-	inspector.Text("Editor", nefergui.Class("field-label"))
-	inspector.Switch("Word wrap", &m.WordWrap, nefergui.Key("word-wrap"))
-	inspector.Text("Font size", nefergui.Class("field-label"))
-	inspector.Number("Font size", &m.FontSize, 8, 32, 1, nefergui.Key("font-size"))
+func advanced(inspector gui.Node, m *Model) {
+	inspector.Text("Editor", gui.Class("field-label"))
+	inspector.Switch("Word wrap", &m.WordWrap, gui.Key("word-wrap"))
+	inspector.Text("Font size", gui.Class("field-label"))
+	inspector.Number("Font size", &m.FontSize, 8, 32, 1, gui.Key("font-size"))
 	inspector.Separator()
-	inspector.Slider(fmt.Sprintf("Volume %.0f %%", m.Volume), &m.Volume, 0, 100, 5, nefergui.Key("volume"))
+	inspector.Slider(fmt.Sprintf("Volume %.0f %%", m.Volume), &m.Volume, 0, 100, 5, gui.Key("volume"))
 }
 
 var densities = []string{"Comfortable", "Compact"}
@@ -176,8 +176,8 @@ func densityClass(density string) string {
 	return "comfortable"
 }
 
-func fileMenu(header nefergui.Node, m *Model) {
-	menu, open := header.MenuButton("File", nefergui.Key("file"))
+func fileMenu(header gui.Node, m *Model) {
+	menu, open := header.MenuButton("File", gui.Key("file"))
 	if !open {
 		return
 	}
@@ -201,27 +201,27 @@ func fileMenu(header nefergui.Node, m *Model) {
 	}
 }
 
-func about(f *nefergui.Frame, m *Model) {
-	d, ok := f.Dialog(&m.About, nefergui.Class("about"))
+func about(f *gui.Frame, m *Model) {
+	d, ok := f.Dialog(&m.About, gui.Class("about"))
 	if !ok {
 		return
 	}
-	d.Heading("NeferGUI demo", nefergui.Level(2))
-	d.Text("An immediate-mode GUI drawn with Vulkan on Wayland.", nefergui.Class("muted"))
-	if d.Button("Close", nefergui.Key("close-about")).Activated() {
+	d.Heading("NeferGUI demo", gui.Level(2))
+	d.Text("An immediate-mode GUI drawn with Vulkan on Wayland.", gui.Class("muted"))
+	if d.Button("Close", gui.Key("close-about")).Activated() {
 		m.About = false
 	}
 }
 
-func settings(parent nefergui.Node, m *Model) {
-	bar := parent.Row(nefergui.Class("pane-bar"))
-	bar.Text("Preferences", nefergui.Class("document-title"))
-	pane := parent.Column(nefergui.Class("preferences-pane"))
-	pane.Text("Appearance", nefergui.Class("field-label"))
-	pane.Checkbox("Dark mode", &m.DarkMode, nefergui.Key("appearance"))
-	pane.Text("Rendering", nefergui.Class("field-label"))
-	pane.Text("Wayland · Vulkan · UTF-8", nefergui.Class("muted"))
-	pane.Text("Document properties are available in the editor's right pane.", nefergui.Class("hint"))
+func settings(parent gui.Node, m *Model) {
+	bar := parent.Row(gui.Class("pane-bar"))
+	bar.Text("Preferences", gui.Class("document-title"))
+	pane := parent.Column(gui.Class("preferences-pane"))
+	pane.Text("Appearance", gui.Class("field-label"))
+	pane.Checkbox("Dark mode", &m.DarkMode, gui.Key("appearance"))
+	pane.Text("Rendering", gui.Class("field-label"))
+	pane.Text("Wayland · Vulkan · UTF-8", gui.Class("muted"))
+	pane.Text("Document properties are available in the editor's right pane.", gui.Class("hint"))
 }
 
 // requestNew arms confirmation without changing the document. A second request
@@ -239,52 +239,52 @@ func (m *Model) requestNew() {
 	m.Status = "New document · session only"
 }
 
-func app(f *nefergui.Frame, m *Model) {
+func app(f *gui.Frame, m *Model) {
 	theme := "light"
 	if m.DarkMode {
 		theme = "dark"
 	}
-	root := f.Root(nefergui.Class("app"), nefergui.Class(theme), nefergui.Class(densityClass(m.Density)))
-	header := root.Header(nefergui.Class("header"))
-	header.Heading("NeferGUI", nefergui.Level(1), nefergui.Class("logo"))
+	root := f.Root(gui.Class("app"), gui.Class(theme), gui.Class(densityClass(m.Density)))
+	header := root.Header(gui.Class("header"))
+	header.Heading("NeferGUI", gui.Level(1), gui.Class("logo"))
 	fileMenu(header, m)
 	newLabel := "New"
 	if m.NewPending {
 		newLabel = "Discard & new"
 	}
-	if header.Button(newLabel, nefergui.Key("new-document"), nefergui.Tooltip("Start an empty document")).Activated() {
+	if header.Button(newLabel, gui.Key("new-document"), gui.Tooltip("Start an empty document")).Activated() {
 		m.requestNew()
 	}
-	if m.NewPending && header.Button("Cancel", nefergui.Key("cancel-new")).Activated() {
+	if m.NewPending && header.Button("Cancel", gui.Key("cancel-new")).Activated() {
 		m.NewPending = false
 		m.Status = "Ready"
 	}
 	m.tickSave(time.Now())
 	if m.SaveUntil.IsZero() {
-		if header.Button("Save", nefergui.Key("save"), nefergui.Tooltip("Pretend to save the document")).Activated() {
+		if header.Button("Save", gui.Key("save"), gui.Tooltip("Pretend to save the document")).Activated() {
 			m.startSave(time.Now())
 		}
-	} else if header.Button("Stop saving", nefergui.Key("stop-save")).Activated() {
+	} else if header.Button("Stop saving", gui.Key("stop-save")).Activated() {
 		m.SaveUntil = time.Time{}
 		m.Status = "Save cancelled"
 	}
-	header.Text("Untitled.txt", nefergui.Class("muted"))
-	header.Spacer(nefergui.Class("stretch"))
+	header.Text("Untitled.txt", gui.Class("muted"))
+	header.Spacer(gui.Class("stretch"))
 	label := "Dark mode"
 	if m.DarkMode {
 		label = "Light mode"
 	}
-	if header.Button(label, nefergui.Key("dark-mode"), nefergui.Class("theme-toggle")).Activated() {
+	if header.Button(label, gui.Key("dark-mode"), gui.Class("theme-toggle")).Activated() {
 		m.DarkMode = !m.DarkMode
 	}
-	body := root.Row(nefergui.Class("body"))
-	sidebar := body.Aside(nefergui.Class("sidebar"))
-	sidebar.Text("DOCUMENTS", nefergui.Class("eyebrow"))
+	body := root.Row(gui.Class("body"))
+	sidebar := body.Aside(gui.Class("sidebar"))
+	sidebar.Text("DOCUMENTS", gui.Class("eyebrow"))
 	sidebarTree(sidebar, m)
-	sidebar.Spacer(nefergui.Class("stretch"))
-	sidebar.Text("Local workspace", nefergui.Class("sidebar-note"))
-	sidebar.Text("3 documents · in memory", nefergui.Class("hint"))
-	content := body.Main(nefergui.Class("content"))
+	sidebar.Spacer(gui.Class("stretch"))
+	sidebar.Text("Local workspace", gui.Class("sidebar-note"))
+	sidebar.Text("3 documents · in memory", gui.Class("hint"))
+	content := body.Main(gui.Class("content"))
 	switch m.Page {
 	case "home":
 		home(content, m)
@@ -293,14 +293,14 @@ func app(f *nefergui.Frame, m *Model) {
 	case "data":
 		dataPage(content, m)
 	}
-	footer := root.Footer(nefergui.Class("status-bar"))
+	footer := root.Footer(gui.Class("status-bar"))
 	footer.Text(m.Status)
 	// The status bar is on every page, so the save animation (and the frames
 	// it requests) runs until the save ends wherever the user goes.
 	if !m.SaveUntil.IsZero() {
-		footer.ProgressIndeterminate("", nefergui.Key("saving"), nefergui.Class("save-progress"))
+		footer.ProgressIndeterminate("", gui.Key("saving"), gui.Class("save-progress"))
 	}
-	footer.Spacer(nefergui.Class("stretch"))
-	footer.Text("UTF-8   •   Plain text", nefergui.Class("hint"))
+	footer.Spacer(gui.Class("stretch"))
+	footer.Text("UTF-8   •   Plain text", gui.Class("hint"))
 	about(f, m)
 }

@@ -158,7 +158,7 @@ type Renderer struct {
 type asyncClipboard struct{ edit.AsyncClipboard }
 
 func (asyncClipboard) ReadText(int) ([]byte, error) {
-	return nil, errors.New("nefergui: synchronous clipboard read not supported")
+	return nil, errors.New("gui: synchronous clipboard read not supported")
 }
 
 // NewRenderer opens the GPU for cfg.MainDevice and loads fonts and styles. It
@@ -170,7 +170,7 @@ func NewRenderer(cfg RendererConfig) (*Renderer, error) {
 	}
 	t, err := session.NewTarget(session.TargetConfig{MainDevice: cfg.MainDevice, Formats: formats, Transparent: cfg.Transparent})
 	if err != nil {
-		return nil, fmt.Errorf("nefergui: open renderer: %w", err)
+		return nil, fmt.Errorf("gui: open renderer: %w", err)
 	}
 	r, err := newRenderer(cfg, t, text.SystemSource{})
 	if err != nil {
@@ -185,16 +185,16 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 	if cfg.Styles != "" {
 		data, err := os.ReadFile(cfg.Styles)
 		if err != nil {
-			return nil, fmt.Errorf("nefergui: styles: %w", err)
+			return nil, fmt.Errorf("gui: styles: %w", err)
 		}
 		rt.styles = css.Compile(css.UA(), css.Parse(string(data)))
 	}
 	catalog, err := text.Load(fonts)
 	if err != nil {
-		return nil, fmt.Errorf("nefergui: fonts: %w", err)
+		return nil, fmt.Errorf("gui: fonts: %w", err)
 	}
 	if len(catalog.Faces) == 0 {
-		return nil, errors.New("nefergui: no usable fonts")
+		return nil, errors.New("gui: no usable fonts")
 	}
 	rt.setTextEngine(text.NewEngine(catalog))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -575,7 +575,7 @@ func (r *Renderer) Render[T any](out *Output, model *T, view func(*Frame, *T)) (
 		return false, errClosed
 	}
 	if out == nil || model == nil || view == nil {
-		return false, errors.New("nefergui: nil output, model or view")
+		return false, errors.New("gui: nil output, model or view")
 	}
 	if !r.sized {
 		return false, nil
@@ -625,10 +625,10 @@ func (r *Renderer) Measure[T any](model *T, view func(*Frame, *T), maxWidth floa
 		return 0, 0, errClosed
 	}
 	if model == nil || view == nil {
-		return 0, 0, errors.New("nefergui: nil model or view")
+		return 0, 0, errors.New("gui: nil model or view")
 	}
 	if math.IsNaN(maxWidth) || math.IsInf(maxWidth, 0) || maxWidth <= 0 {
-		return 0, 0, errors.New("nefergui: Measure needs a finite maxWidth above zero")
+		return 0, 0, errors.New("gui: Measure needs a finite maxWidth above zero")
 	}
 	const tall = 1 << 20
 	tmp := &runtime{
@@ -638,9 +638,9 @@ func (r *Renderer) Measure[T any](model *T, view func(*Frame, *T), maxWidth floa
 	}
 	if !tmp.Build(func(f *Frame) { view(f, model) }) {
 		if tmp.layoutErr != nil {
-			return 0, 0, fmt.Errorf("nefergui: measure: %w", tmp.layoutErr)
+			return 0, 0, fmt.Errorf("gui: measure: %w", tmp.layoutErr)
 		}
-		return 0, 0, errors.New("nefergui: measure: could not build the view")
+		return 0, 0, errors.New("gui: measure: could not build the view")
 	}
 	if tmp.committed == nil {
 		return 0, 0, nil
@@ -653,7 +653,7 @@ func (r *Renderer) Measure[T any](model *T, view func(*Frame, *T), maxWidth floa
 	opts := layout.Options{Width: maxWidth, Height: tall, TextEngine: tmp.textEngine}
 	natural, err := layout.Natural(root, opts)
 	if err != nil {
-		return 0, 0, fmt.Errorf("nefergui: measure: %w", err)
+		return 0, 0, fmt.Errorf("gui: measure: %w", err)
 	}
 	// Natural is a border box without margins, while the surface holds the
 	// margin box: Layout subtracts the margins from the width it is given.
@@ -665,7 +665,7 @@ func (r *Renderer) Measure[T any](model *T, view func(*Frame, *T), maxWidth floa
 	opts.Width = w
 	out, err := layout.Layout(root, opts)
 	if err != nil {
-		return 0, 0, fmt.Errorf("nefergui: measure: %w", err)
+		return 0, 0, fmt.Errorf("gui: measure: %w", err)
 	}
 	if out.Tree == nil {
 		return 0, 0, nil
@@ -736,7 +736,7 @@ func (r *Renderer) Released(buffer uint64) error {
 	return r.target.Released(buffer)
 }
 
-var errClosed = errors.New("nefergui: renderer closed")
+var errClosed = errors.New("gui: renderer closed")
 
 // Close cancels pending pastes and frees the GPU resources. The Renderer is
 // unusable afterwards.

@@ -21,9 +21,9 @@ type dataSet struct {
 	Names, Sizes, Dates []string // display text per row
 	size, modified      []int64  // sort keys per row
 	Order               []int    // display position → row index
-	Columns             []nefergui.TableColumn
-	Sort                nefergui.TableSort
-	Selected            nefergui.IndexSelection // display positions
+	Columns             []gui.TableColumn
+	Sort                gui.TableSort
+	Selected            gui.IndexSelection // display positions
 }
 
 // newDataSet generates n deterministic rows.
@@ -31,13 +31,13 @@ func newDataSet(n int) dataSet {
 	d := dataSet{
 		Names: make([]string, n), Sizes: make([]string, n), Dates: make([]string, n),
 		size: make([]int64, n), modified: make([]int64, n), Order: make([]int, n),
-		Columns: []nefergui.TableColumn{
+		Columns: []gui.TableColumn{
 			{Title: "Name", Width: 280, MinWidth: 120, Sortable: true},
 			{Title: "Size", Width: 120, MinWidth: 80, Sortable: true},
 			{Title: "Modified", MinWidth: 120, Sortable: true},
 		},
-		Sort:     nefergui.TableSort{Column: -1},
-		Selected: nefergui.IndexSelection{Multiple: true},
+		Sort:     gui.TableSort{Column: -1},
+		Selected: gui.IndexSelection{Multiple: true},
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
 	exts := [...]string{"txt", "md", "go", "png", "csv"}
@@ -87,14 +87,14 @@ func (d *dataSet) sortRows() {
 	})
 }
 
-func dataPage(parent nefergui.Node, m *Model) {
+func dataPage(parent gui.Node, m *Model) {
 	d := &m.Data
-	pane := parent.Column(nefergui.Class("data-pane"))
-	bar := pane.Row(nefergui.Class("pane-bar"))
-	bar.Text("Files", nefergui.Class("document-title"))
-	bar.Spacer(nefergui.Class("stretch"))
-	bar.Text(dataLabel, nefergui.Class("hint"))
-	t := pane.Table(d.Columns, &d.Sort, len(d.Order), 28, &d.Selected, nefergui.Key("data-table"), nefergui.Class("data-table"))
+	pane := parent.Column(gui.Class("data-pane"))
+	bar := pane.Row(gui.Class("pane-bar"))
+	bar.Text("Files", gui.Class("document-title"))
+	bar.Spacer(gui.Class("stretch"))
+	bar.Text(dataLabel, gui.Class("hint"))
+	t := pane.Table(d.Columns, &d.Sort, len(d.Order), 28, &d.Selected, gui.Key("data-table"), gui.Class("data-table"))
 	// Resolve an activation against the order it was made in, before a sort.
 	if pos, ok := t.Activated(); ok && pos >= 0 && pos < len(d.Order) {
 		m.Status = "Opened " + d.Names[d.Order[pos]]
@@ -107,7 +107,7 @@ func dataPage(parent nefergui.Node, m *Model) {
 		r := d.Order[i]
 		row := t.Row(i)
 		row.Cell().Text(d.Names[r])
-		row.Cell(nefergui.Class("num")).Text(d.Sizes[r])
+		row.Cell(gui.Class("num")).Text(d.Sizes[r])
 		row.Cell().Text(d.Dates[r])
 	}
 }

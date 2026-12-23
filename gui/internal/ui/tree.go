@@ -150,16 +150,16 @@ func (n Node) check() bool {
 		return true
 	}
 	if debugDiagnostics {
-		panic("nefergui: stale Node")
+		panic("gui: stale Node")
 	}
 	return false
 }
 func (f *Frame) Root(options ...ContainerOption) Node {
 	if !f.active {
-		panic("nefergui: Root outside frame")
+		panic("gui: Root outside frame")
 	}
 	if f.root != nil {
-		panic("nefergui: Root called twice")
+		panic("gui: Root called twice")
 	}
 	root := f.arena.newElement()
 	root.typ = "app"

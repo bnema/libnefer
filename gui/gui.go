@@ -1,4 +1,4 @@
-// Package nefergui is a pure-Go immediate-mode GUI renderer styled with a
+// Package gui is a pure-Go immediate-mode GUI renderer styled with a
 // bounded CSS dialect (see docs/css.md). It draws with Vulkan into DMA-BUF
 // buffers and imports no Wayland library: the application owns the Wayland
 // client (for example with bnema.dev/libnefer/wayland) and feeds events to a
@@ -15,7 +15,7 @@
 // Builds support CGO_ENABLED=0. At runtime NeferGUI requires libvulkan.so.1 and
 // a GPU with DMA-BUF export and DRM syncobj timelines. See docs/runtime.md and
 // docs/troubleshooting.md.
-package nefergui
+package gui
 
 import "bnema.dev/libnefer/gui/internal/ui"
 

@@ -1,12 +1,12 @@
 //go:build linux
 
-package neferguitest_test
+package guitest_test
 
 import (
 	"testing"
 
 	"bnema.dev/libnefer/gui"
-	"bnema.dev/libnefer/gui/neferguitest"
+	"bnema.dev/libnefer/gui/guitest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,22 +19,22 @@ const (
 
 // listModel is an app-like view: a VirtualList of pressable rows, then an Input.
 type listModel struct {
-	sel       nefergui.IndexSelection
+	sel       gui.IndexSelection
 	query     string
 	focused   bool  // Rows.Focused in the last frame
 	activated []int // rows activated by Enter
 	clicked   []int // rows whose Pressable activated
 }
 
-func listView(f *nefergui.Frame, m *listModel) {
-	root := f.Root(nefergui.Inline("margin:0;padding:0"))
-	rows := root.VirtualList(100, 20, &m.sel, nefergui.Inline("height:200px"))
+func listView(f *gui.Frame, m *listModel) {
+	root := f.Root(gui.Inline("margin:0;padding:0"))
+	rows := root.VirtualList(100, 20, &m.sel, gui.Inline("height:200px"))
 	m.focused = rows.Focused()
 	if i, ok := rows.Activated(); ok {
 		m.activated = append(m.activated, i)
 	}
 	for i := rows.First(); i < rows.Last(); i++ {
-		p, ev := rows.Row(i).Pressable(nefergui.Inline("height:20px"))
+		p, ev := rows.Row(i).Pressable(gui.Inline("height:20px"))
 		p.Text("row")
 		if ev.Activated() {
 			m.clicked = append(m.clicked, i)
@@ -43,14 +43,14 @@ func listView(f *nefergui.Frame, m *listModel) {
 	root.Input("Search", &m.query)
 }
 
-func newList(t *testing.T) (*nefergui.Renderer, *listModel, func()) {
+func newList(t *testing.T) (*gui.Renderer, *listModel, func()) {
 	t.Helper()
-	r, err := neferguitest.NewRenderer(nefergui.RendererConfig{})
+	r, err := guitest.NewRenderer(gui.RendererConfig{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.Close()) })
 	r.Resize(400, 300, 1)
 	m := &listModel{}
-	var out nefergui.Output
+	var out gui.Output
 	settle := func() {
 		t.Helper()
 		for range 10 {
@@ -67,8 +67,8 @@ func newList(t *testing.T) (*nefergui.Renderer, *listModel, func()) {
 	return r, m, settle
 }
 
-func key(r *nefergui.Renderer, sym uint32, text string) {
-	in := nefergui.Input{Kind: nefergui.InputKey, Keysym: sym, Pressed: true}
+func key(r *gui.Renderer, sym uint32, text string) {
+	in := gui.Input{Kind: gui.InputKey, Keysym: sym, Pressed: true}
 	if text != "" {
 		in.Text = []byte(text)
 	}
@@ -109,9 +109,9 @@ func TestKeyboardFocusAndActivation(t *testing.T) {
 func TestPointerHitsRow(t *testing.T) {
 	r, m, settle := newList(t)
 	x, y := 50.0, 3*20+10.0 // middle of row 3
-	r.Input(&nefergui.Input{Kind: nefergui.InputPointerMotion, X: x, Y: y})
-	r.Input(&nefergui.Input{Kind: nefergui.InputPointerPress, X: x, Y: y, Button: btnLeft, Pressed: true})
-	r.Input(&nefergui.Input{Kind: nefergui.InputPointerRelease, X: x, Y: y, Button: btnLeft})
+	r.Input(&gui.Input{Kind: gui.InputPointerMotion, X: x, Y: y})
+	r.Input(&gui.Input{Kind: gui.InputPointerPress, X: x, Y: y, Button: btnLeft, Pressed: true})
+	r.Input(&gui.Input{Kind: gui.InputPointerRelease, X: x, Y: y, Button: btnLeft})
 	settle()
 	require.Equal(t, []int{3}, m.clicked, "only the row under the pointer activates")
 }
@@ -120,34 +120,34 @@ func TestPointerHitsRow(t *testing.T) {
 // a keyed root; a column elsewhere reuses the key "box", and a layer holds a
 // third list. inView is FocusWithin("b") read during the build.
 type focusModel struct {
-	r       *nefergui.Renderer
+	r       *gui.Renderer
 	request bool
 	inView  bool
 }
 
-func focusView(f *nefergui.Frame, m *focusModel) {
-	root := f.Root(nefergui.Key("root"), nefergui.Inline("margin:0;padding:0"))
-	root.VirtualList(3, 20, nil, nefergui.Key("a"), nefergui.Inline("height:60px")).Row(0).Text("a")
-	box := root.Column(nefergui.Key("box"))
-	box.VirtualList(3, 20, nil, nefergui.Key("b"), nefergui.Inline("height:60px"), nefergui.RequestFocus(m.request)).Row(0).Text("b")
-	root.Column(nefergui.Key("other")).Column(nefergui.Key("box")).Text("same key, elsewhere")
-	layer, _ := f.Layer(nefergui.Key("layer"))
-	c := layer.Column(nefergui.Inline("width:100px;height:60px"))
+func focusView(f *gui.Frame, m *focusModel) {
+	root := f.Root(gui.Key("root"), gui.Inline("margin:0;padding:0"))
+	root.VirtualList(3, 20, nil, gui.Key("a"), gui.Inline("height:60px")).Row(0).Text("a")
+	box := root.Column(gui.Key("box"))
+	box.VirtualList(3, 20, nil, gui.Key("b"), gui.Inline("height:60px"), gui.RequestFocus(m.request)).Row(0).Text("b")
+	root.Column(gui.Key("other")).Column(gui.Key("box")).Text("same key, elsewhere")
+	layer, _ := f.Layer(gui.Key("layer"))
+	c := layer.Column(gui.Inline("width:100px;height:60px"))
 	c.Rect(0, 200, 100, 60)
-	c.VirtualList(3, 20, nil, nefergui.Key("c"), nefergui.Inline("height:60px")).Row(0).Text("c")
+	c.VirtualList(3, 20, nil, gui.Key("c"), gui.Inline("height:60px")).Row(0).Text("c")
 	m.request = false
 	m.inView = m.r.FocusWithin("b")
 }
 
 func TestFocusWithin(t *testing.T) {
-	press := func(r *nefergui.Renderer, x, y float64) {
-		r.Input(&nefergui.Input{Kind: nefergui.InputPointerMotion, X: x, Y: y})
-		r.Input(&nefergui.Input{Kind: nefergui.InputPointerPress, X: x, Y: y, Button: btnLeft, Pressed: true})
-		r.Input(&nefergui.Input{Kind: nefergui.InputPointerRelease, X: x, Y: y, Button: btnLeft})
+	press := func(r *gui.Renderer, x, y float64) {
+		r.Input(&gui.Input{Kind: gui.InputPointerMotion, X: x, Y: y})
+		r.Input(&gui.Input{Kind: gui.InputPointerPress, X: x, Y: y, Button: btnLeft, Pressed: true})
+		r.Input(&gui.Input{Kind: gui.InputPointerRelease, X: x, Y: y, Button: btnLeft})
 	}
 	for _, tt := range []struct {
 		name    string
-		act     func(r *nefergui.Renderer, m *focusModel)
+		act     func(r *gui.Renderer, m *focusModel)
 		render  bool // build a frame between the act and the check
 		a, b, c bool // FocusWithin("a"), ("b"), ("c")
 		box     bool // FocusWithin("box"): an ancestor, its key used twice
@@ -155,23 +155,23 @@ func TestFocusWithin(t *testing.T) {
 		layer   bool // FocusWithin("layer")
 		inView  bool // FocusWithin("b") during the last build
 	}{
-		{"nothing focused", func(*nefergui.Renderer, *focusModel) {}, false, false, false, false, false, false, false, false},
-		{"Tab counts before the next build", func(r *nefergui.Renderer, _ *focusModel) { key(r, keyTab, "") }, false, true, false, false, false, true, false, false},
-		{"two Tabs reach the nested list and its parents", func(r *nefergui.Renderer, _ *focusModel) {
+		{"nothing focused", func(*gui.Renderer, *focusModel) {}, false, false, false, false, false, false, false, false},
+		{"Tab counts before the next build", func(r *gui.Renderer, _ *focusModel) { key(r, keyTab, "") }, false, true, false, false, false, true, false, false},
+		{"two Tabs reach the nested list and its parents", func(r *gui.Renderer, _ *focusModel) {
 			key(r, keyTab, "")
 			key(r, keyTab, "")
 		}, false, false, true, false, true, true, false, false},
-		{"a press counts before the next build", func(r *nefergui.Renderer, _ *focusModel) { press(r, 10, 70) }, false, false, true, false, true, true, false, false},
-		{"a list in a layer, a child of the root", func(r *nefergui.Renderer, _ *focusModel) { press(r, 10, 210) }, false, false, false, true, false, true, true, false},
-		{"a RequestFocus counts once committed, and in the next view", func(_ *nefergui.Renderer, m *focusModel) { m.request = true }, true, false, true, false, true, true, false, true},
+		{"a press counts before the next build", func(r *gui.Renderer, _ *focusModel) { press(r, 10, 70) }, false, false, true, false, true, true, false, false},
+		{"a list in a layer, a child of the root", func(r *gui.Renderer, _ *focusModel) { press(r, 10, 210) }, false, false, false, true, false, true, true, false},
+		{"a RequestFocus counts once committed, and in the next view", func(_ *gui.Renderer, m *focusModel) { m.request = true }, true, false, true, false, true, true, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := neferguitest.NewRenderer(nefergui.RendererConfig{})
+			r, err := guitest.NewRenderer(gui.RendererConfig{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, r.Close()) })
 			r.Resize(400, 300, 1)
 			m := &focusModel{r: r}
-			var out nefergui.Output
+			var out gui.Output
 			settle := func() {
 				for range 10 {
 					ok, err := r.Render(&out, m, focusView)
@@ -209,11 +209,11 @@ func TestFocusWithin(t *testing.T) {
 }
 
 func TestInheritedWhiteSpaceNoWrap(t *testing.T) {
-	r, err := neferguitest.NewRenderer(nefergui.RendererConfig{})
+	r, err := guitest.NewRenderer(gui.RendererConfig{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.Close()) })
-	view := func(f *nefergui.Frame, whiteSpace *string) {
-		root := f.Root(nefergui.Inline("display:flex; flex-direction:column; margin:0; padding:0; white-space:" + *whiteSpace))
+	view := func(f *gui.Frame, whiteSpace *string) {
+		root := f.Root(gui.Inline("display:flex; flex-direction:column; margin:0; padding:0; white-space:" + *whiteSpace))
 		root.Text("alpha beta gamma delta epsilon zeta eta theta")
 	}
 	nowrap, normal := "nowrap", "normal"

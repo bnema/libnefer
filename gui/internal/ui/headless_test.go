@@ -11,7 +11,7 @@ import (
 )
 
 func TestHeadlessRendererExportsSizeOnly(t *testing.T) {
-	noto, err := os.ReadFile("../../neferguitest/NotoSans-Regular.ttf")
+	noto, err := os.ReadFile("../../guitest/NotoSans-Regular.ttf")
 	require.NoError(t, err)
 	r, err := NewHeadlessRenderer(RendererConfig{}, text.MemorySource{"NotoSans-Regular.ttf": noto})
 	require.NoError(t, err)

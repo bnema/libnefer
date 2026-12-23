@@ -1,4 +1,4 @@
-package nefergui
+package gui
 
 import (
 	"os"

@@ -1,4 +1,4 @@
-package nefergui_test
+package gui_test
 
 import (
 	"fmt"
@@ -14,10 +14,10 @@ import (
 // not run by go test.
 func ExampleRenderer() {
 	type model struct{ count int }
-	view := func(f *nefergui.Frame, m *model) {
+	view := func(f *gui.Frame, m *model) {
 		root := f.Root().Column()
 		root.Text("Hello, Wayland!")
-		if root.Button("Count", nefergui.Key("count")).Activated() {
+		if root.Button("Count", gui.Key("count")).Activated() {
 			m.count++
 		}
 		root.Text(fmt.Sprintf("Clicked %d times", m.count))
@@ -26,9 +26,9 @@ func ExampleRenderer() {
 	// mainDevice and formats come from the compositor's linux-dmabuf feedback.
 	var (
 		mainDevice uint64
-		formats    []nefergui.Format
+		formats    []gui.Format
 	)
-	r, err := nefergui.NewRenderer(nefergui.RendererConfig{MainDevice: mainDevice, Formats: formats})
+	r, err := gui.NewRenderer(gui.RendererConfig{MainDevice: mainDevice, Formats: formats})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -36,10 +36,10 @@ func ExampleRenderer() {
 
 	// Forward the surface size, then wire events as they arrive.
 	r.Resize(320, 200, 1)
-	r.Input(&nefergui.Input{Kind: nefergui.InputPointerMotion, X: 10, Y: 10})
+	r.Input(&gui.Input{Kind: gui.InputPointerMotion, X: 10, Y: 10})
 
 	m := &model{}
-	var out nefergui.Output
+	var out gui.Output
 	// One iteration of the client loop; real clients repeat it forever.
 	drawn, err := r.Render(&out, m, view)
 	if err != nil {
@@ -61,17 +61,17 @@ func ExampleRenderer() {
 func Example_dataDisplay() {
 	type model struct {
 		sidebar  float64
-		files    nefergui.Selection
-		nodes    nefergui.Selection
+		files    gui.Selection
+		nodes    gui.Selection
 		open     bool
-		lines    nefergui.IndexSelection
-		columns  []nefergui.TableColumn
-		sort     nefergui.TableSort
-		rows     nefergui.IndexSelection
+		lines    gui.IndexSelection
+		columns  []gui.TableColumn
+		sort     gui.TableSort
+		rows     gui.IndexSelection
 		rowNames []string
 	}
-	view := func(f *nefergui.Frame, m *model) {
-		left, right, _ := f.Root().SplitPane(nefergui.Horizontal, &m.sidebar, 120, 400)
+	view := func(f *gui.Frame, m *model) {
+		left, right, _ := f.Root().SplitPane(gui.Horizontal, &m.sidebar, 120, 400)
 
 		list, _ := left.List(&m.files)
 		list.ListItem("a.txt").Text("a.txt")
@@ -85,29 +85,29 @@ func Example_dataDisplay() {
 			group.TreeItem("main.go", "src/main.go")
 		}
 
-		var lines nefergui.Rows = right.VirtualList(1_000_000, 20, &m.lines) //nolint:staticcheck // ST1023: the type names what VirtualList returns
+		var lines gui.Rows = right.VirtualList(1_000_000, 20, &m.lines) //nolint:staticcheck // ST1023: the type names what VirtualList returns
 		for i := lines.First(); i < lines.Last(); i++ {
 			lines.Row(i).Text(fmt.Sprint("line ", i))
 		}
 
-		var t nefergui.Table = right.Table(m.columns, &m.sort, len(m.rowNames), 24, &m.rows) //nolint:staticcheck // ST1023: the type names what Table returns
+		var t gui.Table = right.Table(m.columns, &m.sort, len(m.rowNames), 24, &m.rows) //nolint:staticcheck // ST1023: the type names what Table returns
 		if t.SortChanged() {
 			// Re-sort m.rowNames by m.sort; indexes are not remapped.
 			m.rows.Clear()
 		}
 		for i := t.First(); i < t.Last(); i++ {
-			var row nefergui.TableRow = t.Row(i) //nolint:staticcheck // ST1023: the type names what Row returns
+			var row gui.TableRow = t.Row(i) //nolint:staticcheck // ST1023: the type names what Row returns
 			row.Cell().Text(m.rowNames[i])
 		}
 	}
-	m := &model{sidebar: 200, files: nefergui.Selection{Multiple: true}, sort: nefergui.TableSort{Column: -1},
-		columns: []nefergui.TableColumn{{Title: "Name", Width: 200, Sortable: true}}}
+	m := &model{sidebar: 200, files: gui.Selection{Multiple: true}, sort: gui.TableSort{Column: -1},
+		columns: []gui.TableColumn{{Title: "Name", Width: 200, Sortable: true}}}
 	_ = view
 	_ = m
-	_ = nefergui.Vertical
-	var _ nefergui.ListEvent
-	var _ nefergui.TreeEvent
-	var _ nefergui.BranchEvent
+	_ = gui.Vertical
+	var _ gui.ListEvent
+	var _ gui.TreeEvent
+	var _ gui.BranchEvent
 }
 
 // Example_selectableText shows the mouse selection loop over a virtual list:
@@ -117,16 +117,16 @@ func Example_dataDisplay() {
 func Example_selectableText() {
 	type model struct {
 		lines []string
-		drag  nefergui.TextDrag
+		drag  gui.TextDrag
 	}
-	view := func(f *nefergui.Frame, m *model, src nefergui.TextSource) {
-		rows := f.Root().VirtualList(len(m.lines), 20, nil, nefergui.NoKeyScroll(true))
+	view := func(f *gui.Frame, m *model, src gui.TextSource) {
+		rows := f.Root().VirtualList(len(m.lines), 20, nil, gui.NoKeyScroll(true))
 		press := rows.Press() // readable before the rows are built
-		at := func(h nefergui.TextHit) nefergui.TextPos {
+		at := func(h gui.TextHit) gui.TextPos {
 			if m.drag.Cells { // block cursor: both ends are characters
-				return nefergui.TextPos{Row: h.Row, Offset: h.Cell}
+				return gui.TextPos{Row: h.Row, Offset: h.Cell}
 			}
-			return nefergui.TextPos{Row: h.Row, Offset: h.Caret}
+			return gui.TextPos{Row: h.Row, Offset: h.Caret}
 		}
 		switch {
 		case press.Pressed():
@@ -145,8 +145,8 @@ func Example_selectableText() {
 		}
 		for i := rows.First(); i < rows.Last(); i++ {
 			row := rows.Row(i).Row()
-			row.Text(fmt.Sprint(i+1), nefergui.Class("gutter")) // not selectable
-			row.Text(m.lines[i], nefergui.TextOffset(0))
+			row.Text(fmt.Sprint(i+1), gui.Class("gutter")) // not selectable
+			row.Text(m.lines[i], gui.TextOffset(0))
 		}
 	}
 	_ = view
@@ -166,11 +166,11 @@ func (l textLines) RowText(row int) string {
 // the selection grows by whole words.
 func ExampleTextDrag() {
 	src := textLines{"hello brave world", "next line"}
-	var d nefergui.TextDrag
-	d.Press(src, nefergui.TextPos{Row: 0, Offset: 8}, 2)
-	d.Move(src, nefergui.TextPos{Row: 1, Offset: 2})
+	var d gui.TextDrag
+	d.Press(src, gui.TextPos{Row: 0, Offset: 8}, 2)
+	d.Move(src, gui.TextPos{Row: 1, Offset: 2})
 	d.Release()
 	start, end := d.Range()
-	fmt.Println(start, end, d.Unit() == nefergui.TextWord)
+	fmt.Println(start, end, d.Unit() == gui.TextWord)
 	// Output: {0 6} {1 4} true
 }

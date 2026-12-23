@@ -31,7 +31,7 @@ import (
 	"syscall"
 	"time"
 
-	nefergui "bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui"
 	"bnema.dev/libnefer/gui/host"
 	"bnema.dev/libnefer/wayland"
 )
@@ -46,11 +46,11 @@ const pendingRetry = 2 * time.Millisecond
 // asks for its length.
 type model struct{ secret *wayland.SecretBuffer }
 
-func view(f *nefergui.Frame, m *model) {
-	root := f.Root().Column(nefergui.Inline("padding:40px;gap:12px;color:#ffffff;background:#101820"))
+func view(f *gui.Frame, m *model) {
+	root := f.Root().Column(gui.Inline("padding:40px;gap:12px;color:#ffffff;background:#101820"))
 	root.Heading("Session locked (demo: no authentication)")
 	root.Text("Type anything, then press Enter to unlock.")
-	field := root.Row(nefergui.Inline("width:320px;height:36px;padding:6px;background:#203040;border:1px solid #6080a0"))
+	field := root.Row(gui.Inline("width:320px;height:36px;padding:6px;background:#203040;border:1px solid #6080a0"))
 	field.Masked(m.secret.Len()) // bullets only: the view never sees the text
 }
 

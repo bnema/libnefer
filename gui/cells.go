@@ -1,4 +1,4 @@
-package nefergui
+package gui
 
 import (
 	"bnema.dev/libnefer/gui/internal/layout"

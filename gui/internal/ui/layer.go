@@ -29,10 +29,10 @@ func (e LayerEvent) Dismissed() bool { return e.dismissed }
 // Anchor or AnchorPoint.
 func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 	if !f.active {
-		panic("nefergui: Layer outside frame")
+		panic("gui: Layer outside frame")
 	}
 	if f.root == nil {
-		panic("nefergui: Layer before Root")
+		panic("gui: Layer before Root")
 	}
 	e := f.arena.newElement()
 	e.typ, e.layer, e.parent = "layer", true, f.root
@@ -88,10 +88,10 @@ func (f *Frame) internalLayer(kind layerKind, key string, owner *element) (Node,
 // The identity key is kind, sub, then key; matching never allocates.
 func (f *Frame) internalLayerSub(kind layerKind, sub byte, key string, owner *element) (Node, LayerEvent) {
 	if !f.active {
-		panic("nefergui: Layer outside frame")
+		panic("gui: Layer outside frame")
 	}
 	if f.root == nil {
-		panic("nefergui: Layer before Root")
+		panic("gui: Layer before Root")
 	}
 	e := f.arena.newElement()
 	e.typ, e.layer, e.parent, e.layerKind, e.opener = "layer", true, f.root, kind, owner

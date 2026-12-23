@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	nefergui "bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -25,8 +25,8 @@ type harness struct {
 	s       *Surface[int]
 	fb      *wayland.Feedback
 	rs      []*mockrenderer
-	cfgs    []nefergui.RendererConfig
-	frames  []nefergui.Output
+	cfgs    []gui.RendererConfig
+	frames  []gui.Output
 	renders int
 }
 
@@ -44,7 +44,7 @@ func newHarness(t *testing.T, cfg Config, renderers int) *harness {
 		h.rs = append(h.rs, r)
 	}
 	h.s = newSurface[int](h.conn, h.cur, h.surf, cfg)
-	h.s.newRenderer = func(rc nefergui.RendererConfig) (renderer, func(*nefergui.Output) (bool, error), error) {
+	h.s.newRenderer = func(rc gui.RendererConfig) (renderer, func(*gui.Output) (bool, error), error) {
 		require.Less(t, len(h.cfgs), len(h.rs), "unexpected renderer build")
 		h.cfgs = append(h.cfgs, rc)
 		return h.rs[len(h.cfgs)-1], h.render, nil
@@ -52,7 +52,7 @@ func newHarness(t *testing.T, cfg Config, renderers int) *harness {
 	return h
 }
 
-func (h *harness) render(out *nefergui.Output) (bool, error) {
+func (h *harness) render(out *gui.Output) (bool, error) {
 	h.renders++
 	if len(h.frames) == 0 {
 		return false, nil
@@ -74,10 +74,10 @@ func built(t *testing.T, cfg Config, renderers int) *harness {
 	return h
 }
 
-func newBufferFrame(buffer uint64, fd int) nefergui.Output {
-	return nefergui.Output{
+func newBufferFrame(buffer uint64, fd int) gui.Output {
+	return gui.Output{
 		Buffer: buffer, NewBuffer: true, Width: 1200, Height: 900, FourCC: 0x34325258, PlaneCount: 1,
-		Planes: [4]nefergui.Plane{{FD: 40, Stride: 4800}}, ReleaseFD: fd,
+		Planes: [4]gui.Plane{{FD: 40, Stride: 4800}}, ReleaseFD: fd,
 	}
 }
 
@@ -102,7 +102,7 @@ func TestSurfaceNoBuildBeforeConfigureAndFeedback(t *testing.T) {
 }
 
 func TestSurfaceBuildResizesZoomed(t *testing.T) {
-	h := newHarness(t, Config{Zoom: 2, Renderer: nefergui.RendererConfig{Styles: "a.css", Transparent: true}}, 1)
+	h := newHarness(t, Config{Zoom: 2, Renderer: gui.RendererConfig{Styles: "a.css", Transparent: true}}, 1)
 	r := h.rs[0]
 	r.ExpectedCalls = nil
 	r.EXPECT().Resize(400, 300, 3.0).Once()
@@ -110,8 +110,8 @@ func TestSurfaceBuildResizesZoomed(t *testing.T) {
 	h.fb = feedback(7)
 	h.s.Configure(800, 600)
 	require.Len(t, h.cfgs, 1)
-	assert.Equal(t, nefergui.RendererConfig{MainDevice: 7, Styles: "a.css", Transparent: true,
-		Formats: []nefergui.Format{{FourCC: 0x34325258}, {FourCC: 0x34325241, Modifier: 1}}}, h.cfgs[0])
+	assert.Equal(t, gui.RendererConfig{MainDevice: 7, Styles: "a.css", Transparent: true,
+		Formats: []gui.Format{{FourCC: 0x34325258}, {FourCC: 0x34325241, Modifier: 1}}}, h.cfgs[0])
 }
 
 func TestSurfaceEqualFeedbackDoesNotRebuild(t *testing.T) {
@@ -124,7 +124,7 @@ func TestSurfaceEqualFeedbackDoesNotRebuild(t *testing.T) {
 
 func TestSurfaceChangedFeedbackRebuilds(t *testing.T) {
 	h := built(t, Config{}, 2)
-	h.frames = []nefergui.Output{newBufferFrame(1, 50)}
+	h.frames = []gui.Output{newBufferFrame(1, 50)}
 	h.surf.EXPECT().ImportBuffer(uint64(1), mock.Anything).Return(nil)
 	h.conn.EXPECT().WatchFD(50, uint64(testID)<<32|1).Return(nil)
 	h.expectPresent()
@@ -145,7 +145,7 @@ func TestSurfaceChangedFeedbackRebuilds(t *testing.T) {
 
 func TestSurfaceSecondConfigureKeepsGateClosed(t *testing.T) {
 	h := built(t, Config{}, 1)
-	h.frames = []nefergui.Output{{Buffer: 1}, {Buffer: 1}}
+	h.frames = []gui.Output{{Buffer: 1}, {Buffer: 1}}
 	h.expectPresent()
 	require.NoError(t, h.s.Draw())
 	assert.Equal(t, 1, h.renders)
@@ -161,7 +161,7 @@ func TestSurfaceSecondConfigureKeepsGateClosed(t *testing.T) {
 
 func TestSurfaceRetiredBuffer(t *testing.T) {
 	h := built(t, Config{}, 1)
-	h.frames = []nefergui.Output{{Buffer: 2, Retired: []nefergui.Retired{{Buffer: 1, ReleaseFD: 50}}}}
+	h.frames = []gui.Output{{Buffer: 2, Retired: []gui.Retired{{Buffer: 1, ReleaseFD: 50}}}}
 	mock.InOrder(
 		h.conn.EXPECT().UnwatchFD(50).Return(nil).Call,
 		h.surf.EXPECT().DestroyBuffer(uint64(1)).Return(nil).Call,
@@ -173,7 +173,7 @@ func TestSurfaceRetiredBuffer(t *testing.T) {
 
 func TestSurfaceNewBufferImportsThenWatches(t *testing.T) {
 	h := built(t, Config{}, 1)
-	h.frames = []nefergui.Output{newBufferFrame(1, 50)}
+	h.frames = []gui.Output{newBufferFrame(1, 50)}
 	mock.InOrder(
 		h.surf.EXPECT().ImportBuffer(uint64(1), &wayland.Buffer{
 			Width: 1200, Height: 900, FourCC: 0x34325258, PlaneCount: 1,
@@ -187,16 +187,16 @@ func TestSurfaceNewBufferImportsThenWatches(t *testing.T) {
 
 func TestSurfaceBufferIDTooLarge(t *testing.T) {
 	h := built(t, Config{}, 1)
-	h.frames = []nefergui.Output{newBufferFrame(1<<32, 50)}
+	h.frames = []gui.Output{newBufferFrame(1<<32, 50)}
 	assert.ErrorContains(t, h.s.Draw(), "32-bit")
 }
 
 func TestSurfaceAcquireTimelineImportedOnce(t *testing.T) {
 	h := built(t, Config{}, 1)
-	acq := nefergui.Timeline{ID: 100, FD: 60}
-	h.frames = []nefergui.Output{
-		{Buffer: 1, NewTimelines: true, Acquire: acq, Release: nefergui.Timeline{ID: 1, FD: 61}},
-		{Buffer: 2, NewTimelines: true, Acquire: acq, Release: nefergui.Timeline{ID: 2, FD: 62}},
+	acq := gui.Timeline{ID: 100, FD: 60}
+	h.frames = []gui.Output{
+		{Buffer: 1, NewTimelines: true, Acquire: acq, Release: gui.Timeline{ID: 1, FD: 61}},
+		{Buffer: 2, NewTimelines: true, Acquire: acq, Release: gui.Timeline{ID: 2, FD: 62}},
 	}
 	h.surf.EXPECT().ImportTimeline(uint64(100), 60).Return(nil).Once()
 	h.surf.EXPECT().ImportTimeline(uint64(1), 61).Return(nil).Once()
@@ -232,7 +232,7 @@ func TestSurfaceReleasedErrorReturnedByDraw(t *testing.T) {
 func TestSurfaceErrWithoutDraw(t *testing.T) {
 	h := newHarness(t, Config{}, 0)
 	boom := errors.New("boom")
-	h.s.newRenderer = func(nefergui.RendererConfig) (renderer, func(*nefergui.Output) (bool, error), error) {
+	h.s.newRenderer = func(gui.RendererConfig) (renderer, func(*gui.Output) (bool, error), error) {
 		return nil, nil, boom
 	}
 	require.NoError(t, h.s.Err())
@@ -247,8 +247,8 @@ func TestSurfaceErrWithoutDraw(t *testing.T) {
 
 func TestSurfaceOpaqueFollowsTransparent(t *testing.T) {
 	for _, transparent := range []bool{false, true} {
-		h := built(t, Config{Renderer: nefergui.RendererConfig{Transparent: transparent}}, 1)
-		h.frames = []nefergui.Output{{Buffer: 1, Damage: []nefergui.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}}}
+		h := built(t, Config{Renderer: gui.RendererConfig{Transparent: transparent}}, 1)
+		h.frames = []gui.Output{{Buffer: 1, Damage: []gui.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}}}
 		h.surf.EXPECT().Present(mock.Anything).RunAndReturn(func(p *wayland.Present) error {
 			assert.Equal(t, !transparent, p.Opaque)
 			assert.Equal(t, []wayland.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}, p.Damage)
@@ -307,7 +307,7 @@ func TestSurfaceStalledRenderDoesNotSpin(t *testing.T) {
 
 	r.EXPECT().Released(uint64(1)).Return(nil).Once()
 	h.s.FDReady(uint64(testID)<<32 | 1) // the buffer came back
-	h.frames = []nefergui.Output{{Buffer: 1}}
+	h.frames = []gui.Output{{Buffer: 1}}
 	h.expectPresent()
 	require.NoError(t, h.s.Draw())
 	assert.Equal(t, 2, h.renders)
@@ -316,14 +316,14 @@ func TestSurfaceStalledRenderDoesNotSpin(t *testing.T) {
 func TestSurfaceDrawErrorIsFatal(t *testing.T) {
 	h := built(t, Config{}, 1)
 	boom := errors.New("boom")
-	h.s.render = func(*nefergui.Output) (bool, error) { return false, boom }
+	h.s.render = func(*gui.Output) (bool, error) { return false, boom }
 	require.ErrorIs(t, h.s.Draw(), boom)
 	h.s.render = h.render
 	require.ErrorIs(t, h.s.Draw(), boom)
 	assert.Zero(t, h.renders)
 
 	h2 := built(t, Config{}, 1)
-	h2.frames = []nefergui.Output{{Buffer: 1}, {Buffer: 1}}
+	h2.frames = []gui.Output{{Buffer: 1}, {Buffer: 1}}
 	h2.surf.EXPECT().Present(mock.Anything).Return(boom).Once()
 	require.ErrorIs(t, h2.s.Draw(), boom)
 	h2.s.Frame()
@@ -354,8 +354,8 @@ func TestSurfaceConsumedKeyDoesNotReachInput(t *testing.T) {
 	h.s.Key(&a) // consumed: no Input call (the mock would fail)
 	assert.Same(t, &a, seen)
 
-	h.rs[0].EXPECT().Input(mock.MatchedBy(func(in *nefergui.Input) bool {
-		return in.Kind == nefergui.InputKey && in.Keysym == 0x62
+	h.rs[0].EXPECT().Input(mock.MatchedBy(func(in *gui.Input) bool {
+		return in.Kind == gui.InputKey && in.Keysym == 0x62
 	})).Return(true).Once()
 	b := wayland.KeyEvent{Keysym: 0x62, Pressed: true}
 	h.s.Key(&b)
@@ -367,34 +367,34 @@ func TestSurfaceConsumedPointerDoesNotReachInput(t *testing.T) {
 }
 
 func TestSurfaceOnInput(t *testing.T) {
-	var got []nefergui.Input
-	h := built(t, Config{Zoom: 2, OnInput: func(in *nefergui.Input) bool {
+	var got []gui.Input
+	h := built(t, Config{Zoom: 2, OnInput: func(in *gui.Input) bool {
 		got = append(got, *in)
-		return in.Kind == nefergui.InputPointerMotion
+		return in.Kind == gui.InputPointerMotion
 	}}, 1)
 	r := h.rs[0]
 	r.ExpectedCalls = nil
 	mock.InOrder(
 		r.EXPECT().Invalidate().Call.Once(), // OnInput returned true
-		r.EXPECT().Input(mock.MatchedBy(func(in *nefergui.Input) bool {
-			return in.Kind == nefergui.InputPointerMotion && in.X == 5
+		r.EXPECT().Input(mock.MatchedBy(func(in *gui.Input) bool {
+			return in.Kind == gui.InputPointerMotion && in.X == 5
 		})).Return(true).Call.Once(),
-		r.EXPECT().Input(mock.MatchedBy(func(in *nefergui.Input) bool {
-			return in.Kind == nefergui.InputPointerLeave
+		r.EXPECT().Input(mock.MatchedBy(func(in *gui.Input) bool {
+			return in.Kind == gui.InputPointerLeave
 		})).Return(false).Call.Once(),
 	)
 	h.s.Pointer(&wayland.PointerEvent{Kind: wayland.PointerMotion, X: 10})
 	h.cur.EXPECT().SetCursor(mock.Anything).Return(nil).Maybe()
 	h.s.Pointer(&wayland.PointerEvent{Kind: wayland.PointerLeave})
 	require.Len(t, got, 2)
-	assert.Equal(t, nefergui.Input{Kind: nefergui.InputPointerMotion, X: 5}, got[0])
+	assert.Equal(t, gui.Input{Kind: gui.InputPointerMotion, X: 5}, got[0])
 }
 
 func TestSurfacePressCarriesModifiers(t *testing.T) {
 	h := built(t, Config{}, 1)
 	h.s.ModifiersChanged(wayland.ModShift | wayland.ModCapsLock)
-	h.rs[0].EXPECT().Input(mock.MatchedBy(func(in *nefergui.Input) bool {
-		return in.Kind == nefergui.InputPointerPress && in.Modifiers == nefergui.ModShift|nefergui.ModCapsLock
+	h.rs[0].EXPECT().Input(mock.MatchedBy(func(in *gui.Input) bool {
+		return in.Kind == gui.InputPointerPress && in.Modifiers == gui.ModShift|gui.ModCapsLock
 	})).Return(true).Once()
 	h.s.Pointer(&wayland.PointerEvent{Kind: wayland.PointerButton, Button: 272, Pressed: true})
 }
@@ -402,8 +402,8 @@ func TestSurfacePressCarriesModifiers(t *testing.T) {
 func TestSurfaceKeyboardFocus(t *testing.T) {
 	h := built(t, Config{}, 1)
 	mock.InOrder(
-		h.rs[0].EXPECT().Input(&nefergui.Input{Kind: nefergui.InputFocusIn}).Return(true).Call.Once(),
-		h.rs[0].EXPECT().Input(&nefergui.Input{Kind: nefergui.InputFocusOut}).Return(true).Call.Once(),
+		h.rs[0].EXPECT().Input(&gui.Input{Kind: gui.InputFocusIn}).Return(true).Call.Once(),
+		h.rs[0].EXPECT().Input(&gui.Input{Kind: gui.InputFocusOut}).Return(true).Call.Once(),
 	)
 	h.s.KeyboardFocus(true)
 	h.s.KeyboardFocus(false)
@@ -420,9 +420,9 @@ func TestSurfaceCursor(t *testing.T) {
 	h := built(t, Config{}, 1)
 	h.rs[0].EXPECT().Input(mock.Anything).Return(true).Maybe()
 	h.expectPresent()
-	draw := func(c nefergui.Cursor) {
+	draw := func(c gui.Cursor) {
 		t.Helper()
-		h.frames = []nefergui.Output{{Buffer: 1, Cursor: c}}
+		h.frames = []gui.Output{{Buffer: 1, Cursor: c}}
 		h.s.Frame()
 		require.NoError(t, h.s.Draw())
 	}
@@ -433,24 +433,24 @@ func TestSurfaceCursor(t *testing.T) {
 		h.cur.EXPECT().SetCursor(wayland.CursorPointer).Return(nil).Call.Once(), // changed while inside
 		h.cur.EXPECT().SetCursor(wayland.CursorDefault).Return(nil).Call.Once(), // re-enter over blank
 	)
-	draw(nefergui.CursorText) // outside: not sent, but remembered
+	draw(gui.CursorText) // outside: not sent, but remembered
 	h.s.Pointer(enter)
-	draw(nefergui.CursorText) // unchanged: not sent
-	draw(nefergui.CursorPointer)
+	draw(gui.CursorText) // unchanged: not sent
+	draw(gui.CursorPointer)
 	h.s.Pointer(leave)
-	draw(nefergui.CursorDefault) // outside: not sent
+	draw(gui.CursorDefault) // outside: not sent
 	h.s.Pointer(enter)
-	draw(nefergui.CursorDefault) // already sent on enter
+	draw(gui.CursorDefault) // already sent on enter
 }
 
 func TestSurfaceInputRegion(t *testing.T) {
 	h := built(t, Config{InputRegion: true}, 1)
-	rects := []nefergui.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}
+	rects := []gui.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}
 	want := []wayland.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}
-	h.frames = []nefergui.Output{
+	h.frames = []gui.Output{
 		{Buffer: 1, InputRects: rects}, // unchanged: not sent
 		{Buffer: 1, InputRects: rects, InputRectsChanged: true},
-		{Buffer: 1, InputRects: []nefergui.Rect{}, InputRectsChanged: true},
+		{Buffer: 1, InputRects: []gui.Rect{}, InputRectsChanged: true},
 		{Buffer: 1, InputRectsChanged: true},
 	}
 	present := h.surf.EXPECT().Present(mock.Anything).Return(nil).Call.Once()
@@ -472,7 +472,7 @@ func TestSurfaceInputRegion(t *testing.T) {
 func TestSurfaceInputRegionErrorIsFatal(t *testing.T) {
 	h := built(t, Config{InputRegion: true}, 1)
 	boom := errors.New("boom")
-	h.frames = []nefergui.Output{{Buffer: 1, InputRectsChanged: true}, {Buffer: 1, InputRectsChanged: true}}
+	h.frames = []gui.Output{{Buffer: 1, InputRectsChanged: true}, {Buffer: 1, InputRectsChanged: true}}
 	h.surf.EXPECT().SetInputRegion([]wayland.Rect(nil)).Return(boom).Once()
 	require.ErrorIs(t, h.s.Draw(), boom) // no Present: the frame is not committed
 	h.s.Frame()
@@ -483,7 +483,7 @@ func TestSurfaceInputRegionErrorIsFatal(t *testing.T) {
 func TestSurfaceInputRegionOff(t *testing.T) {
 	h := built(t, Config{}, 1)
 	h.expectPresent()
-	h.frames = []nefergui.Output{{Buffer: 1, InputRectsChanged: true}}
+	h.frames = []gui.Output{{Buffer: 1, InputRectsChanged: true}}
 	require.NoError(t, h.s.Draw()) // no SetInputRegion call
 }
 
@@ -491,14 +491,14 @@ func TestSurfaceInputRegionOff(t *testing.T) {
 // nothing outside the mocks they call.
 func TestAllocSurface(t *testing.T) {
 	skipUnderRace(t)
-	h := built(t, Config{InputRegion: true, OnInput: func(*nefergui.Input) bool { return false }}, 1)
+	h := built(t, Config{InputRegion: true, OnInput: func(*gui.Input) bool { return false }}, 1)
 	r, surf := h.rs[0], h.surf
 	r.EXPECT().Input(mock.Anything).Return(true)
 	r.EXPECT().Released(mock.Anything).Return(nil)
 	surf.EXPECT().Present(mock.Anything).Return(nil)
-	frame := nefergui.Output{Buffer: 1, Damage: []nefergui.Rect{{Width: 4, Height: 4}}}
-	presenting := func(out *nefergui.Output) (bool, error) { *out = frame; return true, nil }
-	idle := func(*nefergui.Output) (bool, error) { return false, nil }
+	frame := gui.Output{Buffer: 1, Damage: []gui.Rect{{Width: 4, Height: 4}}}
+	presenting := func(out *gui.Output) (bool, error) { *out = frame; return true, nil }
+	idle := func(*gui.Output) (bool, error) { return false, nil }
 	pev := wayland.PointerEvent{Kind: wayland.PointerAxis, DY: 3, Source: wayland.AxisSourceFinger}
 	press := wayland.PointerEvent{Kind: wayland.PointerButton, Pressed: true}
 	kev := wayland.KeyEvent{Keysym: 0x61, Text: []byte("a"), Pressed: true}

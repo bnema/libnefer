@@ -14,7 +14,7 @@ import (
 // while it is shown.
 func (f *Frame) Dialog(open *bool, options ...ContainerOption) (Node, bool) {
 	if !f.active {
-		panic("nefergui: Dialog outside frame")
+		panic("gui: Dialog outside frame")
 	}
 	index := f.dialogs
 	f.dialogs++

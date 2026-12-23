@@ -102,7 +102,7 @@ func applyOption(e *element, o any) {
 	default:
 		// Covers nil and foreign types that embed a family interface. A
 		// constant message keeps o from escaping.
-		panic("nefergui: unsupported option type")
+		panic("gui: unsupported option type")
 	}
 }
 
@@ -141,7 +141,7 @@ func (headingLevel) heading(*element) {}
 // Level sets the accessibility heading level (1 through 6).
 func Level(level int) HeadingOption {
 	if level < 1 || level > 6 {
-		panic("nefergui: heading level must be between 1 and 6")
+		panic("gui: heading level must be between 1 and 6")
 	}
 	return headingLevel(level)
 }

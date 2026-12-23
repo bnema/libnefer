@@ -145,7 +145,7 @@ func (_c *mockrenderer_Deadline_Call) RunAndReturn(run func() (time.Time, bool))
 }
 
 // Input provides a mock function for the type mockrenderer
-func (_mock *mockrenderer) Input(ev *nefergui.Input) bool {
+func (_mock *mockrenderer) Input(ev *gui.Input) bool {
 	ret := _mock.Called(ev)
 
 	if len(ret) == 0 {
@@ -153,7 +153,7 @@ func (_mock *mockrenderer) Input(ev *nefergui.Input) bool {
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(*nefergui.Input) bool); ok {
+	if returnFunc, ok := ret.Get(0).(func(*gui.Input) bool); ok {
 		r0 = returnFunc(ev)
 	} else {
 		r0 = ret.Get(0).(bool)
@@ -167,16 +167,16 @@ type mockrenderer_Input_Call struct {
 }
 
 // Input is a helper method to define mock.On call
-//   - ev *nefergui.Input
+//   - ev *gui.Input
 func (_e *mockrenderer_Expecter) Input(ev any) *mockrenderer_Input_Call {
 	return &mockrenderer_Input_Call{Call: _e.mock.On("Input", ev)}
 }
 
-func (_c *mockrenderer_Input_Call) Run(run func(ev *nefergui.Input)) *mockrenderer_Input_Call {
+func (_c *mockrenderer_Input_Call) Run(run func(ev *gui.Input)) *mockrenderer_Input_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *nefergui.Input
+		var arg0 *gui.Input
 		if args[0] != nil {
-			arg0 = args[0].(*nefergui.Input)
+			arg0 = args[0].(*gui.Input)
 		}
 		run(
 			arg0,
@@ -190,7 +190,7 @@ func (_c *mockrenderer_Input_Call) Return(b bool) *mockrenderer_Input_Call {
 	return _c
 }
 
-func (_c *mockrenderer_Input_Call) RunAndReturn(run func(ev *nefergui.Input) bool) *mockrenderer_Input_Call {
+func (_c *mockrenderer_Input_Call) RunAndReturn(run func(ev *gui.Input) bool) *mockrenderer_Input_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -88,7 +88,7 @@ func TestLayerIdentityStable(t *testing.T) {
 func TestLayerBeforeRootPanics(t *testing.T) {
 	r := layerRuntime("")
 	defer func() {
-		if got := recover(); got != "nefergui: Layer before Root" {
+		if got := recover(); got != "gui: Layer before Root" {
 			t.Fatalf("panic %v", got)
 		}
 	}()

@@ -64,7 +64,7 @@ func run(ctx context.Context, frames int) (err error) {
 	}
 	model := &Model{
 		Page: "home", Status: "Ready", Density: "Comfortable", Volume: 40, Tab: "general", WordWrap: true, FontSize: 14,
-		EditorWidth: 480, Files: nefergui.Selection{Multiple: true}, Folders: [len(folders)]bool{true, true},
+		EditorWidth: 480, Files: gui.Selection{Multiple: true}, Folders: [len(folders)]bool{true, true},
 		Data:  newDataSet(dataRows),
 		Notes: "Project notes\n\nA native text workspace built with NeferGUI.\n\nSelect text, edit a paragraph, or paste from your clipboard.\nUse the properties pane to try radio buttons and the slider.\n\nEverything stays in memory for this session.",
 	}
@@ -82,7 +82,7 @@ func run(ctx context.Context, frames int) (err error) {
 	if err != nil {
 		return fmt.Errorf("window: %w", err)
 	}
-	d.s = host.NewSurface(conn, surf, host.Config{Renderer: nefergui.RendererConfig{Styles: styles}}, model, app)
+	d.s = host.NewSurface(conn, surf, host.Config{Renderer: gui.RendererConfig{Styles: styles}}, model, app)
 	router := host.NewRouter(d)
 	router.Add(d.s)
 
