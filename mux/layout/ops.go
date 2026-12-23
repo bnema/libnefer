@@ -15,7 +15,8 @@ var (
 )
 
 // ResizeFocus changes the focused pane subtree's share in the nearest split on
-// axis by delta, in the unit of area. It commits only after the candidate layout solves successfully.
+// axis by delta, in the unit of area. It commits only after the candidate
+// layout solves successfully.
 func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect, m Metrics) error {
 	candidate := t.clone()
 	if candidate == nil || candidate.Root == nil {

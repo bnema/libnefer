@@ -12,14 +12,12 @@ type Divider struct {
 // SolveWithDividers behaves like Solve but also returns the gaps between
 // sibling panes. Both come from the same traversal, so a divider can never sit
 // anywhere but in the gap Solve left for it. Leaf and Stack nodes contribute no
-// dividers, and
-// neither does a Split solved with a zero Gap.
+// dividers, and neither does a Split solved with a zero Gap.
 func SolveWithDividers(root *Node, area Rect, m Metrics) ([]Placement, []Divider, bool) {
 	return solveArea(root, area, m, true)
 }
 
-// dividerBetween returns the gap splitChildRects left after prev
-// inside parent.
+// dividerBetween returns the gap splitChildRects left after prev inside parent.
 func dividerBetween(dir SplitDir, parent, prev Rect, gap int) Divider {
 	if dir == Horizontal {
 		return Divider{Rect: Rect{X: prev.X + prev.Width, Y: parent.Y, Width: gap, Height: parent.Height}, Dir: Horizontal}
