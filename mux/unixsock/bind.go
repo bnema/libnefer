@@ -119,12 +119,15 @@ func bindUnix(path string) (*net.UnixListener, error) {
 
 // probeLiveOwner dial-probes path to distinguish a stale socket file from one
 // actively served. It returns nil if the socket looks stale (safe to unlink and
-// retry), or ErrInUse if a peer accepted the dial.
+// retry), or ErrInUse if a peer accepted the dial or is too busy to.
 func probeLiveOwner(path string) error {
 	conn, err := net.Dial("unix", path)
 	if err != nil {
 		if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) {
 			return nil // stale: nobody home
+		}
+		if errors.Is(err, syscall.EAGAIN) {
+			return ErrInUse // alive, but its accept backlog is full
 		}
 		return fmt.Errorf("unixsock: probing socket %s: %w", path, err)
 	}

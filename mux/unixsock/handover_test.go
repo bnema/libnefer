@@ -3,6 +3,7 @@ package unixsock_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -27,6 +28,7 @@ func TestCloseHandoverKeepsSuccessorSocket(t *testing.T) {
 
 		next, err := unixsock.Listen(path, allow)
 		for errors.Is(err, unixsock.ErrInUse) {
+			runtime.Gosched() // let Close run when there is a single CPU
 			next, err = unixsock.Listen(path, allow)
 		}
 		wg.Wait()
