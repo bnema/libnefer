@@ -66,6 +66,7 @@ for tool in foot nvim; do
 	command -v "$tool" >/dev/null || missing+=("$tool (PATH)")
 done
 if [[ " ${selected[*]} " == *" gui "* ]]; then
+	command -v glslc >/dev/null || missing+=("glslc (PATH)")
 	node=${RENDER_NODE:-}
 	nodes=()
 	if [[ -z $node ]]; then
