@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Usage: affected-modules.sh [<base-ref>]
 # Prints, on one line, the modules to check: all of them without a base-ref,
-# else those changed since its merge base with HEAD. Markdown changes are ignored.
+# else those changed since its merge base with HEAD. Documentation is ignored.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The Makefile's MODULES is the source of truth, whatever the caller overrides.
-list=$(env -u MODULES -u MAKEFLAGS make -s --no-print-directory print-modules)
+# The Makefile's MODULES, checked against the tracked go.mod files.
+list=$(scripts/check-modules.sh)
 read -ra modules <<<"$list"
 
 if [[ $# -eq 0 ]]; then
@@ -22,7 +22,7 @@ wait "$!"
 declare -A changed=()
 for f in "${files[@]}"; do
 	case $f in
-	*.md) continue ;;
+	README.md | */README.md | docs/*.md | */docs/*.md | ai/CAPABILITIES.md) continue ;;
 	Makefile | scripts/* | .github/*)
 		echo "${modules[*]}"
 		exit
