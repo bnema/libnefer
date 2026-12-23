@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: affected-modules.sh [<base-ref>]
 # Prints, on one line, the modules to check: all of them without a base-ref,
-# else those changed since its merge base with HEAD. Documentation is ignored.
+# else those changed since its merge base with HEAD. Documentation is ignored, except under testdata/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,8 +21,12 @@ wait "$!"
 
 declare -A changed=()
 for f in "${files[@]}"; do
+	if [[ /$f != */testdata/* ]]; then
+		case $f in
+		README.md | */README.md | docs/*.md | */docs/*.md | ai/CAPABILITIES.md) continue ;;
+		esac
+	fi
 	case $f in
-	README.md | */README.md | docs/*.md | */docs/*.md | ai/CAPABILITIES.md) continue ;;
 	Makefile | scripts/* | .github/*)
 		echo "${modules[*]}"
 		exit

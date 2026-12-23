@@ -5,6 +5,7 @@ MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/b
 MODULES ?= . ai mux
 # Directories with a go.mod that are not checked, such as example modules.
 EXCLUDED_MODULES :=
+$(if $(strip $(MODULES)),,$(error MODULES is empty: nothing to check))
 # The e2e-tagged files are in the root module.
 ROOT := $(filter .,$(MODULES))
 
