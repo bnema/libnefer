@@ -169,14 +169,15 @@ func minimumExtent(n *Node, axis SplitDir, m Metrics) (int, bool) {
 				if !ok {
 					return 0, false
 				}
+				gap := 0
 				if i > 0 {
-					minimum += m.Gap
+					gap = m.Gap
 				}
 				// A sum past an int, possible where int is 32 bits, fits no area.
-				if minimum > math.MaxInt-total {
+				if minimum > math.MaxInt-total || gap > math.MaxInt-total-minimum {
 					return 0, false
 				}
-				total += minimum
+				total += minimum + gap
 			}
 			return total, true
 		}
