@@ -56,7 +56,7 @@ const (
 const maxLayerDimension = 16384
 
 // DefaultLayerNamespace is used when [LayerConfig.Namespace] is empty.
-const DefaultLayerNamespace = "neferclient"
+const DefaultLayerNamespace = "libnefer"
 
 // LayerConfig requests a wlr-layer-shell surface. Width and Height give the
 // initial logical size; an axis anchored to both opposite edges is sized by
