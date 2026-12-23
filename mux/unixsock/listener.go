@@ -95,8 +95,10 @@ func Listen(path string, verify PeerVerifier) (*Listener, error) {
 
 // Accept waits for the next connection on the bound socket. Before handing it
 // out it verifies the peer; a refused peer is closed and the refusal returned,
-// so an unverified connection is never admitted. Accept fails once the listener
-// is closed (Close unblocks it).
+// so an unverified connection is never admitted. Such a refusal from SameUser
+// matches ErrPeerRejected (ErrUnsupported on a platform without the check) and
+// leaves the listener usable, so a serving loop should continue on
+// ErrPeerRejected. Accept fails once the listener is closed (Close unblocks it).
 func (l *Listener) Accept() (*net.UnixConn, error) {
 	conn, err := l.ln.AcceptUnix()
 	if err != nil {
@@ -112,18 +114,21 @@ func (l *Listener) Accept() (*net.UnixConn, error) {
 // Addr returns the bound filesystem path.
 func (l *Listener) Addr() string { return l.path }
 
-// Close stops accepting, unblocking a blocked Accept, and removes the socket
-// only if the pathname still names the inode this listener created. A caller
+// Close removes the socket only if the pathname still names the inode this
+// listener created, then stops accepting, unblocking a blocked Accept. A caller
 // replacement is preserved. Close is idempotent and concurrent-safe.
 func (l *Listener) Close() error {
 	if l == nil {
 		return nil
 	}
 	l.closeOnce.Do(func() {
-		l.closeErr = l.ln.Close()
-		if err := removeSocket(l.path, l.file); err != nil {
-			l.closeErr = errors.Join(l.closeErr, err)
-		}
+		// Remove before closing. While the listener is open a contender's probe
+		// succeeds and it gets ErrInUse, so it cannot take the path over
+		// between the inode check and the removal. Closing first would let a
+		// successor recover the dead socket and bind its own in that window,
+		// which the removal would then unlink.
+		removeErr := removeSocket(l.path, l.file)
+		l.closeErr = errors.Join(removeErr, l.ln.Close())
 	})
 	return l.closeErr
 }
