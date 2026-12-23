@@ -2,7 +2,7 @@ module bnema.dev/libnefer/gui/examples
 
 go 1.27
 
-// The examples always build against the NeferGUI code next to them.
+// The examples always build against the gui code next to them.
 replace bnema.dev/libnefer/gui => ../
 
 require (

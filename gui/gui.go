@@ -12,7 +12,7 @@
 // The frame tree, controls, editors and input routing are implemented in
 // internal/ui; this package is the public facade and re-exports those types.
 //
-// Builds support CGO_ENABLED=0. At runtime NeferGUI requires libvulkan.so.1 and
+// Builds support CGO_ENABLED=0. At runtime gui requires libvulkan.so.1 and
 // a GPU with DMA-BUF export and DRM syncobj timelines. See docs/runtime.md and
 // docs/troubleshooting.md.
 package gui

@@ -45,9 +45,9 @@ Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not p
 
 ```go
 // Once, when the line changes:
-m.spans = []nefergui.Span{{Start: 0, End: 4, Class: "keyword"}}
+m.spans = []gui.Span{{Start: 0, End: 4, Class: "keyword"}}
 // In the view:
-row.Spans(m.line, m.spans, nefergui.Class("code"))
+row.Spans(m.line, m.spans, gui.Class("code"))
 ```
 
 ```css
@@ -158,7 +158,7 @@ Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Do
 
 ```go
 if d, ok := f.Dialog(&m.about); ok {
-	d.Text("NeferGUI demo")
+	d.Text("gui demo")
 	if d.Button("Close").Activated() {
 		m.about = false
 	}

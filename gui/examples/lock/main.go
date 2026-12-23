@@ -1,5 +1,5 @@
 // Command lock shows an ext-session-lock-v1 session lock with a password
-// field, drawn by NeferGUI.
+// field, drawn by gui.
 //
 // THIS IS A DEMO, NOT A SCREEN LOCKER. It performs no authentication: pressing
 // Enter unlocks the session whatever was typed, so anyone at the keyboard can

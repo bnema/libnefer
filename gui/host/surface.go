@@ -24,15 +24,15 @@ type Config struct {
 	// Zoom is the initial zoom; 0 means 1.
 	Zoom float64
 	// OnPointer and OnKey see each raw event first; true means consumed (not
-	// sent to NeferGUI).
+	// sent to gui).
 	OnPointer func(*wayland.PointerEvent) bool
 	OnKey     func(*wayland.KeyEvent) bool
-	// OnInput sees each converted event that is about to reach NeferGUI; true
+	// OnInput sees each converted event that is about to reach gui; true
 	// requests a redraw. The event is delivered either way.
 	OnInput func(*gui.Input) bool
 }
 
-// Surface hosts one wayland surface and the NeferGUI renderer that draws
+// Surface hosts one wayland surface and the gui renderer that draws
 // model with view on it. It builds the renderer once the surface is
 // configured and has dmabuf feedback, rebuilds it when the feedback changes,
 // presents at most one frame per frame callback and returns release eventfds

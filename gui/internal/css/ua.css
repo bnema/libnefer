@@ -1,4 +1,4 @@
-/* NeferGUI UA defaults: stack overlay behavior is interpreted by layout from its type. */
+/* gui UA defaults: stack overlay behavior is interpreted by layout from its type. */
 row { display: flex; flex-direction: row; }
 column { display: flex; flex-direction: column; }
 stack { display: block; }

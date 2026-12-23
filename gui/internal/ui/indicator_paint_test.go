@@ -44,7 +44,7 @@ func TestCheckIndicatorsFollowStateAndCSS(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		checked = on
 		choice = map[bool]string{true: "a"}[on]
-		r.Redraw() // the model changed outside NeferGUI's events
+		r.Redraw() // the model changed outside gui's events
 		r.Build(view)
 		for id, accent := range map[string]css.Color{"root/k3:box": green, "root/k1:a": red} {
 			cmds := ownCommands(r, id)

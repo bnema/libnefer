@@ -1,4 +1,4 @@
-# NeferGUI
+# gui
 
 A pure-Go GUI renderer for Linux: build your view from the current model, style it with CSS, and draw it with Vulkan into DMA-BUF buffers. Controls return events during the view call. No cgo required.
 
@@ -14,10 +14,10 @@ The view is plain Go. The model type is yours.
 ```go
 type Model struct{ Count int }
 
-view := func(f *nefergui.Frame, m *Model) {
+view := func(f *gui.Frame, m *Model) {
 	root := f.Root().Column()
 	root.Text("Hello, Wayland!")
-	if root.Button("Count", nefergui.Key("count")).Activated() {
+	if root.Button("Count", gui.Key("count")).Activated() {
 		m.Count++
 	}
 	root.Text(fmt.Sprintf("Clicked %d times", m.Count))
@@ -27,11 +27,11 @@ view := func(f *nefergui.Frame, m *Model) {
 The client loop, on one owner goroutine:
 
 ```go
-r, err := nefergui.NewRenderer(nefergui.RendererConfig{MainDevice: dev, Formats: formats})
+r, err := gui.NewRenderer(gui.RendererConfig{MainDevice: dev, Formats: formats})
 r.Resize(320, 200, 1)          // on configure and scale changes
-r.Input(&nefergui.Input{...})  // for each pointer, key and focus event
+r.Input(&gui.Input{...})  // for each pointer, key and focus event
 
-var out nefergui.Output
+var out gui.Output
 if ok, err := r.Render(&out, &model, view); ok && err == nil {
 	// import out.Planes as a wl_buffer when out.NewBuffer, attach with the
 	// acquire/release points, commit
@@ -80,11 +80,11 @@ for {
 
 ## Testing views
 
-`neferguitest.NewRenderer` returns a real `Renderer` that needs no GPU and no installed fonts (it embeds Noto Sans). Views are built, laid out and hit-tested as on screen, so tests can drive focus, keys and pointer input with `Input` and `Render` and check the model. It draws nothing: never hand its `Output` to a Wayland transport. See [runtime](docs/runtime.md#testing-without-a-gpu).
+`guitest.NewRenderer` returns a real `Renderer` that needs no GPU and no installed fonts (it embeds Noto Sans). Views are built, laid out and hit-tested as on screen, so tests can drive focus, keys and pointer input with `Input` and `Render` and check the model. It draws nothing: never hand its `Output` to a Wayland transport. See [runtime](docs/runtime.md#testing-without-a-gpu).
 
 ## Examples
 
-[`examples/demo`](examples/demo) is a document workspace (toolbar, file tree sidebar, resizable editor/properties split, sortable 10 000-row files table, light and dark themes) in a Wayland window, hosted by `host`. [`examples/layer`](examples/layer) is a layer surface with a counter button, and [`examples/lock`](examples/lock) a session lock with a masked password field; the lock is a demo and authenticates nothing, so read its header before running it. The examples are their own module and always build against the NeferGUI code in this checkout:
+[`examples/demo`](examples/demo) is a document workspace (toolbar, file tree sidebar, resizable editor/properties split, sortable 10 000-row files table, light and dark themes) in a Wayland window, hosted by `host`. [`examples/layer`](examples/layer) is a layer surface with a counter button, and [`examples/lock`](examples/lock) a session lock with a masked password field; the lock is a demo and authenticates nothing, so read its header before running it. The examples are their own module and always build against the code in this checkout:
 
 ```sh
 cd examples && go run ./demo   # or ./layer, ./lock

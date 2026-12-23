@@ -8,7 +8,7 @@ import (
 	"bnema.dev/libnefer/wayland"
 )
 
-// The seams below are the parts of wayland and NeferGUI that Surface
+// The seams below are the parts of wayland and gui that Surface
 // uses. They exist for tests; production code passes the concrete types.
 
 // wlSurface is the part of *wayland.Surface that Surface drives.

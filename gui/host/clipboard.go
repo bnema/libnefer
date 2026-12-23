@@ -7,15 +7,15 @@ import (
 	"bnema.dev/libnefer/wayland"
 )
 
-// Clipboard is the NeferGUI clipboard port over the connection's seat. Set it
+// Clipboard is the gui clipboard port over the connection's seat. Set it
 // as Config.Renderer.Clipboard. It must be used on the owner goroutine, which
-// is where NeferGUI calls it (during Build). Pastes are delivered from
+// is where gui calls it (during Build). Pastes are delivered from
 // Conn.Dispatch.
 //
 // A read stays pending until a later Dispatch, also when its context is
-// cancelled. NeferGUI cancels the previous paste before it starts the next,
+// cancelled. gui cancels the previous paste before it starts the next,
 // so only a burst of more than four pastes between two Dispatch calls fails,
-// with wayland.ErrClipboardBusy, which NeferGUI reports like any other
+// with wayland.ErrClipboardBusy, which gui reports like any other
 // paste error.
 type Clipboard struct {
 	seat clipboardSeat

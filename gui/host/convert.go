@@ -7,7 +7,7 @@ import (
 	"bnema.dev/libnefer/wayland"
 )
 
-// modBits pairs each wayland modifier bit with its NeferGUI bit.
+// modBits pairs each wayland modifier bit with its gui bit.
 var modBits = [...]struct {
 	from wayland.Modifiers
 	to   gui.Modifiers
@@ -48,7 +48,7 @@ func AxisSource(s wayland.AxisSource) gui.AxisSource {
 	return gui.AxisSourceUnknown
 }
 
-// Cursor converts the shape a NeferGUI frame wants. An unknown shape maps to
+// Cursor converts the shape a gui frame wants. An unknown shape maps to
 // [wayland.CursorDefault].
 func Cursor(c gui.Cursor) wayland.CursorShape {
 	switch c {
@@ -70,7 +70,7 @@ func Cursor(c gui.Cursor) wayland.CursorShape {
 // view. Positions and continuous scroll deltas are divided by zoom; wheel
 // deltas and Value120 count notches and stay as they are. A press carries
 // mods, since pointer events have no modifiers of their own. Stop-only axis
-// frames are forwarded. It returns false for a kind NeferGUI does not take.
+// frames are forwarded. It returns false for a kind gui does not take.
 // A zoom <= 0 is treated as 1.
 func PointerInput(ev *wayland.PointerEvent, zoom float64, mods gui.Modifiers) (gui.Input, bool) {
 	if zoom <= 0 {

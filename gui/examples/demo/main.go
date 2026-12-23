@@ -2,7 +2,7 @@
 // a resizable split between the text editor and the properties pane, a
 // sortable 10 000-row files table, light and dark themes) in a Wayland window.
 //
-// NeferGUI draws and libnefer/wayland owns the Wayland window. NeferGUI imports
+// gui draws and libnefer/wayland owns the Wayland window. gui imports
 // no Wayland library; bnema.dev/libnefer/gui/host hosts the renderer on the
 // window: host.Surface builds it, presents frames and forwards input, and
 // host.Router sends each event to it and the rest to this program.

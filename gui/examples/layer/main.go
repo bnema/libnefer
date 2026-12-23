@@ -1,5 +1,5 @@
 // Command layer shows a wlr-layer-shell surface with a counter button: the
-// smallest end-to-end use of wayland (Wayland client) and NeferGUI
+// smallest end-to-end use of wayland (Wayland client) and gui
 // (renderer), hosted by gui/host. host.Surface builds the renderer,
 // presents frames and forwards input; host.Router sends each event to it and
 // the rest to this program's handler.
@@ -44,7 +44,7 @@ const (
 type model struct{ count int }
 
 // The styles and the clickable rectangle are built once from the layout
-// constants, so they cannot disagree. NeferGUI does not report where a control
+// constants, so they cannot disagree. gui does not report where a control
 // was laid out; inputRects is the button. SetInputRects copies the slice.
 var (
 	columnStyle = gui.Inline(fmt.Sprintf("padding:%dpx;gap:%dpx;color:#ffffff", pad, gap))
