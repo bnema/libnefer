@@ -1,0 +1,6 @@
+/bin/
+/.worktrees/
+go.work
+go.work.sum
+*.out
+*.test
