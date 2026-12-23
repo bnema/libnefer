@@ -1,13 +1,15 @@
-.PHONY: test race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check-modules check e2e print-modules print-excluded-modules
+.PHONY: test race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check-modules imports-check examples-check check e2e print-modules print-excluded-modules
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
-MODULES ?= . ai mux vt wayland
+MODULES ?= . ai mux vt wayland gui
 # Directories with a go.mod that are not checked, such as example modules.
-EXCLUDED_MODULES :=
+EXCLUDED_MODULES := gui/examples
 $(if $(strip $(MODULES)),,$(error MODULES is empty: nothing to check))
 # The e2e-tagged files are in the root module.
 ROOT := $(filter .,$(MODULES))
+# gui has an import rule and an examples module of its own.
+GUI := $(filter gui,$(MODULES))
 
 test:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test ./...) || exit 1; done
@@ -62,7 +64,15 @@ fmt-check:
 check-modules:
 	@scripts/check-modules.sh >/dev/null
 
-check: check-modules fmt-check vet lint test fakes-check mocks-check perf-check
+imports-check:
+	$(if $(GUI),gui/scripts/check-imports.sh)
+
+# The examples module is not in MODULES: built, vetted and tested here, without
+# a compositor.
+examples-check:
+	$(if $(GUI),cd gui/examples && CGO_ENABLED=0 go build ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 staticcheck ./... && CGO_ENABLED=0 go test ./...)
+
+check: check-modules fmt-check vet lint test fakes-check mocks-check perf-check imports-check examples-check
 
 # For scripts/check-modules.sh.
 print-modules:
@@ -71,6 +81,7 @@ print-excluded-modules:
 	@echo $(EXCLUDED_MODULES)
 
 # Integration tests, run before each tag; not part of check. Needs neferwl (or
-# NEFERWL_BIN), foot, nvim, a Vulkan device, /dev/udmabuf and a render node. Fails on any unlisted skip.
+# NEFERWL_BIN), foot, nvim, a Vulkan device, /dev/udmabuf and a render node
+# (RENDER_NODE when the machine has several). Fails on any unlisted skip.
 e2e:
 	@scripts/e2e.sh $(MODULES)
