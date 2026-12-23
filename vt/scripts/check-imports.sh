@@ -20,9 +20,9 @@ consumes() {
 	grep -qxF "$module/$2" <<<"$list" || fail "$1 must consume $module/$2"
 }
 
-root=$(imports .)
-if grep -qxF "$module/ansi" <<<"$root"; then
-	fail 'the vt root must not import the ansi package'
+root=$(go list -deps .)
+if grep -qE "^$module/ansi(/|\$)" <<<"$root"; then
+	fail 'the vt root must not depend on the ansi package'
 fi
 consumes ./ansi core
 consumes ./html core
