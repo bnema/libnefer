@@ -1,4 +1,4 @@
-module bnema.dev/nefergui
+module bnema.dev/libnefer/gui
 
 go 1.27
 

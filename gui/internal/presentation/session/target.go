@@ -10,11 +10,11 @@ import (
 
 	"bnema.dev/purego-vulkan/vulkan"
 
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/presentation/buffers"
-	"bnema.dev/nefergui/internal/presentation/syncobj"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
-	"bnema.dev/nefergui/internal/render"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/presentation/buffers"
+	"bnema.dev/libnefer/gui/internal/presentation/syncobj"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/render"
 	"golang.org/x/sys/unix"
 )
 

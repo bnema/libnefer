@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/edit"
 	"github.com/stretchr/testify/mock"
 )
 

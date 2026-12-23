@@ -1,6 +1,6 @@
 package layout
 
-import "bnema.dev/nefergui/internal/css"
+import "bnema.dev/libnefer/gui/internal/css"
 
 // pinRows keeps the pinned first child of each row of a horizontally scrolled
 // virtual body at its unscrolled x, and cuts the later children at its right

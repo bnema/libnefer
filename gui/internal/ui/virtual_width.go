@@ -3,8 +3,8 @@ package ui
 import (
 	"math"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // scrollsRowsX reports whether e is a VirtualList styled to scroll its rows

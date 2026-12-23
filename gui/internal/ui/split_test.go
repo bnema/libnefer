@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 type splitHarness struct {

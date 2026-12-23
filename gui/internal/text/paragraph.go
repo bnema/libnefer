@@ -1,7 +1,7 @@
 package text
 
 import (
-	"bnema.dev/nefergui/internal/bidi"
+	"bnema.dev/libnefer/gui/internal/bidi"
 	"errors"
 )
 

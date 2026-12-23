@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 const pressableCSS = `pressable{width:200px;height:40px} text,button{display:block;width:50px;height:20px}`

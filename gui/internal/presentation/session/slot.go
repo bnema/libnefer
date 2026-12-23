@@ -7,8 +7,8 @@ package session
 import (
 	"fmt"
 
-	"bnema.dev/nefergui/internal/presentation/buffers"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/presentation/buffers"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 )
 
 // Slot is the GPU side of one pool buffer. Descriptors are -1 when unset.

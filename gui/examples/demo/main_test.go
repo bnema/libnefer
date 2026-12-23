@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
 )
 
 func TestNewDocumentRequiresConfirmation(t *testing.T) {

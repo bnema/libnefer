@@ -11,12 +11,12 @@ import (
 	"slices"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/presentation/session"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/presentation/session"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // Format is a DRM format and modifier the compositor accepts.

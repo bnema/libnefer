@@ -3,9 +3,9 @@ package ui
 import (
 	"math"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 var selectionColor = css.Color{R: 0.22, G: 0.43, B: 0.85, A: 0.4}

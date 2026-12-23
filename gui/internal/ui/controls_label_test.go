@@ -3,9 +3,9 @@ package ui
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // Every visible string a view declares must reach the display list as shaped

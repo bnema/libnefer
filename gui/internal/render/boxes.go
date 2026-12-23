@@ -5,7 +5,7 @@ import (
 	"image"
 	"math"
 
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/text"
 	"github.com/go-text/typesetting/font"
 	"golang.org/x/image/math/fixed"
 )

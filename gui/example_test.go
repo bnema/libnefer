@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
 )
 
 // ExampleRenderer shows the shape of a client loop. The Wayland side (display

@@ -3,8 +3,8 @@ package ui
 import (
 	"math"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // TextHit locates the pointer in texts marked with TextOffset.

@@ -6,8 +6,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 func TestSwitchToggleByClickEnterSpace(t *testing.T) {

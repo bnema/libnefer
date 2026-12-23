@@ -1,6 +1,6 @@
 package ui
 
-import "bnema.dev/nefergui/internal/css"
+import "bnema.dev/libnefer/gui/internal/css"
 
 // ContainerOption, ButtonOption and EditOption are separate option families.
 type ContainerOption interface{ container(*element) }

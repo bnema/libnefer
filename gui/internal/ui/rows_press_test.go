@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 	"time"
 )
 

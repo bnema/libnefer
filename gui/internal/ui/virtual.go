@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // virtualRange returns the half-open range of rows to build for a viewport

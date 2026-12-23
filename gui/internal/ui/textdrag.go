@@ -3,7 +3,7 @@ package ui
 import (
 	"unicode/utf8"
 
-	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/edit"
 )
 
 // TextPos is a byte offset in a row's text.

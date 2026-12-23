@@ -3,7 +3,7 @@ package ui
 import (
 	"strconv"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // Dialog adds a modal dialog above everything built so far while *open is

@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/edit"
 )
 
 func typed(name, text string) platformInput {

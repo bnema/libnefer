@@ -3,8 +3,8 @@ package ui
 import (
 	"unicode/utf8"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // Span colors the bytes [Start, End) of a Spans text with the color of the

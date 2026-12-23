@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 func fixed(n *Node, w, h float64, hasW, hasH bool) *Node {

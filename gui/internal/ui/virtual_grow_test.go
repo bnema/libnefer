@@ -5,7 +5,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 	"github.com/stretchr/testify/require"
 )
 

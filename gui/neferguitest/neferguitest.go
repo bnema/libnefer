@@ -20,9 +20,9 @@ package neferguitest
 import (
 	_ "embed"
 
-	"bnema.dev/nefergui"
-	"bnema.dev/nefergui/internal/text"
-	"bnema.dev/nefergui/internal/ui"
+	"bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui/internal/text"
+	"bnema.dev/libnefer/gui/internal/ui"
 )
 
 //go:embed NotoSans-Regular.ttf

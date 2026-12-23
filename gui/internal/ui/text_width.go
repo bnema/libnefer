@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // TextWidth is the unwrapped (max-content) width, in logical pixels, that

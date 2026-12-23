@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // AxisSource identifies the device behind a pointer axis event.

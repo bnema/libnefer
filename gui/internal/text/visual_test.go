@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"bnema.dev/nefergui/internal/bidi"
+	"bnema.dev/libnefer/gui/internal/bidi"
 	"github.com/go-text/typesetting/di"
 	"github.com/go-text/typesetting/font"
 )

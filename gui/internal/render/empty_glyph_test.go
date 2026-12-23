@@ -3,8 +3,8 @@ package render
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/text"
 	"github.com/go-text/typesetting/font"
 )
 

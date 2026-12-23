@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // Orientation is the main axis of a SplitPane.

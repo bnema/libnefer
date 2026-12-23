@@ -3,7 +3,7 @@
 package session
 
 import (
-	"bnema.dev/nefergui/internal/presentation/buffers"
+	"bnema.dev/libnefer/gui/internal/presentation/buffers"
 	"testing"
 )
 

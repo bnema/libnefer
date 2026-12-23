@@ -3,8 +3,8 @@ package ui
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/edit"
 )
 
 func layerRuntime(extra string) *runtime {

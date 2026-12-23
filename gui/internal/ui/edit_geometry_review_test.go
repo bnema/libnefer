@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 func TestRTLParagraphCaretUsesPrecedingTrailingEdge(t *testing.T) {

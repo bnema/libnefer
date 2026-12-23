@@ -7,9 +7,9 @@ import (
 	"slices"
 	"testing"
 
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 var (

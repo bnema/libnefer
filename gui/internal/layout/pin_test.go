@@ -3,7 +3,7 @@ package layout
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 // A pinned list inside a row of another pinned list: each text is cut at the

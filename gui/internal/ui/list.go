@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // selectOp is the selection operation of a "select" inputEvent, routed to a

@@ -3,9 +3,9 @@
 package ui
 
 import (
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/presentation/session"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/presentation/session"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // NewHeadlessRenderer returns a Renderer that builds, lays out and routes

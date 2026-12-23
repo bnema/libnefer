@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 func layerStyle() css.Style {

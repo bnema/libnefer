@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 func TestSliderGridDecimalAndExtremeRanges(t *testing.T) {

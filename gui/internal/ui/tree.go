@@ -7,9 +7,9 @@ import (
 	"image"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // Identity is a path of sibling-local keys or positional element identities.

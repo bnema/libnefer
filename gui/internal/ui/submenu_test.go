@@ -5,7 +5,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 // submenuView is File > [New, More > [Deep, Deeper], Quit].

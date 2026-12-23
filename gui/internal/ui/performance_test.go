@@ -6,9 +6,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // demoFrame mirrors the product example's home view without opening a display.

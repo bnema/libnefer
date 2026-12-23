@@ -3,7 +3,7 @@ package layout
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 func TestAutoFlexColumnReservesChildrenAndGaps(t *testing.T) {

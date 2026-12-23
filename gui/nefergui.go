@@ -17,13 +17,13 @@
 // docs/troubleshooting.md.
 package nefergui
 
-import "bnema.dev/nefergui/internal/ui"
+import "bnema.dev/libnefer/gui/internal/ui"
 
 // Frame is valid only during one call to the view function. Root builds the
 // application element; Layer adds an overlay plane above it; Dialog adds a
 // modal dialog above everything built so far; Diagnostics reports identity
 // problems in debug builds.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Frame.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.Frame.
 type Frame = ui.Frame
 
 // Node is an ephemeral handle into the current frame. Do not retain it between
@@ -36,30 +36,30 @@ type Frame = ui.Frame
 // Tab, Progress, ProgressIndeterminate, Alert, Text, Heading, Image, Icon,
 // Separator, Spacer, TreeItem) declare controls; MenuButton and ContextMenu
 // return a Menu while it is open. Interactive controls return event snapshots.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Node.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.Node.
 type Node = ui.Node
 
 // ButtonEvent is an immutable snapshot queried with Activated.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.ButtonEvent.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.ButtonEvent.
 type ButtonEvent = ui.ButtonEvent
 
 // EditEvent is an immutable snapshot queried with Changed and Submitted.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.EditEvent.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.EditEvent.
 type EditEvent = ui.EditEvent
 
 // PressEvent is an immutable snapshot of a Pressable container: Activated,
 // DoubleActivated, Pressed, Clicks, Modifiers, SecondaryPressed, Hovered,
 // Held, Dragging, DragEnded, Pointer and Origin.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.PressEvent.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.PressEvent.
 type PressEvent = ui.PressEvent
 
 // LayerEvent is an immutable snapshot of a Frame.Layer queried with Dismissed.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.LayerEvent.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.LayerEvent.
 type LayerEvent = ui.LayerEvent
 
 // Menu is a frame-scoped handle to an open menu panel: Item, Submenu and
 // Separator add its entries. Do not retain it between frames.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Menu.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.Menu.
 type Menu = ui.Menu
 
 // ItemEvent is an immutable snapshot of a menu item queried with Activated.
@@ -76,7 +76,7 @@ const (
 )
 
 // ChangeEvent is an immutable snapshot queried with Changed.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.ChangeEvent.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.ChangeEvent.
 type ChangeEvent = ui.ChangeEvent
 
 // Span colors part of a Spans text; see Node.Spans.
@@ -94,7 +94,7 @@ const (
 )
 
 // AlertEvent is an immutable snapshot queried with Dismissed.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.AlertEvent.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.AlertEvent.
 type AlertEvent = ui.AlertEvent
 
 // Orientation is the main axis of a SplitPane: Horizontal places the panes
@@ -109,13 +109,13 @@ const (
 // Selection is an app-owned set of selected string values with an anchor and
 // a lead, used by List and Tree. The zero value is an empty single-selection;
 // set Multiple for multi-selection.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Selection.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.Selection.
 type Selection = ui.Selection
 
 // IndexSelection is an app-owned set of selected row indexes, stored as
 // ranges, used by VirtualList and Table. The zero value is an empty
 // single-selection; set Multiple for multi-selection.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.IndexSelection.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.IndexSelection.
 type IndexSelection = ui.IndexSelection
 
 // ListEvent is an immutable snapshot queried with Changed and Activated.
@@ -130,7 +130,7 @@ type BranchEvent = ui.BranchEvent
 // Rows is the frame-scoped row range of a VirtualList: First, Last, Row,
 // Focused, Changed, Activated, Press (the gesture started on its rows),
 // TextAt and DragScroll. Do not retain it between frames.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Rows.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.Rows.
 type Rows = ui.Rows
 
 // KeyPress is a key press nothing consumed, reported by Frame.Keys for app
@@ -143,7 +143,7 @@ const ScrollLineStep = ui.ScrollLineStep
 
 // Table is the frame-scoped handle of a Table: First, Last, Row, Changed,
 // Activated, SortChanged and Resized. Do not retain it between frames.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Table.
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.Table.
 type Table = ui.Table
 
 // TableRow is one built Table row; Cell adds its next cell.
@@ -297,7 +297,7 @@ const (
 
 // Mouse text selection over rows: TextDrag holds the press, drag and release
 // state, by character, word or row, over a TextSource.
-// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.TextDrag
+// Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.TextDrag
 // (and ui.TextPos).
 type (
 	TextPos    = ui.TextPos

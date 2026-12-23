@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 	"testing/synctest"
 	"time"
 )

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"bnema.dev/nefergui/internal/presentation/buffers"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/presentation/buffers"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 )
 
 // No GPU needed: the old wait must remain owned until a later readiness check.

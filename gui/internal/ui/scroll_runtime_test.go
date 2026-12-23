@@ -6,7 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 // scrollHarness is a 400px scroller over 4000px of content.

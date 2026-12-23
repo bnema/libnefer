@@ -3,8 +3,8 @@ package ui
 import (
 	"math"
 
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // moveVisualLine uses the last committed wrap geometry; preferred X survives

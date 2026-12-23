@@ -4,10 +4,10 @@ import (
 	"math"
 	"unicode/utf8"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // shapeAt shapes s in the element's font and letter spacing, as layout

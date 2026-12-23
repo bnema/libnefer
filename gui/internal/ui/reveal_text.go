@@ -3,8 +3,8 @@ package ui
 import (
 	"math"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // revealMarginEm is the room, in ems of the revealed text, RevealText leaves

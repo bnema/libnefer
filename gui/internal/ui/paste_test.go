@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/text"
 	"github.com/stretchr/testify/mock"
 )
 

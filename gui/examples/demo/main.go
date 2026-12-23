@@ -23,7 +23,7 @@ import (
 
 	"bnema.dev/neferclient"
 	"bnema.dev/neferclient/gui"
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
 )
 
 //go:embed app.css

@@ -7,7 +7,7 @@ import (
 	"math"
 	"unsafe"
 
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/text"
 	"bnema.dev/purego-vulkan/vulkan"
 )
 

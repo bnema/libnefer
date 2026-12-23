@@ -3,8 +3,8 @@ package ui
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 func spanRuntime(t *testing.T) *runtime {

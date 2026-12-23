@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 func TestPointerTextSelection(t *testing.T) {

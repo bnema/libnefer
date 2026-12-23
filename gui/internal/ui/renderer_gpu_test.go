@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/nefergui/internal/presentation/session"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/presentation/session"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/text"
 	"golang.org/x/sys/unix"
 )
 

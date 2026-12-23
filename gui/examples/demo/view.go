@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
 )
 
 type Model struct {

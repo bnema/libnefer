@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 	"github.com/stretchr/testify/mock"
 )
 

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 func TestClipStackAndPhysical(t *testing.T) {

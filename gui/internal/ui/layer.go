@@ -3,7 +3,7 @@ package ui
 import (
 	"fmt"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // Side selects where an anchored node goes relative to its anchor.

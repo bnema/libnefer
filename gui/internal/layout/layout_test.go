@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 func px(v float64) css.Length { return css.Length{Value: v, Unit: "px"} }

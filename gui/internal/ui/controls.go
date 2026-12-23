@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/edit"
 	"fmt"
 	"strconv"
 	"strings"

@@ -4,9 +4,9 @@ import (
 	"image"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // listFixture is a product-like mix: atlas draws with an image every 50 quads.

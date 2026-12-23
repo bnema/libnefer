@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"bnema.dev/nefergui"
+	"bnema.dev/libnefer/gui"
 )
 
 // dataRows is the number of generated rows on the Data page.

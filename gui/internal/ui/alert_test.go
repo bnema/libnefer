@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 func TestAlertKindClassAndRole(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // ItemEvent is an immutable snapshot of one menu item's input for the frame.

@@ -8,7 +8,7 @@ import (
 	"image"
 	"unsafe"
 
-	"bnema.dev/nefergui/internal/presentation/shaders"
+	"bnema.dev/libnefer/gui/internal/presentation/shaders"
 	"bnema.dev/purego-vulkan/vulkan"
 )
 

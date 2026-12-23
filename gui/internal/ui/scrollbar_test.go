@@ -6,8 +6,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // barCommands returns the overlay commands of scroller id: the rects after

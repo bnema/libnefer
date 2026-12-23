@@ -1,8 +1,8 @@
 package ui
 
 import (
-	vi "bnema.dev/nefergui/internal/image"
-	"bnema.dev/nefergui/internal/layout"
+	vi "bnema.dev/libnefer/gui/internal/image"
+	"bnema.dev/libnefer/gui/internal/layout"
 	"image"
 	"math"
 	"strings"

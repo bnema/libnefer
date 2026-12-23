@@ -5,8 +5,8 @@
 package ui
 
 import (
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/presentation/session"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/presentation/session"
 	mock "github.com/stretchr/testify/mock"
 )
 

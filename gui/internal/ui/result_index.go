@@ -1,6 +1,6 @@
 package ui
 
-import "bnema.dev/nefergui/internal/layout"
+import "bnema.dev/libnefer/gui/internal/layout"
 
 // resultIndex maps result IDs to results of one layout tree, built on first
 // use and kept until reset. Like resultByID, the first result in tree order

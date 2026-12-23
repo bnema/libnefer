@@ -6,8 +6,8 @@ import (
 	"os"
 	"testing"
 
-	"bnema.dev/nefergui/internal/presentation/syncobj"
-	"bnema.dev/nefergui/internal/presentation/vkdevice"
+	"bnema.dev/libnefer/gui/internal/presentation/syncobj"
+	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 	"golang.org/x/sys/unix"
 )
 

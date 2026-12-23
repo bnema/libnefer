@@ -5,8 +5,8 @@ import (
 	"sort"
 	"unicode/utf8"
 
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/layout"
 	"github.com/go-text/typesetting/di"
 )
 

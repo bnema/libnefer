@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/nefergui/internal/edit"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/edit"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // clicks routes n complete primary clicks at x, y without building between them.

@@ -5,8 +5,8 @@ package neferguitest_test
 import (
 	"testing"
 
-	"bnema.dev/nefergui"
-	"bnema.dev/nefergui/neferguitest"
+	"bnema.dev/libnefer/gui"
+	"bnema.dev/libnefer/gui/neferguitest"
 	"github.com/stretchr/testify/require"
 )
 

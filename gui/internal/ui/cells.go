@@ -3,8 +3,8 @@ package ui
 import (
 	"math"
 
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // Cell types of a Cells grid.

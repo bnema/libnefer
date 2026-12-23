@@ -1,8 +1,8 @@
 package nefergui
 
 import (
-	"bnema.dev/nefergui/internal/layout"
-	"bnema.dev/nefergui/internal/ui"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/ui"
 )
 
 // CellGrid is a grid of characters drawn by Node.Cells, such as a terminal

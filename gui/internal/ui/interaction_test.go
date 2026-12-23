@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 func key(name string) platformInput {

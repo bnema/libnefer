@@ -3,7 +3,7 @@ package layout
 import (
 	"image/color"
 
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // CellAttrs are the text attributes of a cell.

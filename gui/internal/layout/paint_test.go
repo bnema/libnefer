@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 )
 
 // Layout output is detached: neither the shared paint storage nor a later

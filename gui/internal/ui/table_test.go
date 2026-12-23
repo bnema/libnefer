@@ -3,7 +3,7 @@ package ui
 import (
 	"slices"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 	"testing"
 )
 

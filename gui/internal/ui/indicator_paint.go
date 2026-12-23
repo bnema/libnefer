@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // paintIndicators adds checkbox, radio and switch indicators and slider and

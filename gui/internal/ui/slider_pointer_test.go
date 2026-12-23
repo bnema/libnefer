@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/libnefer/gui/internal/css"
 	"testing"
 )
 

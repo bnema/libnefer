@@ -1,6 +1,6 @@
 package ui
 
-import "bnema.dev/nefergui/internal/layout"
+import "bnema.dev/libnefer/gui/internal/layout"
 
 // Tabs is a tablist row; put Tab controls in it and a TabPanel next to it.
 func (n Node) Tabs(options ...ContainerOption) Node { return n.child("tabs", "tablist", options) }

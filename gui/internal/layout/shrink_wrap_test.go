@@ -3,8 +3,8 @@ package layout
 import (
 	"testing"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/text"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/text"
 )
 
 // TestRowItemNarrowerThanContentGrows covers flex rows whose text item ends
