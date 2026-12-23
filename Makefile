@@ -1,4 +1,4 @@
-.PHONY: test race vet cross lint mocks mocks-check fakes-check check e2e
+.PHONY: test race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check e2e
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
@@ -31,20 +31,34 @@ mocks:
 		else echo "mocks: $$m: no packages configured, skipping"; fi; \
 	done
 
-# Committed mocks must match the ports.
-mocks-check: mocks
-	@for m in $(MODULES); do \
-		git diff --exit-code -- $$m/internal/mocks || exit 1; \
-		test -z "$$(git ls-files --others --exclude-standard -- $$m/internal/mocks)" || { echo "untracked mocks in $$m/internal/mocks" >&2; exit 1; }; \
-	done
+# Committed mocks must match the ports, in every module. The version is the one CI installs.
+MOCKERY_VERSION := v3.9.2
+MOCK_PATHS := ':(glob)**/mocks/**' ':(glob)**/*_mock_test.go'
+
+mocks-check:
+	@v="$$($(MOCKERY) version)"; [ "$$v" = "$(MOCKERY_VERSION)" ] || { echo "mocks-check: need mockery $(MOCKERY_VERSION), $(MOCKERY) is '$$v'" >&2; exit 1; }
+	@$(MAKE) --no-print-directory mocks
+	git diff --exit-code -- $(MOCK_PATHS)
+	@out="$$(git ls-files --others --exclude-standard -- $(MOCK_PATHS))" || exit 1; \
+	[ -z "$$out" ] || { printf 'untracked mocks:\n%s\n' "$$out" >&2; exit 1; }
 
 # Tests use Mockery mocks, never hand-written doubles.
 # Exception: net.Pipe peers in control/unixsock tests (synctest) stand in for the wire, not a port; they are not named fake/stub/etc.
 fakes-check:
-	@out="$$(find . -path ./.worktrees -prune -o -name '*_test.go' -print0 | xargs -0 -r grep -nEi '^[[:space:]]*type[[:space:]]+(fake|stub|spy|dummy|mock)')"; \
-	if [ -n "$$out" ]; then printf '%s\n' "$$out" 'handwritten test double: generate with Mockery v3' >&2; exit 1; fi
+	@rc=0; grep -rniE '^\s*type\s+\w*(fake|stub|spy|dummy|mock)\w*|^\s*\w*(fake|stub|spy|dummy|mock)\w*(\[[^]]*\])?\s+(struct|interface)\b' \
+		--include='*_test.go' --exclude='*_mock_test.go' --exclude-dir=.worktrees . || rc=$$?; \
+	[ $$rc -eq 1 ] || { [ $$rc -eq 0 ] && echo 'handwritten test double: generate with Mockery v3' >&2; exit 1; }
 
-check: vet lint test fakes-check mocks-check
+# Allocation guards (testing.AllocsPerRun).
+perf-check:
+	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test -run TestAlloc -count=1 ./...) || exit 1; done
+
+# Tracked Go files only, so ignored worktrees are not scanned.
+fmt-check:
+	@out="$$(gofmt -l $$(git ls-files '*.go'))" || exit 1; \
+	[ -z "$$out" ] || { printf 'unformatted Go files:\n%s\n' "$$out" >&2; exit 1; }
+
+check: fmt-check vet lint test fakes-check mocks-check perf-check
 
 # Needs neferwl (or NEFERWL_BIN), foot, nvim and a Vulkan device; not part of check.
 e2e:
