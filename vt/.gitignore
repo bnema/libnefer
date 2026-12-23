@@ -1,0 +1,16 @@
+# Local build and test artifacts
+/vev-vt
+*.test
+/coverage.out
+/testdata/generated/
+/node_modules/
+/playwright-report/
+/test-results/
+
+# Local agent review notes
+/.agent-reviews/
+
+# Editor and OS files
+*.swp
+.DS_Store
+/.worktrees/
