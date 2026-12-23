@@ -65,9 +65,10 @@ func WithQueueBounds(messages int, bytes uint64) Option {
 // payload, no type byte. One writer is serialized internally; exactly one
 // Recv caller at a time. The first write error is permanent, because a partial
 // write leaves the stream inside a frame: nothing more is written, and queued
-// and later sends report that error. Recv is unaffected. Close is concurrent-safe and unblocks in-flight
-// Send and Recv, then invokes the injected closer exactly once so blocked
-// I/O on the underlying stream releases.
+// and later sends report that error. Recv is unaffected. Close is
+// concurrent-safe and unblocks in-flight Send and Recv, then invokes the
+// injected closer exactly once so blocked I/O on the underlying stream
+// releases.
 type Framer struct {
 	r      io.Reader
 	w      io.Writer
