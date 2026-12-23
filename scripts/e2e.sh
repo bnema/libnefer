@@ -10,8 +10,8 @@ cd "$(dirname "$0")/.."
 # and how those tests are recognised: "tag <package>" for the ones that exist only
 # with the e2e build tag, or "name <regex>".
 declare -A commands=() live=()
-commands[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./internal/headless'
-live[.]='tag ./internal/headless'
+commands[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./...'
+live[.]='tag ./...'
 
 if [[ $# -eq 0 ]]; then
 	echo "usage: e2e.sh <module>..." >&2
@@ -67,7 +67,7 @@ for m in "${selected[@]}"; do
 	read -r kind arg <<<"${live[$m]}"
 	case $kind in
 	tag)
-		list() { (cd "$m" && CGO_ENABLED=0 go test -tags "$1" -list . "$arg") | sed -n '/^\(Test\|Example\|Fuzz\)/p' | sort; }
+		list() { (cd "$m" && CGO_ENABLED=0 go test -tags "$1" -list . "$arg") | sed -n '/^\(Test\|Example\|Fuzz\)/p' | sort -u; }
 		without_tag=$(list '')
 		with_tag=$(list e2e)
 		only=$(comm -13 <(echo "$without_tag") <(echo "$with_tag"))
