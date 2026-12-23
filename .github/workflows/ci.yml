@@ -27,7 +27,7 @@ jobs:
         id: modules
         env:
           # The modules of the wayland job, which runs on Arch, space-separated. The check job takes all the others.
-          ARCH_MODULES: wayland
+          ARCH_MODULES: wayland gui
         run: |
           # GITHUB_BASE_REF is only set on merge requests; a push checks everything.
           modules=$(scripts/affected-modules.sh ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"})
@@ -124,6 +124,14 @@ jobs:
           for m in $CI_MODULES; do
             (cd "$m" && go mod tidy -diff) || exit 1
           done
+          case " $CI_MODULES " in
+            *" gui "*) (cd gui/examples && go mod tidy -diff) ;;
+          esac
+      - name: Test gui against the wayland of this checkout
+        run: |
+          case " $CI_MODULES " in
+            *" wayland "*) scripts/check-consumers.sh ;;
+          esac
 
   vt:
     needs: select
