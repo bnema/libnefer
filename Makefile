@@ -1,8 +1,8 @@
-.PHONY: test race vet lint mocks mocks-check fakes-check check e2e
+.PHONY: test race vet cross lint mocks mocks-check fakes-check check e2e
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
-MODULES ?= . ai
+MODULES ?= . ai mux
 
 test:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test ./...) || exit 1; done
@@ -13,6 +13,12 @@ race:
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
 	go vet -tags e2e ./...
+
+# mux also supports macOS and arm64, which CI has no runner for.
+cross:
+	@for t in linux/arm64 darwin/arm64; do \
+		(cd mux && CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} go vet ./...) || exit 1; \
+	done
 
 lint:
 	@for m in $(MODULES); do (cd $$m && staticcheck ./...) || exit 1; done

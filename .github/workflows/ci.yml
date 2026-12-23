@@ -22,8 +22,9 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: make check
       - run: make race
+      - run: make cross
       - name: go.mod and go.sum must be tidy
         run: |
-          for m in . ai; do
+          for m in . ai mux; do
             (cd "$m" && go mod tidy -diff) || exit 1
           done
