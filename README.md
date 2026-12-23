@@ -1,6 +1,6 @@
 # libnefer
 
-Go libraries for the Nefer apps, MIT licensed except `gui` (GPL v3). Each module is versioned on its
+Go libraries for the Nefer apps, MIT licensed. Each module is versioned on its
 own and brings only its own dependencies.
 
 | Module | What it is |
@@ -10,7 +10,7 @@ own and brings only its own dependencies.
 | [`bnema.dev/libnefer/mux`](mux/README.md) | Building blocks for terminal multiplexers: pane layout, programs on a pseudo-terminal, private local sockets |
 | [`bnema.dev/libnefer/vt`](vt/README.md) | Terminal output parser with screen state, scrollback and ANSI or HTML rendering |
 | [`bnema.dev/libnefer/wayland`](wayland/README.md) | Wayland client toolkit: connection, outputs, surface roles, seat, DMA-BUF presentation and capture |
-| [`bnema.dev/libnefer/gui`](gui/README.md) | Immediate-mode GUI styled with CSS and drawn with Vulkan, with a host for `wayland` surfaces; GPL v3 |
+| [`bnema.dev/libnefer/gui`](gui/README.md) | Immediate-mode GUI styled with CSS and drawn with Vulkan, with a host for `wayland` surfaces |
 
 The control client reads state, runs catalogue actions, injects keyboard,
 pointer and swipe input, and captures screenshots over the session's control

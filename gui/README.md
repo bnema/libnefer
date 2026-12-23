@@ -111,4 +111,4 @@ go get bnema.dev/libnefer/gui
 
 ## License
 
-[GNU GPL v3](LICENSE). Third-party code and test fonts retain their own licenses and attribution.
+MIT, see [LICENSE](LICENSE). Third-party code and test fonts retain their own licenses and attribution.
