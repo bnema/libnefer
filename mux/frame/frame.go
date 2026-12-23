@@ -63,7 +63,9 @@ func WithQueueBounds(messages int, bytes uint64) Option {
 
 // Framer frames complete envelopes over r/w: 4-byte big-endian length then
 // payload, no type byte. One writer is serialized internally; exactly one
-// Recv caller at a time. Close is concurrent-safe and unblocks in-flight
+// Recv caller at a time. The first write error is permanent, because a partial
+// write leaves the stream inside a frame: nothing more is written, and queued
+// and later sends report that error. Recv is unaffected. Close is concurrent-safe and unblocks in-flight
 // Send and Recv, then invokes the injected closer exactly once so blocked
 // I/O on the underlying stream releases.
 type Framer struct {
@@ -94,10 +96,13 @@ type Framer struct {
 	egressSenders sync.WaitGroup
 	egress        chan sendRequest
 	queuedBytes   uint64
-	done          chan struct{}
-	writerDone    chan struct{}
-	closeOnce     sync.Once
-	closeErr      error
+	// writeErr stops all writing once set. Only the writer sets it, under
+	// egressMu, so the writer reads it without the lock.
+	writeErr   error
+	done       chan struct{}
+	writerDone chan struct{}
+	closeOnce  sync.Once
+	closeErr   error
 }
 
 type sendRequest struct {
@@ -114,7 +119,9 @@ type sendRequest struct {
 // and is invoked exactly once by Close; it may be nil. Blocked Recv calls
 // observe Close promptly only when closer releases the underlying read
 // (transports close their connection/stream there); otherwise Recv
-// returns when that source itself errors or closes.
+// returns when that source itself errors or closes. Close also waits for the
+// writer, so with a nil closer it waits for a blocked write to return; only a
+// closer that releases the stream interrupts one.
 func NewFramer(r io.Reader, w io.Writer, closer func() error, opts ...Option) *Framer {
 	f := &Framer{
 		r:             r,
@@ -141,7 +148,8 @@ func NewFramer(r io.Reader, w io.Writer, closer func() error, opts ...Option) *F
 }
 
 // Send copies payload into the bounded queue and waits for the wire attempt.
-// It reports the write result, ErrClosed, or ErrTooLarge. The synchronous
+// It reports the write result, ErrClosed, ErrZeroLength, or ErrTooLarge, or the
+// error of an earlier failed write. The synchronous
 // path rendezvous with the writer instead of charging the async byte
 // budget, so it carries no counted charge to release on dequeue.
 func (f *Framer) Send(payload []byte) error {
@@ -183,7 +191,8 @@ func (f *Framer) releaseResult(result chan error) {
 
 // SendAsync admits payload for ordered background transmission without
 // waiting for the write. It returns ErrBackpressure when the byte or message
-// budget is exhausted; ownership includes a payload copy.
+// budget is exhausted, and the error of an earlier failed write; ownership
+// includes a payload copy.
 func (f *Framer) SendAsync(payload []byte) error {
 	data, err := f.frame(payload)
 	if err != nil {
@@ -302,6 +311,10 @@ func (f *Framer) enqueueWait(req sendRequest) error {
 		f.egressMu.Unlock()
 		return ErrClosed
 	}
+	if err := f.writeErr; err != nil {
+		f.egressMu.Unlock()
+		return err
+	}
 	// Add happens under egressMu while egressClosing is false, so it always
 	// precedes the writer's Wait, which starts only after Close set it.
 	f.egressSenders.Add(1)
@@ -330,6 +343,9 @@ func (f *Framer) enqueueAsync(req sendRequest) error {
 	if f.egressClosing {
 		return ErrClosed
 	}
+	if f.writeErr != nil {
+		return f.writeErr
+	}
 	if uint64(len(req.data)) > f.queueBytes-f.queuedBytes {
 		return ErrBackpressure
 	}
@@ -350,14 +366,18 @@ func (f *Framer) writeLoop() {
 			f.egressMu.Lock()
 			f.queuedBytes -= min(f.queuedBytes, req.counted)
 			f.egressMu.Unlock()
-			f.completeWrite(req, writeAll(f.w, req.data))
+			f.completeWrite(req, f.write(req.data))
 		case <-f.done:
 			f.egressSenders.Wait()
 			f.egressMu.Lock()
 			for {
 				select {
 				case req := <-f.egress:
-					f.completeWrite(req, ErrClosed)
+					err := ErrClosed
+					if f.writeErr != nil {
+						err = f.writeErr
+					}
+					f.completeWrite(req, err)
 				default:
 					f.egressMu.Unlock()
 					return
@@ -365,6 +385,25 @@ func (f *Framer) writeLoop() {
 			}
 		}
 	}
+}
+
+// write sends one frame unless an earlier write failed. A failure caused by
+// Close is remembered as ErrClosed, which is what the requests still queued
+// report.
+func (f *Framer) write(data []byte) error {
+	if f.writeErr != nil {
+		return f.writeErr
+	}
+	err := writeAll(f.w, data)
+	if err != nil {
+		f.egressMu.Lock()
+		f.writeErr = err
+		if f.egressClosing {
+			f.writeErr = ErrClosed
+		}
+		f.egressMu.Unlock()
+	}
+	return err
 }
 
 func (f *Framer) completeWrite(req sendRequest, err error) {

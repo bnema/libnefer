@@ -598,3 +598,61 @@ func TestSendCompletionsStayInTheirBubble(t *testing.T) {
 		})
 	}
 }
+
+var errBroken = errors.New("broken stream")
+
+// brokenWriter takes part of the first frame once released, then fails. Later
+// writes would succeed, so any of them shows up in calls.
+type brokenWriter struct {
+	release chan struct{}
+	calls   int
+}
+
+func (w *brokenWriter) Write(p []byte) (int, error) {
+	w.calls++
+	if w.calls == 1 {
+		<-w.release
+		return 3, errBroken
+	}
+	return len(p), nil
+}
+
+// TestFramerWriteErrorIsPermanent proves nothing follows a broken frame.
+func TestFramerWriteErrorIsPermanent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		writer := &brokenWriter{release: make(chan struct{})}
+		closes := 0
+		framer := NewFramer(bytes.NewReader([]byte{0, 0, 0, 1, 'r'}), writer, func() error {
+			closes++
+			return nil
+		})
+
+		results := make(chan error, 3)
+		send := func() { results <- framer.Send([]byte("sync")) }
+		go send() // the write that fails
+		synctest.Wait()
+		require.NoError(t, framer.SendAsync([]byte("async")))
+		go send()
+		go send()
+		synctest.Wait()
+
+		close(writer.release)
+		for range 3 {
+			require.Equal(t, errBroken, <-results)
+		}
+		require.Equal(t, errBroken, framer.Send([]byte("later")))
+		require.Equal(t, errBroken, framer.SendAsync([]byte("later")))
+
+		got, err := framer.Recv()
+		require.NoError(t, err)
+		require.Equal(t, []byte("r"), got)
+
+		require.NoError(t, framer.Close())
+		require.NoError(t, framer.Close())
+		require.Equal(t, 1, closes)
+		require.Equal(t, 1, writer.calls)
+		require.Zero(t, framer.queuedBytes)
+		require.ErrorIs(t, framer.Send([]byte("closed")), ErrClosed)
+		require.ErrorIs(t, framer.SendAsync([]byte("closed")), ErrClosed)
+	})
+}
