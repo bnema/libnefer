@@ -356,6 +356,94 @@ func (r *Renderer) HitWithin(x, y float64, key string) bool {
 	return e != nil && keyedWithin(e.identity, key)
 }
 
+// VisibleHeight reports, from the last committed layout, the height of the
+// element keyed key and how much of that height shows inside its clip and the
+// window, rounded to device pixels as painting does: shown is 0 when no pixel
+// of the element is visible and exactly height when no row of pixels is hidden.
+// key is matched as FocusWithin does: the match holding the focus, else the
+// first laid-out one in document order. It returns 0, 0 when no such element is
+// laid out, such as one in a row or block that is not built, before the first
+// Render, or for an empty key. A popup or dialog covering the element does not
+// count, nor does opacity. Like HitWithin it is safe to call from a view and
+// from Intercept.
+func (r *Renderer) VisibleHeight(key string) (shown, height float64) {
+	if r.closed || key == "" {
+		return 0, 0
+	}
+	rt := r.rt
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.output.Tree == nil {
+		return 0, 0
+	}
+	var id string
+	for i := rt.state.focus; i != nil; i = i.parent {
+		if matchesFocusKey(i, key) {
+			if rt.outputIndex.find(rt.output.Tree, idKey(i)) != nil {
+				id = idKey(i)
+			}
+			break
+		}
+	}
+	if id == "" {
+		e := rt.keyedLayoutElement(rt.committed, key)
+		if e == nil {
+			return 0, 0
+		}
+		id = idKey(e.identity)
+	}
+	scale := rt.outputScale
+	if !(scale > 0) {
+		scale = 1
+	}
+	window := pixelRect{x1: int(math.Ceil(rt.outputSize.W*scale - 1e-9)), y1: int(math.Ceil(rt.outputSize.H*scale - 1e-9))}
+	n, clip := clipOf(rt.output.Tree, id, window, scale)
+	if n == nil {
+		return 0, 0
+	}
+	box := toPixels(n.Border, scale)
+	if n.Cut {
+		clip = clip.intersect(toPixels(layout.CutClip(n), scale)) // under a pinned box
+	}
+	seen := box.intersect(clip)
+	switch {
+	case seen.x1 <= seen.x0 || seen.y1 <= seen.y0:
+		return 0, n.Border.H
+	case seen.y1-seen.y0 == box.y1-box.y0:
+		return n.Border.H, n.Border.H
+	}
+	return math.Min(n.Border.H, float64(seen.y1-seen.y0)/scale), n.Border.H
+}
+
+// pixelRect is a rectangle of device pixels, from (x0, y0) to (x1, y1).
+type pixelRect struct{ x0, y0, x1, y1 int }
+
+func toPixels(r layout.Rect, scale float64) pixelRect {
+	x, y, w, h := layout.Physical(r, scale)
+	return pixelRect{x, y, x + w, y + h}
+}
+
+func (r pixelRect) intersect(q pixelRect) pixelRect {
+	return pixelRect{max(r.x0, q.x0), max(r.y0, q.y0), min(r.x1, q.x1), min(r.y1, q.y1)}
+}
+
+// clipOf finds the result id under n and the pixels of clip its ancestors leave
+// it.
+func clipOf(n *layout.Result, id string, clip pixelRect, scale float64) (*layout.Result, pixelRect) {
+	if n.ID == id {
+		return n, clip
+	}
+	if n.Clipped {
+		clip = clip.intersect(toPixels(n.Clip, scale))
+	}
+	for _, c := range n.Children {
+		if found, within := clipOf(c, id, clip, scale); found != nil {
+			return found, within
+		}
+	}
+	return nil, clip
+}
+
 // keyedWithin reports whether i or an ancestor is keyed key. A keyed root
 // is not explicit.
 func keyedWithin(i *identity, key string) bool {

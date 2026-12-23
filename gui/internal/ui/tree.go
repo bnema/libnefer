@@ -65,6 +65,7 @@ type Frame struct {
 	now           time.Time       // frame clock, read once at the start of Build
 	wake          time.Time       // earliest wakeAt request; zero when none
 	width, height float64
+	scale         float64 // device pixels per layout pixel
 }
 
 // Node is an ephemeral handle into the current frame. Do not retain it between frames.
@@ -131,6 +132,9 @@ type element struct {
 	vm            virtualMapping // coordinates used to build a virtual body
 	widest        float64        // virtuallist with overflow-x: widest row content seen
 	minW          float64        // vlcontent: minimum width; see layout.Node.MinW
+	blocks        []Block        // Blocks option, borrowed until the list is built
+	bstate        *blockState    // virtuallist with blocks: state across frames
+	parked        bool           // vlblock kept for its focus outside the built range
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64

@@ -16,6 +16,12 @@ The pointer cursor follows the CSS `cursor` of the hovered element (`pointer`, `
 
 `Checkbox` toggles `*bool`; `Radio(label, option, *string, ...)` selects an option in a string-valued group; `Slider(label, *float64, min, max, step, ...)` changes its pointer-backed value on arrow, Home/End and PageUp/Down keys. These controls never retain the model pointer. `Disabled(true)` blocks interaction. `Input` and `Textarea` bind `*string`; `Password(true)` masks the displayed string per Unicode grapheme and blocks copy/cut, but not paste. The editor stores cursor and anchor in UTF-8 byte offsets at extended-grapheme boundaries. Left/Right and selections are **logical**, not visual. Primary pointer press places the caret at the nearest shaped grapheme boundary, Shift+press extends from the existing anchor, and captured dragging extends even outside the control. A second press on the same control within 500 ms and 4 logical pixels selects exactly the word-iterator segment under that boundary; at a boundary the segment to the right wins, including whitespace or punctuation segments. An unrelated press resets this sequence. Pointer hit testing requires a measured text layout. Textarea Up/Down traverse wrapped visual lines at a retained preferred x; horizontal movement and edits reset it. The per-identity editor viewport scrolls vertically in Textarea and horizontally in unwrapped Input to keep the caret visible, clamping at the measured extent. Focused editors emit visual cluster highlight rectangles and a one-pixel caret inside the editor clip. At LTR/RTL run boundaries and soft wraps, caret painting, scrolling and preedit positioning use the preceding character's trailing edge. Up/Down navigation treats a shared soft-wrap offset as belonging to the following line. Password geometry maps offsets by grapheme, like the displayed mask.
 
+Enter in an `Input` reports `Submitted()`. In a `Textarea`, Enter and Shift+Enter insert a new line, and Ctrl+Enter (Return or keypad Enter, with or without Shift) reports `Submitted()` and inserts nothing. Neither submits on key repeat or while an input method is composing.
+
+A `Textarea` without a `height` grows with its wrapped lines between `min-height` and `max-height`, then scrolls to keep the caret in view; `overflow-y: auto` adds wheel scrolling and a scrollbar, and the textarea then keeps wheel input even when its text fits. While it is focused the caret stays in view, so the wheel cannot scroll it away from the caret.
+
+Escape in a focused `Input` or `Textarea` reaches `Keys()` unless an input method is composing or a layer (`Frame.Layer`, menu or dialog) is visible: Escape then dismisses the top one. It also drops the focus when the focus shows `:focus-visible` (Tab or `RequestFocus`), and keeps it after a pointer press.
+
 `internal/edit` supplies the headless clipboard (`ReadText(limit)`, `WriteText`) and IME (`Enable`, `Disable`, `Surrounding`, `CursorRect`, `ContentType`) ports. A read is limited to 1 MiB and rejected unless UTF-8. IME batches represent preedit, commit and delete-surrounding relative to the UTF-8 cursor, processed at done. The preedit is shaped inline at the model cursor with an underline and its own cursor commands, without changing the model or its normal text run until commit. Password preedit is masked per grapheme before shaping or entering the display list. Ordinary keyboard text is inserted while an IME port is active, except while a preedit is shown; an input method that grabs the keyboard receives its keys instead of the editor. The ports do not negotiate MIME types or own FDs; the application implements them and passes them in `RendererConfig`.
 
 Controls are implemented in `internal/ui`; the root package re-exports their types. Display-list JSON snapshots under `internal/ui/testdata/control-display` cover every control's normal and hover states, interactive focus-visible and disabled states, checkbox/radio checked states, and Input LTR/Arabic selections and preedit. They are deterministic command snapshots, not raster screenshots. `Renderer` uses the same control tree and display list.
@@ -132,7 +138,7 @@ if m, open := bar.MenuButton("File"); open {
 
 `Menu.Item` returns an `ItemEvent`; `Activated()` reports a click, or Enter/Space on the highlighted item, and closes the whole menu. A disabled item is inert. `Separator` adds a divider that is not an item. A `Menu` is valid only for the current frame; the zero `Menu` ignores every call.
 
-`Menu.Submenu(label, options...)` adds an item that opens a nested menu to its right (to its left when there is no room). It opens when the pointer rests on the item for 300 ms, on a click, or with Right; Left or Escape closes it. The delay uses `Renderer.Deadline` (see [runtime](runtime.md)).
+`Menu.Submenu(label, options...)` adds an item that opens a nested menu to its right (to its left when there is no room). It opens when the pointer rests on the item for 300 ms, on a click, or with Right; Left or Escape closes it. A click on an item whose submenu the resting pointer opened keeps it open; another click closes it. The delay uses `Renderer.Deadline` (see [runtime](runtime.md)).
 
 Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Down move the highlight over enabled items and wrap, Home/End jump to the first/last one, Enter/Space activate, Escape closes the top menu level and Tab closes every menu and moves focus as usual. A click outside closes the menu.
 
@@ -237,6 +243,39 @@ for i := rows.First(); i < rows.Last(); i++ {
 - With a nil selection the arrow, Page and Home/End keys scroll the list instead of moving a lead. Use `NoKeyScroll(true)` to leave those keys to the app.
 - For custom navigation with or without a selection, gate unconsumed `f.Keys()` on `rows.Focused()`. It reports whether the list or any descendant has keyboard focus after the input applied before this build; `Keys()` does not track the focus target of each key. Nested lists can both report true for the same key batch; handle it only in the innermost focused list. Focus inside a `Layer` anchored to a row does not count as focus inside the list because layers are rooted separately.
 - `rows.ScrollBy(dy)` animates by `dy` pixels of rows and `rows.ScrollTo(i)` animates until row `i` is at the top, clamped to the scroll range. `rows.TopRow()` is the top row at the end of the current motion, so `rows.ScrollTo(rows.TopRow() + n)` chains across repeated calls. All three use row space, also for capped lists.
+
+### Blocks
+
+A block is content of its own height shown after a row, such as a review thread between two lines of code. Pass the blocks to the list and add them in display order:
+
+```go
+blocks := []nf.Block{{After: 41, Key: "thread-7", Estimate: 120}}
+rows := root.VirtualList(len(m.lines), 20, &m.sel, nf.Blocks(blocks), nf.Inline("height: 300px"))
+add := func(after int) {
+	for _, b := range rows.BlocksAfter(after) {
+		if node, ok := rows.Block(b.Key); ok {
+			m.thread(node, b.Key)
+		}
+	}
+}
+add(rows.First() - 1)
+for i := rows.First(); i < rows.Last(); i++ {
+	rows.Row(i).Text(m.lines[i])
+	add(i)
+}
+```
+
+- `After` is the row the block follows, `-1` before the first row. Sort blocks by `After`; blocks after one row stack in slice order. `Key` is unique in the list. The slice is borrowed for the frame. An entry that is out of order, has an empty or repeated key or an `After` outside `[-1, count)` is ignored, with a debug diagnostic.
+- Add every block `BlocksAfter` returns: a skipped one moves the content below it up. `Block(key)` reports `false`, with an inert node, for a block that is not to be built.
+- A block is a `vlblock` element, as wide as the viewport: it does not widen the list and does not move with its horizontal scroll. Its height comes from layout. A margin on the `vlblock` element counts in it. A percentage `height`, `min-height`, `max-height` or `flex-basis` on the `vlblock` element counts as unset, since the list's content is as tall as its blocks. A hidden block (`display: none`) takes no room.
+- `Estimate` is the height until the block is first laid out; the measured height is remembered by `Key` while the list keeps its identity, so after a width change a block outside the built range keeps its old height until it is built again. When blocks change height, appear or disappear, the first visible row stays where it is. At the very top the list stays at the top. While a block covers the whole viewport, the position inside it is kept.
+- Blocks are not rows: row indexes, selection, `ScrollTo`, `TopRow`, `RevealText` and `IndexSelection` count rows only. `ScrollTo` follows its row while blocks are measured on the way, until it rests there or something else scrolls the list. `Rows.Press` does not report a press in a block, and `TextAt` over a block is never `Inside`. A row outside the viewport can still be the one `TextAt` reports there.
+- A block holding the keyboard focus, such as a `Textarea` being typed in, keeps being built when scrolled out of the built range, so its caret, selection and undo history survive. It is laid out out of sight and takes no room, and typing in it does not scroll the list back to it. `BlocksAfter` returns it first or last.
+- `RequestFocus(true)` on a control in a block works from the first frame that builds it; a block outside the built range is not built, so scroll to it first. Removing a block that holds the focus leaves nothing focused: pass `RequestFocus(true)` to the list on that frame to return to it.
+- The cost depends on the number of blocks, not on the row count. The 1<<23 cap counts block heights; on a capped list the exactly scrolling top zone also covers the tallest block, and one layout pixel stands for several virtual ones below it, so positions there are approximate to that factor.
+- `ScrollTo` brings rows into view, not the inside of a block. `Rows.RevealBlock(block, key)` scrolls vertically, as little as needed, until the element keyed `key` inside the block keyed `block` shows entirely, or its top when it is taller than the viewport; an element that already shows stays put. Give the element a `Key`: the label of an `Input` or `Textarea` is not one. The scroll is not animated: it is applied once a frame has laid the element out and shows in the next frame, and a block that is not built is scrolled near first. The request follows the element while block heights are measured and ends after a few frames at most. A newer call replaces it; `ScrollTo`, `ScrollBy`, `DragScroll`, the user scrolling, a selection key that moves the lead or another list `Key` drops it. It does nothing for a block the list does not have; for a key the block does not hold it only brings an unbuilt block near. Call it on an event, such as opening a composer or a change of its text, not on every frame.
+- `Renderer.VisibleHeight(key)` tells whether such an element is on screen; see [runtime](runtime.md).
+- `Table` ignores blocks.
 
 ## Selectable text
 

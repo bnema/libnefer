@@ -51,6 +51,9 @@ type runtime struct {
 	viewIndex            resultIndex                // results of the frame's committed layout; view goroutine only
 	dragScrolls          map[string]dragScrollState // Rows.DragScroll state by list ID; view goroutine only
 	textReveals          map[string]textReveal      // pending Rows.RevealText by list ID; guarded by mu
+	blockReveals         map[string]blockReveal     // pending Rows.RevealBlock by list ID; guarded by mu
+	outputSize           layout.Size                // window size of r.output; guarded by mu
+	outputScale          float64                    // device pixels per layout pixel of r.output; guarded by mu
 	frameIndex           resultIndex                // results of the building frame's layout; build goroutine only
 	paintResults         resultIndex                // paintIndicators: results of the new output
 	wake                 chan struct{}
@@ -197,7 +200,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.frameScroll[k] = v
 	}
 	state.scroll = r.frameScroll
-	width, height := r.width, r.height
+	width, height, scale := r.width, r.height, r.scale
 	r.mu.Unlock()
 	// Build in the arena that does not hold the committed tree, which this
 	// frame reads as previous. A frame that fails to commit leaves it as is.
@@ -212,7 +215,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.scrollReqs)
 	cells := r.frame.cells[:0]
 	clear(r.frame.cells)
-	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, cells: cells, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, cells: cells, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, scale: scale, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
 	r.viewIndex.reset() // the layout arenas alternate: a root address may repeat with other contents
@@ -276,8 +279,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		// Re-layout at most once after moving a focused caret into its editor
 		// viewport; the offset is per frame identity and bounded by measured extent.
 		// Reusing the arena is safe: out is not read after scrollCaret returns.
-		var viewportChanged bool
-		undo, viewportChanged = r.remapVirtualViewports(f, &out, undo)
+		var virtualChanged, viewportChanged bool
+		undo, virtualChanged, viewportChanged = r.remapVirtualViewports(f, &out, undo)
 		if viewportChanged {
 			f.wake = f.now
 		}
@@ -285,7 +288,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		shown := r.revealTexts(f.virtuals, &out)
 		caret := r.scrollCaret(f.root, &out)
 		highlight := r.scrollHighlights(f.menus, &out)
-		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || viewportChanged || widened || shown {
+		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || virtualChanged || widened || shown {
 			input = r.layoutTree(f.root)
 			out, err = layout.Layout(input, opts)
 			if err != nil {
@@ -301,6 +304,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.paintIndicators(f.root, &out)
 		opts.Arena.Keep(out.Display) // recycle the list grown by the decorations
 		r.output, r.outputArena = out, nextLayout
+		r.outputSize, r.outputScale = layout.Size{W: opts.Width, H: opts.Height}, scale
 		r.outputIndex.reset()
 	}
 	r.committed, r.committedArena, r.committedGen = f.root, next, gen
@@ -314,6 +318,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		f.wake = f.now // the view was given the area of an older layout
 	}
 	if r.applyScrollRequests(f.scrollReqs, f.now) {
+		scrolling = true
+	}
+	if r.output.Tree != nil && f.root != nil && r.followScrollAims(f.virtuals, f.now) {
 		scrolling = true
 	}
 	if scrolling {
@@ -462,7 +469,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 					a.x.SetPos(next.W)
 				}
 				if next.H != old.H {
+					aiming := a.y.aiming
 					a.y.SetPos(next.H)
+					a.y.aiming = aiming // the clamp is not the user's
 				}
 			}
 			r.state.scroll[key] = next
@@ -474,6 +483,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}
 	r.applyScrollJumps(f.scrollReqs)
+	if len(r.blockReveals) > 0 && r.output.Tree != nil && f.root != nil && r.revealBlocks(f.virtuals) {
+		r.deadline = f.now // the next frame shows, or measures, what moved
+	}
 	r.state.sampleResizeBaseline = false
 	if d := &r.state.barDrag; d.reanchor {
 		// The committed layout may have clamped the offset. Replay uses it.

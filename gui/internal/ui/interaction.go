@@ -169,6 +169,11 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	n.Rect, n.HasRect = e.rect, e.hasRect
 	n.FixedW, n.FixedH, n.HasFixedW, n.HasFixedH = e.fixedW, e.fixedH, e.hasFixedW, e.hasFixedH
 	n.MinW = e.minW
+	n.BlockScroller = e.typ == "virtuallist" && e.bstate != nil
+	n.ViewportW, n.OffFlow = e.typ == "vlblock", e.parked
+	if n.ViewportW && n.Style != nil && percentHeights(n.Style) {
+		n.Style = withoutPercentHeights(n.Style)
+	}
 	n.PinRows, n.Pinned = scrollsRowsX(e), e.pinned
 	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
 	n.NoHit = e.layerKind == layerTooltip
@@ -1048,7 +1053,7 @@ func (r *runtime) apply(in platformInput) {
 						changed = true
 					}
 				case "return", "kp_enter":
-					if e.typ == "textarea" {
+					if e.typ == "textarea" && !in.Ctrl {
 						if !r.composing(e.identity) {
 							r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: "\n"})
 							changed = true
