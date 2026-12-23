@@ -3,7 +3,7 @@ package capture
 import (
 	"errors"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 var (

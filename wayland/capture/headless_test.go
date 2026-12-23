@@ -12,9 +12,9 @@ import (
 	"bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/go-wayland-bindings/client/wlrlayershell"
 	"bnema.dev/go-wayland-bindings/client/xdgshell"
-	"bnema.dev/neferclient"
-	"bnema.dev/neferclient/capture"
-	"bnema.dev/neferclient/internal/testheadless"
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/capture"
+	"bnema.dev/libnefer/wayland/internal/testheadless"
 	"bnema.dev/wlturbo/wl"
 )
 

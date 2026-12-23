@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/neferclient"
-	neferclientmocks "bnema.dev/neferclient/mocks"
+	"bnema.dev/libnefer/wayland"
+	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 // requests returns the recorded requests on obj with opcode op.

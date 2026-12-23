@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"bnema.dev/go-wayland-bindings/client/extimagecapturesource"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 // OutputCapturer captures single frames of a whole output into shm memory.

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"bnema.dev/go-wayland-bindings/client/xdgoutput"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	"github.com/stretchr/testify/require"
 )
 

@@ -8,8 +8,8 @@ import (
 	"bnema.dev/go-wayland-bindings/client/wayland"
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/neferclient/internal/testheadless"
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/internal/testheadless"
 )
 
 func TestHeadlessConnect(t *testing.T) {

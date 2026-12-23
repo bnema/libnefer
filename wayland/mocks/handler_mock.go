@@ -5,7 +5,7 @@
 package neferclientmocks
 
 import (
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	mock "github.com/stretchr/testify/mock"
 )
 

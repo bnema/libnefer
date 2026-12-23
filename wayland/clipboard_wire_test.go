@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 const dataGlobal = 10

@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"bnema.dev/go-wayland-bindings/client/wayland"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	neferclientmocks "bnema.dev/neferclient/mocks"
+	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 // dispatchUntil dispatches whenever Wake fires until done reports true.

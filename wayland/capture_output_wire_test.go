@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/neferclient/capture"
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/capture"
 )
 
 const (

@@ -6,7 +6,7 @@ template: testify
 template-schema: '{{.Template}}.schema.json'
 require-template-schema-exists: true
 packages:
-  bnema.dev/neferclient:
+  bnema.dev/libnefer/wayland:
     config:
       dir: mocks
       pkgname: neferclientmocks
@@ -25,7 +25,7 @@ packages:
           dir: .
           pkgname: neferclient
           filename: surface_mock_test.go
-  bnema.dev/neferclient/capture:
+  bnema.dev/libnefer/wayland/capture:
     config:
       dir: capture
       pkgname: capture

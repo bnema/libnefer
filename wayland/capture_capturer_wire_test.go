@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/neferclient/capture"
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/capture"
 )
 
 const (

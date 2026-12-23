@@ -9,7 +9,7 @@ import (
 	"bnema.dev/go-wayland-bindings/client/extimagecapturesource"
 	"bnema.dev/go-wayland-bindings/client/extimagecopycapture"
 	"bnema.dev/go-wayland-bindings/client/wayland"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	"bnema.dev/wlturbo/wl"
 )
 

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 // countingHandler is the measured system's input, not a double of a port: it

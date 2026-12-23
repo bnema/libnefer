@@ -1,6 +1,6 @@
 # Toplevel and output capture
 
-The `bnema.dev/neferclient/capture` package lists foreign toplevels and captures a single window or a whole output into a caller-owned buffer. A toplevel capture excludes layer-shell surfaces drawn over the window; output capture shows the output scene, subject to compositor omissions. Neither includes the cursor.
+The `bnema.dev/libnefer/wayland/capture` package lists foreign toplevels and captures a single window or a whole output into a caller-owned buffer. A toplevel capture excludes layer-shell surfaces drawn over the window; output capture shows the output scene, subject to compositor omissions. Neither includes the cursor.
 
 Listing uses `ext_foreign_toplevel_list_v1`. Toplevel capture uses `ext_foreign_toplevel_image_capture_source_manager_v1`; whole-output capture uses `ext_output_image_capture_source_manager_v1`. Both use `ext_image_copy_capture_manager_v1` and `wl_shm` for the frame copy.
 

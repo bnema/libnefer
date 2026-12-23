@@ -1,4 +1,4 @@
-module bnema.dev/neferclient
+module bnema.dev/libnefer/wayland
 
 go 1.27
 

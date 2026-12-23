@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 func TestUnsupportedWrapsCapabilityError(t *testing.T) {

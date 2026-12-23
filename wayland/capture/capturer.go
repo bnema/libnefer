@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"bnema.dev/go-wayland-bindings/client/extimagecapturesource"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 )
 
 // Capturer captures single frames of foreign toplevels into shm memory. Every

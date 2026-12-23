@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/neferclient/internal/testheadless"
-	neferclientmocks "bnema.dev/neferclient/mocks"
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/internal/testheadless"
+	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 func connectHeadless(t *testing.T) *neferclient.Conn {

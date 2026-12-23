@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"bnema.dev/go-wayland-bindings/client/extforeigntoplevellist"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	"bnema.dev/wlturbo/wl"
 )
 

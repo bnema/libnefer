@@ -11,7 +11,7 @@ import (
 	"bnema.dev/purego-xkbcommon/raw"
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/neferclient/internal/secret"
+	"bnema.dev/libnefer/wayland/internal/secret"
 )
 
 // Modifiers is the set of active keyboard modifiers.

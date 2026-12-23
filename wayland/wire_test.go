@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"bnema.dev/go-wayland-bindings/client/wayland"
-	"bnema.dev/neferclient"
+	"bnema.dev/libnefer/wayland"
 	"golang.org/x/sys/unix"
 )
 
