@@ -1,2 +1,6 @@
 # Tests that `make e2e` accepts as skipped, one "module TestName" per line.
 # Give the reason in a comment. Subtests are listed as TestName/subtest.
+
+# Paints a fixed 200x100 while NeferWL tiles the window to the output
+# (neferclient issue #17).
+wayland TestHeadlessCaptureWithoutOverlay

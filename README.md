@@ -341,8 +341,8 @@ make race
 ```
 
 Run `make e2e` before each tag. It needs `neferwl` (or `NEFERWL_BIN`), `foot`,
-`nvim` and a Vulkan device, and fails on any skip not listed in
-`scripts/e2e-skips.txt`.
+`nvim`, a Vulkan device, `/dev/udmabuf` and a render node, and fails on any skip
+not listed in `scripts/e2e-skips.txt`.
 
 ## License
 

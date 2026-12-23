@@ -71,6 +71,6 @@ print-excluded-modules:
 	@echo $(EXCLUDED_MODULES)
 
 # Integration tests, run before each tag; not part of check. Needs neferwl (or
-# NEFERWL_BIN), foot, nvim and a Vulkan device. Fails on any unlisted skip.
+# NEFERWL_BIN), foot, nvim, a Vulkan device, /dev/udmabuf and a render node. Fails on any unlisted skip.
 e2e:
 	@scripts/e2e.sh $(MODULES)

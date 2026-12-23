@@ -49,14 +49,14 @@ func (s *Session) Log() string {
 	return string(b)
 }
 
-// Start runs NeferWL (NEFERCLIENT_HEADLESS) in an isolated runtime directory.
+// Start runs NeferWL (NEFERWL_BIN) in an isolated runtime directory.
 // The test is skipped when the variable is unset. The compositor is killed
 // when the test ends.
 func Start(t *testing.T) *Session {
 	t.Helper()
-	bin := os.Getenv("NEFERCLIENT_HEADLESS")
+	bin := os.Getenv("NEFERWL_BIN")
 	if bin == "" {
-		t.Skip("set NEFERCLIENT_HEADLESS to a NeferWL binary")
+		t.Skip("set NEFERWL_BIN to a NeferWL binary")
 	}
 	bin, err := filepath.Abs(bin)
 	require.NoError(t, err)

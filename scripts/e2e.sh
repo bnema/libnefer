@@ -12,6 +12,8 @@ cd "$(dirname "$0")/.."
 declare -A commands=() live=()
 commands[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./...'
 live[.]='tag ./...'
+commands[wayland]='CGO_ENABLED=0 go test -run ^TestHeadless -count=1 -v ./...'
+live[wayland]='name ^TestHeadless'
 
 if [[ $# -eq 0 ]]; then
 	echo "usage: e2e.sh <module>..." >&2
@@ -45,7 +47,13 @@ fi
 
 missing=()
 neferwl=${NEFERWL_BIN:-neferwl}
-command -v "$neferwl" >/dev/null || missing+=("neferwl (NEFERWL_BIN or PATH: $neferwl)")
+if found=$(command -v "$neferwl"); then
+	# The tests run from their module directory, so they get an absolute path.
+	[[ $found == /* ]] || found=$PWD/$found
+	export NEFERWL_BIN=$found
+else
+	missing+=("neferwl (NEFERWL_BIN or PATH: $neferwl)")
+fi
 for tool in foot nvim; do
 	command -v "$tool" >/dev/null || missing+=("$tool (PATH)")
 done

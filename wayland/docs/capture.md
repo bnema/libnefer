@@ -16,7 +16,7 @@ Authorization belongs to the compositor. A refusal comes back as `ErrDenied`.
 
 Compared with what a NeferWL control socket already offers (headless sessions, and desktop sessions once NV-05 lands):
 
-| Need | Control socket | neferclient | Decision |
+| Need | Control socket | This module | Decision |
 |---|---|---|---|
 | Inject keys, text, pointer | Yes: `inject` (key, type, pointer, swipe), gated by capabilities (NV-05) | no | **Omitted.** `virtualkeyboard` and `wlrvirtualpointer` exist in the bindings, but a client built on them would duplicate control input and, on NeferWL, bypass the NV-05 grants. Revisit for non-NeferWL compositors only. |
 | Capture a whole output | Yes: `shot` (PNG of the presented scene, selected by output name) | `NewOutputCapturer` | Supports a reusable shm frame selected by output global. |
@@ -33,7 +33,7 @@ Without a `capture` grant, `Capture` returns `ErrDenied`. See [NeferWL permissio
 
 ## Usage
 
-Everything runs on the connection's owner goroutine, like the rest of neferclient. `Capture` dispatches the connection's events while it waits, and hands them to the `Handler` you pass to `NewCapturer` or `NewOutputCapturer` (nil discards them).
+Everything runs on the connection's owner goroutine, like the rest of the module. `Capture` dispatches the connection's events while it waits, and hands them to the `Handler` you pass to `NewCapturer` or `NewOutputCapturer` (nil discards them).
 
 Toplevel `Capture` also calls `Lister.Dispatch`, which replaces the slice `Lister.Toplevels()` returned. Keep the `Toplevel` values you need (they are copies), not the slice: do not range over an old `Toplevels()` result across a `Capture` call.
 
@@ -131,10 +131,10 @@ The shm buffer is reused while the source keeps its size and format, and `Frame.
 
 The package tests need no compositor: `make check` and `make race` drive the code over a socketpair with the `wireServer` harness (root `capture_*_wire_test.go`).
 
-The headless tests start a NeferWL in an isolated runtime directory:
+The headless tests start a NeferWL in an isolated runtime directory. `make e2e`, from the repository root, runs them; to run only the capture ones, from `wayland/`:
 
 ```sh
-NEFERCLIENT_HEADLESS=$(which neferwl) go test -run Headless ./capture
+NEFERWL_BIN=$(which neferwl) go test -run Headless ./capture
 ```
 
 They map a toplevel filled with colour A and a layer-shell overlay filled with colour B over it, then check:

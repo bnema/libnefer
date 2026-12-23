@@ -19,7 +19,7 @@ import (
 )
 
 // These tests run against a NeferWL started headless in an isolated runtime
-// directory (NEFERCLIENT_HEADLESS names its binary). Ephemeral headless
+// directory (NEFERWL_BIN names its binary). Ephemeral headless
 // sessions skip NeferWL's permission checks, so the test binary may list and
 // capture toplevels; a refused capture is covered by the wire tests.
 
