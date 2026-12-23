@@ -51,6 +51,29 @@ func sendKeymapFD(t *testing.T, p *seatPeer) {
 	require.NoError(t, err)
 }
 
+// breakFD makes fd refer to /dev/null, so that epoll and timerfd calls on it
+// fail with EINVAL.
+func breakFD(t *testing.T, fd int) {
+	t.Helper()
+	null, err := unix.Open(os.DevNull, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	require.NoError(t, err)
+	defer unix.Close(null)
+	require.NoError(t, unix.Dup3(null, fd, unix.O_CLOEXEC))
+}
+
+// queuedKeyboard is a connection whose next Dispatch creates the keyboard.
+func queuedKeyboard(t *testing.T) (*wayland.Conn, *wireServer) {
+	t.Helper()
+	c, srv := connectWire(t, seatGlobals, surfaceOutputs)
+	peer := newSeatPeer(t, srv)
+	_, err := c.NewToplevel("seat", 64, 48)
+	require.NoError(t, err)
+	require.NoError(t, c.Roundtrip())
+	peer.capabilities(2)
+	require.NoError(t, c.Roundtrip()) // queued, not dispatched
+	return c, srv
+}
+
 // TestKeyboardErrors checks which seat errors match ErrKeyboard, and that
 // their cause stays reachable.
 func TestKeyboardErrors(t *testing.T) {
@@ -76,13 +99,7 @@ func TestKeyboardErrors(t *testing.T) {
 		{"keyboard", func(t *testing.T) error {
 			// The library must be loaded while descriptors are still available.
 			require.NoError(t, xkb.Available())
-			c, srv := connectWire(t, seatGlobals, surfaceOutputs)
-			peer := newSeatPeer(t, srv)
-			_, err := c.NewToplevel("seat", 64, 48)
-			require.NoError(t, err)
-			require.NoError(t, c.Roundtrip())
-			peer.capabilities(2)
-			require.NoError(t, c.Roundtrip()) // queued, not dispatched
+			c, _ := queuedKeyboard(t)
 
 			// No new descriptor: the repeat timer cannot be created.
 			var limit unix.Rlimit
@@ -91,6 +108,20 @@ func TestKeyboardErrors(t *testing.T) {
 			defer func() { require.NoError(t, unix.Setrlimit(unix.RLIMIT_NOFILE, &limit)) }()
 			return dispatchError(t, c)
 		}, "wayland: keyboard: ", true, unix.EMFILE},
+		{"watch repeat timer", func(t *testing.T) error {
+			c, _ := queuedKeyboard(t)
+			breakFD(t, c.EpollFD())
+			return dispatchError(t, c)
+		}, "wayland: watch fd ", true, unix.EINVAL},
+		{"get wl_keyboard", func(t *testing.T) error {
+			c, srv := queuedKeyboard(t)
+			srv.closeConn() // the request cannot be written
+			var got error
+			h := waylandmocks.NewMockHandler(t)
+			h.EXPECT().Error(mock.Anything).Run(func(err error) { got = err }).Return().Once()
+			_ = c.Dispatch(h) // may also report the lost connection
+			return got
+		}, "wayland: get wl_keyboard: ", true, unix.EPIPE},
 		{"keymap descriptor unavailable", func(t *testing.T) error {
 			c, _, _, _ := seatSetup(t)
 			c.PostSeatBad()
@@ -107,6 +138,14 @@ func TestKeyboardErrors(t *testing.T) {
 			sendKeymapFD(t, peer)
 			return dispatchError(t, c)
 		}, "wayland: keymap: ", true, unix.EBADF},
+		{"repeat timer", func(t *testing.T) error {
+			c, _, peer, _ := seatSetup(t)
+			_, kb := peer.ids()
+			breakFD(t, c.Seat().RepeatTimerFD())
+			// repeat_info with rate 0 disarms the timer.
+			peer.srv.write(frame(kb, 5, appendU32(appendU32(nil, 0), 0)))
+			return dispatchError(t, c)
+		}, "wayland: repeat timer: ", false, unix.EINVAL},
 		{"invalid cursor shape", func(t *testing.T) error {
 			c, _, _, _ := seatSetup(t)
 			return c.Seat().SetCursor(0)

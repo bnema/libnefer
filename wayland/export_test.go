@@ -46,6 +46,12 @@ func (c *Conn) SetSeatErr(err error) { c.seatErr = err }
 // PostSeatBad stands in for a keymap event whose descriptor cannot be taken.
 func (c *Conn) PostSeatBad() { c.q.post(&event{kind: evSeatBad, a: badKeymapFD}) }
 
+// EpollFD is the descriptor of the connection's epoll instance.
+func (c *Conn) EpollFD() int { return c.epfd }
+
+// RepeatTimerFD is the descriptor of the seat's key repeat timer.
+func (s *Seat) RepeatTimerFD() int { return s.kb.tfd }
+
 // ClipboardState is a snapshot of the seat's data device state.
 type ClipboardState struct {
 	Device bool   // a wl_data_device exists

@@ -491,7 +491,7 @@ func (s *Seat) newKeyboard() error {
 		}
 		if err = c.armFD(kb.tfd, unix.EPOLL_CTL_ADD, unix.EPOLLIN); err != nil {
 			kb.close()
-			return err // armFD wraps it
+			return keyboardError{err} // armFD wraps it
 		}
 		kb.secret = s.secret
 		s.kb = kb
@@ -500,7 +500,7 @@ func (s *Seat) newKeyboard() error {
 	defer c.resume()
 	k, err := s.proxy.GetKeyboard()
 	if err != nil {
-		return fmt.Errorf("wayland: get wl_keyboard: %w", err)
+		return keyboardError{fmt.Errorf("wayland: get wl_keyboard: %w", err)}
 	}
 	s.keyboard = k
 	s.kbGen++

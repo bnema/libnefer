@@ -14,11 +14,21 @@ import (
 	"bnema.dev/libnefer/wayland/internal/secret"
 )
 
-// ErrKeyboard reports that the seat has no usable keyboard: binding wl_seat,
-// creating the keyboard state or loading a keymap failed. After a failed keymap
-// replacement the previous keymap stays in use. These errors reach
-// [Handler.Error]; test them with errors.Is, which also still matches their
-// cause. A compositor without a seat or a keyboard reports nothing.
+// ErrKeyboard reports that the seat has no usable keyboard because one of these
+// failed:
+//
+//   - binding wl_seat;
+//   - creating the keyboard state;
+//   - watching the key repeat timer;
+//   - requesting wl_keyboard;
+//   - getting or loading a keymap (after a failed replacement, the previous
+//     keymap stays in use).
+//
+// These errors reach [Handler.Error]. [Conn.NewPopup] can also return one for a
+// grabbing popup, when binding wl_seat failed and Dispatch has not reported it
+// yet. Test them with errors.Is, which also still matches their cause. A
+// compositor without a seat or a keyboard reports nothing. A repeat timer that
+// fails later is not an ErrKeyboard: typing still works.
 var ErrKeyboard = errors.New("wayland: no usable keyboard")
 
 // keyboardError marks err as an [ErrKeyboard] without changing its message.
