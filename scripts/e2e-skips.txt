@@ -1,0 +1,2 @@
+# Tests that `make e2e` accepts as skipped, one "module TestName" per line.
+# Give the reason in a comment. Subtests are listed as TestName/subtest.

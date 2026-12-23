@@ -66,6 +66,7 @@ check: fmt-check vet lint test fakes-check mocks-check perf-check
 print-modules:
 	@echo $(MODULES)
 
-# Needs neferwl (or NEFERWL_BIN), foot, nvim and a Vulkan device; not part of check.
+# Integration tests, run before each tag; not part of check. Needs neferwl (or
+# NEFERWL_BIN), foot, nvim and a Vulkan device. Fails on any unlisted skip.
 e2e:
-	CGO_ENABLED=0 go test -tags e2e -count=1 -v ./internal/headless
+	@scripts/e2e.sh $(MODULES)

@@ -338,6 +338,10 @@ make check   # format, vet, staticcheck, tests, fake, mock and allocation checks
 make race
 ```
 
+Run `make e2e` before each tag. It needs `neferwl` (or `NEFERWL_BIN`), `foot`,
+`nvim` and a Vulkan device, and fails on any skip not listed in
+`scripts/e2e-skips.txt`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
