@@ -1,27 +1,46 @@
 #!/usr/bin/env bash
 # Usage: e2e.sh <module>...
-# Runs the integration tests of the given modules. It fails on a missing tool,
-# on a module that runs no test and on a skip not listed in e2e-skips.txt.
+# Runs the integration tests of the given modules. It fails when none is selected,
+# on a missing tool, on a module that runs none of its integration tests and on a
+# skip not listed in e2e-skips.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# One line per module with integration tests, run from the module directory.
-declare -A commands=(
-	[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./internal/headless'
-)
+# For each module with integration tests: the command, run from its directory,
+# and how those tests are recognised: "tag <package>" for the ones that exist only
+# with the e2e build tag, or "name <regex>".
+declare -A commands=() live=()
+commands[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./internal/headless'
+live[.]='tag ./internal/headless'
 
 if [[ $# -eq 0 ]]; then
 	echo "usage: e2e.sh <module>..." >&2
 	exit 2
 fi
+# A module with e2e-tagged files must not be left out of the table.
+rc=0
+tagged=$(git grep -lE '^//go:build (.*[ (])?e2e([ )]|$)' -- '*.go') || rc=$?
+[[ $rc -le 1 ]] || exit "$rc"
+while read -r f; do
+	[[ -n $f ]] || continue
+	d=$(dirname "$f")
+	while [[ $d != . && ! -f $d/go.mod ]]; do d=$(dirname "$d"); done
+	if [[ -z ${commands[$d]-} ]]; then
+		echo "e2e: module $d has e2e-tagged files ($f) but no entry in scripts/e2e.sh" >&2
+		exit 1
+	fi
+done <<<"$tagged"
+
 selected=()
+without=()
 for m in "$@"; do
 	[[ -f $m/go.mod ]] || { echo "e2e: unknown module: $m" >&2; exit 2; }
-	if [[ -n ${commands[$m]-} ]]; then selected+=("$m"); fi
+	if [[ -n ${commands[$m]-} ]]; then selected+=("$m"); else without+=("$m"); fi
 done
+[[ ${#without[@]} -eq 0 ]] || echo "e2e: no integration tests in: ${without[*]}"
 if [[ ${#selected[@]} -eq 0 ]]; then
-	echo "e2e: no integration tests in: $*"
-	exit
+	echo "e2e: nothing to run" >&2
+	exit 1
 fi
 
 missing=()
@@ -43,11 +62,24 @@ for m in "${selected[@]}"; do
 	rc=0
 	(cd "$m" && env "${cmd[@]}") 2>&1 | tee "$log" || rc=$?
 
-	if ! grep -q '=== RUN' "$log"; then
-		echo "e2e: $m: no test ran" >&2
+	# Markers are not anchored: output without a newline can precede them.
+	ran=$(sed -nE 's/.*--- (PASS|FAIL): ([^ /]+) \(.*/\2/p' "$log")
+	read -r kind arg <<<"${live[$m]}"
+	case $kind in
+	tag)
+		list() { (cd "$m" && CGO_ENABLED=0 go test -tags "$1" -list . "$arg") | sed -n '/^\(Test\|Example\|Fuzz\)/p' | sort; }
+		without_tag=$(list '')
+		with_tag=$(list e2e)
+		only=$(comm -13 <(echo "$without_tag") <(echo "$with_tag"))
+		found=$(grep -xF -f <(echo "${only:-/}") <<<"$ran") || found=
+		;;
+	name) found=$(grep -E -- "$arg" <<<"$ran") || found= ;;
+	*) echo "e2e: $m: unknown kind: $kind" >&2; exit 2 ;;
+	esac
+	if [[ -z $found ]]; then
+		echo "e2e: $m: no integration test ran" >&2
 		rc=$((rc ? rc : 1))
 	fi
-	# Not anchored: output without a newline can precede the marker.
 	skipped=$(sed -nE 's/.*--- SKIP: ([^ ]+) \(.*/\1/p' "$log")
 	allowed=$(awk -v m="$m" '{ sub(/(^|[ \t])#.*/, "") } $1 == m { print $2 }' scripts/e2e-skips.txt)
 	while read -r t; do
