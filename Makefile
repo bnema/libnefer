@@ -13,6 +13,7 @@ GUI := $(filter gui,$(MODULES))
 
 test:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test ./...) || exit 1; done
+	$(if $(GUI),cd gui && CGO_ENABLED=0 go test -tags gui_debug ./internal/ui)
 
 race:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=1 go test -race ./...) || exit 1; done
@@ -20,6 +21,7 @@ race:
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
 	$(if $(ROOT),go vet -tags e2e ./...)
+	$(if $(GUI),cd gui && go vet -tags gui_debug ./...)
 
 # mux also supports macOS and arm64, which CI has no runner for.
 cross:
@@ -81,7 +83,7 @@ print-excluded-modules:
 	@echo $(EXCLUDED_MODULES)
 
 # Integration tests, run before each tag; not part of check. Needs neferwl (or
-# NEFERWL_BIN), foot, nvim, a Vulkan device, /dev/udmabuf and a render node
+# NEFERWL_BIN), foot, nvim, glslc, a Vulkan device, /dev/udmabuf and a render node
 # (RENDER_NODE when the machine has several). Fails on any unlisted skip.
 e2e:
 	@scripts/e2e.sh $(MODULES)
