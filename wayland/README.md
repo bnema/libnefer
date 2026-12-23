@@ -3,7 +3,7 @@
 `bnema.dev/libnefer/wayland` is a Wayland client toolkit library for Go: connection, outputs, surface roles, seat and DMA-BUF presentation. It does not render and holds no application policy. No cgo required.
 
 > [!WARNING]
-> **Early development.** No release yet. Expect bugs and breaking changes.
+> **Early development.** Expect bugs and breaking changes.
 
 ## Requirements
 
