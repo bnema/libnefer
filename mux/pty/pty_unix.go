@@ -178,8 +178,8 @@ func (p *PTY) Write(b []byte) (int, error) {
 //
 // The ioctl goes through SyscallConn rather than os.File.Fd(): on Linux, Fd()
 // would flip the master to blocking mode, turning every subsequent Read into a
-// thread-parking syscall that Close cannot unblock. Control also pins the fd for the duration and
-// fails cleanly, with an error, after Close.
+// thread-parking syscall that Close cannot unblock. Control also pins the fd for
+// the duration and fails cleanly, with an error, after Close.
 func (p *PTY) Resize(size Size) error {
 	size = size.normalizePixels()
 	if err := size.validate(); err != nil {
