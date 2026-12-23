@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 declare -A commands=() live=()
 commands[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./...'
 live[.]='tag ./...'
-commands[wayland]='CGO_ENABLED=0 go test -run ^TestHeadless -count=1 -v ./...'
+commands[wayland]='CGO_ENABLED=0 go test -count=1 -v ./...'
 live[wayland]='name ^TestHeadless'
 
 if [[ $# -eq 0 ]]; then
