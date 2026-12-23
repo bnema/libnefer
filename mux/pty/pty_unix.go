@@ -159,7 +159,8 @@ func Start(ctx context.Context, o Options) (*PTY, error) {
 //
 // When the child (the last process holding the slave open) exits, the kernel
 // makes reads of the master fail with EIO. A gone child is a normal end of
-// stream, so EIO is mapped to io.EOF here.
+// stream, so EIO is mapped to io.EOF here. On Linux, a Read interrupted by Close
+// returns an error matching os.ErrClosed instead.
 func (p *PTY) Read(b []byte) (int, error) {
 	n, err := p.master.Read(b)
 	if err != nil && errors.Is(err, syscall.EIO) {

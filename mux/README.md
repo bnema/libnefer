@@ -13,7 +13,7 @@ Requires Go 1.27.
 | Package | What it does |
 |---|---|
 | `layout` | Tree of splits and stacks: solve positions, split, stack, resize, move and focus panes |
-| `pty` | Run a program on a pseudo-terminal, resize it, end it with its process group |
+| `pty` | Run a program on a pseudo-terminal, resize it, hang up its process group |
 | `unixsock` | Unix sockets for one user: private files, safe recovery of stale sockets, kernel check of the peer |
 | `frame` | Length-delimited messages over a byte stream, with bounded queues |
 | `rawterm` | Raw mode, window size and PTY setup |
@@ -52,8 +52,12 @@ if err != nil {
 defer p.Close()
 ```
 
-You choose `TERM` and the directory. `Read` returns `io.EOF` once the program is
-gone, and `Close` must be called even then.
+You choose `TERM` and the directory. `Read` returns `io.EOF` once every process
+has left the terminal, and `Close` must be called even then. On Linux, a `Read`
+interrupted by `Close` returns `os.ErrClosed`.
+
+`Close` hangs up the program. A background process that ignores the hangup can
+survive: cancel the context before `Close` to kill the whole process group.
 
 ## Connect local processes
 
@@ -63,8 +67,9 @@ messages.
 
 ## Platforms
 
-Linux and macOS. CI runs the tests on Linux and only type-checks macOS. On other
-systems `unixsock` refuses every peer.
+Linux and macOS. CI runs the tests on Linux and only type-checks macOS. On
+FreeBSD, OpenBSD and NetBSD, `unixsock` builds but its default check refuses
+every peer. Other systems are not supported.
 
 ## License
 
