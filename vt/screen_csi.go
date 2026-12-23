@@ -367,6 +367,7 @@ func (s *Screen) insertChars(n int) {
 	s.frame.CopyRow(s.Row, s.Col+n, s.Col, w-s.Col-n)
 	s.frame.FillRow(s.Row, s.Col, s.Col+n, renderer.BlankCell())
 	s.repairRow(s.Row)
+	s.buffer.insert(s.Row, s.Col, n)
 	dmgX := s.Col
 	if leftSplit {
 		dmgX = s.Col - 1
