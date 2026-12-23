@@ -1,5 +1,5 @@
 {
-  "name": "vev-vt-browser-tests",
+  "name": "libnefer-vt-browser-tests",
   "private": true,
   "type": "module",
   "scripts": {

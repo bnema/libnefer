@@ -170,7 +170,7 @@ work. For a deliberate behavior change, regenerate it on a full run with
 columns. To locate a divergence, run `-oracle.dump=DIR` on both trees and diff
 the scenario transcripts.
 
-Playwright 1.62.1 and its Chromium, Firefox, and WebKit revisions are pinned by
+Playwright 1.66.1 and its Chromium, Firefox, and WebKit revisions are pinned by
 `package-lock.json`. The matching Playwright container provides the reproducible
 fallback when host libraries cannot run one of those browser builds. Production
 Go packages retain the module's standard-library-only dependency boundary apart

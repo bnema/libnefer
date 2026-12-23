@@ -67,9 +67,9 @@ results rather than treating that sample as a latency guarantee.
 go test . -run '^$' -bench '^(BenchmarkHistoryChunkSize|BenchmarkSmallHistoryRetained)$' -benchtime=1x -count=2 -benchmem
 go test . -run '^$' -bench '^(BenchmarkHistoryRetained10Kx120|BenchmarkColdHistoryRetained10Kx120)/plain-ascii$' -benchtime=1x -benchmem
 go test . -run '^$' -bench '^BenchmarkColdHistoryRestore$' -benchtime=100ms -benchmem
-go test . -o /tmp/vev-vt-profile.test -run '^$' -bench '^BenchmarkHistoryBuild10Kx120/plain-ascii$' -benchtime=3x -cpuprofile /tmp/vev-vt-storage.cpu -memprofile /tmp/vev-vt-storage.mem
-go tool pprof -top /tmp/vev-vt-profile.test /tmp/vev-vt-storage.cpu
-go tool pprof -top -alloc_space /tmp/vev-vt-profile.test /tmp/vev-vt-storage.mem
+go test . -o /tmp/vt-profile.test -run '^$' -bench '^BenchmarkHistoryBuild10Kx120/plain-ascii$' -benchtime=3x -cpuprofile /tmp/vt-storage.cpu -memprofile /tmp/vt-storage.mem
+go tool pprof -top /tmp/vt-profile.test /tmp/vt-storage.cpu
+go tool pprof -top -alloc_space /tmp/vt-profile.test /tmp/vt-storage.mem
 ```
 
 Keep the 4× original retained-memory gate, ownership/identity tests, strict codec

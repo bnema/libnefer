@@ -1,5 +1,5 @@
 # Local build and test artifacts
-/vev-vt
+/vt
 *.test
 /coverage.out
 /testdata/generated/
