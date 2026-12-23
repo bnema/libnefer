@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// nefergui: verify pinned Unicode 17 BidiCharacterTest paragraph level, L1
+// gui: verify pinned Unicode 17 BidiCharacterTest paragraph level, L1
 // character levels and L2 visual order against the full upstream corpus.
 func TestBidiCharacterConformance(t *testing.T) {
 	f, err := os.Open("testdata/BidiCharacterTest.txt")

@@ -24,7 +24,7 @@ func snapshot(t *testing.T, name string, out Output) {
 		t.Fatal(err)
 	}
 	path := filepath.Join("testdata", name+".json")
-	if os.Getenv("NEFERGUI_UPDATE_SNAPSHOTS") == "1" {
+	if os.Getenv("GUI_UPDATE_SNAPSHOTS") == "1" {
 		if err := os.MkdirAll("testdata", 0755); err != nil {
 			t.Fatal(err)
 		}

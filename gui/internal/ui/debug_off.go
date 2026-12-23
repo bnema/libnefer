@@ -1,4 +1,4 @@
-//go:build !nefergui_debug
+//go:build !gui_debug
 
 package ui
 

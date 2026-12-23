@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// nefergui: upstream go:generate directive removed; its generators are not vendored (see SOURCE.md).
+// gui: upstream go:generate directive removed; its generators are not vendored (see SOURCE.md).
 
 // Package bidi contains functionality for bidirectional text support.
 //
@@ -10,7 +10,7 @@
 //
 // NOTE: UNDER CONSTRUCTION. This API may change in backwards incompatible ways
 // and without notice.
-package bidi // nefergui: local vendored copy of x/text unicode/bidi
+package bidi // gui: local vendored copy of x/text unicode/bidi
 
 // TODO
 // - Transformer for reordering?

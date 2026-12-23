@@ -5,9 +5,9 @@
 # (neferclient issue #17).
 wayland TestHeadlessCaptureWithoutOverlay
 
-# Opt-in probe of the Vulkan validation layer (NEFERGUI_VULKAN_PROBE=1).
+# Opt-in probe of the Vulkan validation layer (GUI_VULKAN_PROBE=1).
 gui TestValidationLayer
-# Debug diagnostics: they only run with -tags nefergui_debug.
+# Debug diagnostics: they only run with -tags gui_debug.
 gui TestInternalLayerDuplicateKeyDiagnostic
 gui TestVirtualUnboundedDiagnostic
 # NeferWL refuses control input while locked, so nothing can type the unlock.

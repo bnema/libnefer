@@ -27,7 +27,7 @@ depends() {
 depends "$module/host" '' || fail 'host does not depend on the wayland module: update this script'
 
 bad=()
-for tags in '' nefergui_debug,race; do
+for tags in '' gui_debug,race; do
 	packages=$(go list -tags "$tags" "./...")
 	while read -r p; do
 		case $p in

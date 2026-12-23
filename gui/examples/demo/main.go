@@ -110,7 +110,7 @@ func run(ctx context.Context, frames int) (err error) {
 // writeStyles writes the embedded stylesheet to a private temporary file:
 // RendererConfig.Styles takes a path.
 func writeStyles() (string, error) {
-	f, err := os.CreateTemp("", "nefergui-demo-*.css")
+	f, err := os.CreateTemp("", "gui-demo-*.css")
 	if err != nil {
 		return "", fmt.Errorf("stylesheet: %w", err)
 	}

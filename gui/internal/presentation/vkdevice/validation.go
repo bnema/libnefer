@@ -91,7 +91,7 @@ func (v *Validation) create(id *vulkan.InstanceDispatch, instance vulkan.Instanc
 				v.errors = append(v.errors, msg)
 				v.mu.Unlock()
 			}
-			_, _ = fmt.Fprintln(os.Stderr, "NEFERGUI_VULKAN_VALIDATION_"+level+":", msg)
+			_, _ = fmt.Fprintln(os.Stderr, "GUI_VULKAN_VALIDATION_"+level+":", msg)
 		}
 		return 0
 	})

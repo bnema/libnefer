@@ -31,9 +31,9 @@ func TestUAPILayouts(t *testing.T) {
 }
 
 func TestRenderNodeIoctls(t *testing.T) {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		t.Skip("opt in with NEFERGUI_RENDER_NODE=/dev/dri/renderD... (matching feedback main_device)")
+		t.Skip("opt in with RENDER_NODE=/dev/dri/renderD... (matching feedback main_device)")
 	}
 	n, err := Open(path)
 	if err != nil {
@@ -126,9 +126,9 @@ func TestEventFDBadFDFailsWithErrno(t *testing.T) {
 // A point signaled from the CPU makes the registered eventfd readable without
 // any waiter thread; the registration is one-shot.
 func TestEventFDSignaledPointHardware(t *testing.T) {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		t.Skip("opt in with NEFERGUI_RENDER_NODE=/dev/dri/renderD...")
+		t.Skip("opt in with RENDER_NODE=/dev/dri/renderD...")
 	}
 	n, err := Open(path)
 	if err != nil {

@@ -16,9 +16,9 @@ import (
 // as a SYNC_FD that Vulkan can temporarily import. It is not an end-to-end
 // compositor acceptance test; the Wayland commit gate is separate.
 func TestVulkanDRMBridge(t *testing.T) {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		t.Skip("set NEFERGUI_RENDER_NODE to the feedback-matched render node")
+		t.Skip("set RENDER_NODE to the feedback-matched render node")
 	}
 	var stat unix.Stat_t
 	if err := unix.Stat(path, &stat); err != nil {

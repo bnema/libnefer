@@ -13,11 +13,11 @@ import (
 // Opt-in validation runs with a real render node. A missing layer is reported
 // as an explicit skip, never confused with a positive validation result.
 func TestValidationLayer(t *testing.T) {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
-	if path == "" || os.Getenv("NEFERGUI_VULKAN_PROBE") != "1" {
-		t.Skip("set NEFERGUI_VULKAN_PROBE=1 and NEFERGUI_RENDER_NODE=/dev/dri/renderD...")
+	path := os.Getenv("RENDER_NODE")
+	if path == "" || os.Getenv("GUI_VULKAN_PROBE") != "1" {
+		t.Skip("set GUI_VULKAN_PROBE=1 and RENDER_NODE=/dev/dri/renderD...")
 	}
-	t.Setenv("NEFERGUI_VULKAN_VALIDATION", "1")
+	t.Setenv("GUI_VULKAN_VALIDATION", "1")
 	var stat unix.Stat_t
 	if err := unix.Stat(path, &stat); err != nil {
 		t.Fatal(err)

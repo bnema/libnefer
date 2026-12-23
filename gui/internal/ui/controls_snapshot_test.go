@@ -325,7 +325,7 @@ func snapTab(t *testing.T, r *runtime, view func(*Frame)) {
 func assertSnapshot(t *testing.T, name string, data []byte) {
 	t.Helper()
 	path := filepath.Join("testdata", "control-display", name+".json")
-	if os.Getenv("NEFERGUI_WRITE_SNAPSHOTS") == "1" {
+	if os.Getenv("GUI_WRITE_SNAPSHOTS") == "1" {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
 		}

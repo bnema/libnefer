@@ -90,9 +90,9 @@ func TestWaitPointTimeoutBounds(t *testing.T) {
 
 // openBenchNode opts in to a real render node, like the other hardware tests.
 func openBenchNode(tb testing.TB) *Node {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		tb.Skip("set NEFERGUI_RENDER_NODE=/dev/dri/renderD... for real idle-wait measurement")
+		tb.Skip("set RENDER_NODE=/dev/dri/renderD... for real idle-wait measurement")
 	}
 	n, err := Open(path)
 	if err != nil {

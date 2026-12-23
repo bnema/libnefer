@@ -16,12 +16,12 @@ import (
 )
 
 // gpuRenderer builds a real Renderer on the render node named by
-// NEFERGUI_RENDER_NODE (skips without it) with readback enabled.
+// RENDER_NODE (skips without it) with readback enabled.
 func gpuRenderer(t testing.TB) (*Renderer, *session.Target) {
 	t.Helper()
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		t.Skip("opt in with NEFERGUI_RENDER_NODE=/dev/dri/renderD...")
+		t.Skip("opt in with RENDER_NODE=/dev/dri/renderD...")
 	}
 	var stat unix.Stat_t
 	if err := unix.Stat(path, &stat); err != nil {
@@ -202,7 +202,7 @@ func TestAllocRendererSteadyFrame(t *testing.T) {
 }
 
 // BenchmarkRendererSteadyFrame profiles the TestAllocRendererSteadyFrame
-// cycle; it needs NEFERGUI_RENDER_NODE.
+// cycle; it needs RENDER_NODE.
 func BenchmarkRendererSteadyFrame(b *testing.B) {
 	step := steadyFrame(b)
 	b.ReportAllocs()

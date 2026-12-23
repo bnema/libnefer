@@ -1,5 +1,5 @@
 // Package ui owns the immediate-mode frame tree, controls, editors, input
-// routing and the Renderer behind the public nefergui facade.
+// routing and the Renderer behind the public gui facade.
 package ui
 
 import (
@@ -402,7 +402,7 @@ func (n Node) Footer(options ...ContainerOption) Node {
 	return n.child("footer", "contentinfo", options)
 }
 
-// Diagnostics returns a copy of frame diagnostics (populated with -tags nefergui_debug).
+// Diagnostics returns a copy of frame diagnostics (populated with -tags gui_debug).
 func (f *Frame) Diagnostics() []string { return append([]string(nil), f.diagnostics...) }
 
 // Size is the logical surface size this frame is laid out against.
@@ -414,7 +414,7 @@ func (f *Frame) Size() (width, height float64) { return f.width, f.height }
 // width, height and margin. Rect is valid only on a direct child of Stack
 // or Layer;
 // elsewhere it is ignored, keeping normal flex and block layout, and debug
-// builds (-tags nefergui_debug) report it through Frame.Diagnostics.
+// builds (-tags gui_debug) report it through Frame.Diagnostics.
 func (n Node) Rect(x, y, w, h float64) Node {
 	if !n.check() {
 		return n

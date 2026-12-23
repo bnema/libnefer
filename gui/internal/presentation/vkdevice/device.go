@@ -68,7 +68,7 @@ func Open(main Identity) (_ *Device, err error) {
 	var v *Validation
 	var layer, extension []byte
 	var layerPtr, extensionPtr *byte
-	if os.Getenv("NEFERGUI_VULKAN_VALIDATION") == "1" {
+	if os.Getenv("GUI_VULKAN_VALIDATION") == "1" {
 		v = &Validation{}
 		if _, _, err = v.enabled(); err != nil {
 			return nil, err

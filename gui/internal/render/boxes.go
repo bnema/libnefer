@@ -15,7 +15,7 @@ import (
 // and leave gaps between neighbours.
 
 // boxFace is the atlas face of drawn characters; no font has this ID.
-const boxFace = "nefergui:box"
+const boxFace = "gui:box"
 
 func isBox(r rune) bool { return r >= 0x2500 && r <= 0x259f }
 

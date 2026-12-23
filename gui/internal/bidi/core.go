@@ -899,7 +899,7 @@ func (p *paragraph) getLevels(linebreaks []int) []level {
 // The linebreaks array must include at least one value. The values must be
 // in strictly increasing order (no duplicates) between 1 and the length of
 // the text, inclusive. The last value must be the length of the text.
-// nefergui: retain upstream L2 helper for differential conformance checks.
+// gui: retain upstream L2 helper for differential conformance checks.
 func (p *paragraph) getReordering(linebreaks []int) []int {
 	return computeMultilineReordering(p.getLevels(linebreaks), linebreaks)
 }
@@ -1001,7 +1001,7 @@ func validateTypes(types []Class) error {
 	}
 	for i, t := range types[:len(types)-1] {
 		if t == B {
-			// nefergui: staticcheck ST1005 requires lowercase error strings.
+			// gui: staticcheck ST1005 requires lowercase error strings.
 			return fmt.Errorf("b type before end of paragraph at index: %d", i)
 		}
 	}

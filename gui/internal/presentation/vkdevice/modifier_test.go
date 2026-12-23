@@ -31,9 +31,9 @@ func TestModifierIntersection(t *testing.T) {
 }
 
 func TestExportableModifiersHardware(t *testing.T) {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		t.Skip("set NEFERGUI_RENDER_NODE to matching DRM render node")
+		t.Skip("set RENDER_NODE to matching DRM render node")
 	}
 	var stat unix.Stat_t
 	if err := unix.Stat(path, &stat); err != nil {

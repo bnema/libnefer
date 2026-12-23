@@ -6,7 +6,7 @@ import (
 )
 
 // BaseDirection selects the paragraph embedding level. Auto follows P2/P3.
-// nefergui: expose the existing upstream paragraph algorithm's resolved levels.
+// gui: expose the existing upstream paragraph algorithm's resolved levels.
 type BaseDirection uint8
 
 const (
@@ -19,14 +19,14 @@ const (
 // lineBreaks contains strictly increasing, nonempty, rune offsets, ending in len(text).
 // Removed X9 formatting codes receive a convenience level; call Reorder with
 // the same text to omit those codes from the visual indices.
-// nefergui: adapt upstream newParagraph/getLevels for per-line layout consumers.
+// gui: adapt upstream newParagraph/getLevels for per-line layout consumers.
 func Levels(text []rune, base BaseDirection, lineBreaks []int) ([]uint8, error) {
 	levels, _, err := Resolve(text, base, lineBreaks)
 	return levels, err
 }
 
 // Resolve returns the paragraph base level and the resolved levels after L1.
-// nefergui: surface existing levels without copying or reclassifying UAX#9 classes.
+// gui: surface existing levels without copying or reclassifying UAX#9 classes.
 func Resolve(text []rune, base BaseDirection, lineBreaks []int) ([]uint8, uint8, error) {
 	return ResolveInto(nil, text, base, lineBreaks)
 }
@@ -77,13 +77,13 @@ func resolveFull(text []rune, base BaseDirection, lineBreaks []int) ([]uint8, ui
 		case prop.IsOpeningBracket():
 			pairTypes[i] = bpOpen
 			pairValues[i] = r
-			// nefergui: U+2329/232A are canonically equivalent to U+3008/3009.
+			// gui: U+2329/232A are canonically equivalent to U+3008/3009.
 			if r == 0x2329 {
 				pairValues[i] = 0x3008
 			}
 		case prop.IsBracket():
 			pairTypes[i] = bpClose
-			// nefergui: canonicalize close brackets to the opening identifier
+			// gui: canonicalize close brackets to the opening identifier
 			// required by upstream bracketPairer.matchOpener.
 			pairValues[i] = prop.reverseBracket(r)
 			if r == 0x232a {
@@ -102,7 +102,7 @@ func resolveFull(text []rune, base BaseDirection, lineBreaks []int) ([]uint8, ui
 	if err != nil {
 		return nil, 0, err
 	}
-	// nefergui: exercise the upstream L2 entry point as a differential oracle;
+	// gui: exercise the upstream L2 entry point as a differential oracle;
 	// levels below are the same L1 result used by that entry point.
 	_ = p.getReordering(lineBreaks)
 	raw := p.getLevels(lineBreaks)
@@ -135,7 +135,7 @@ func leftToRightOnly(text []rune) bool {
 // formatting characters are excluded from the result. Levels must be the
 // per-line L1 output of Resolve. Consumers may group neighboring indices into
 // shaped runs while preserving the shaper's glyph order within each run.
-// nefergui: reuse upstream multiline L2 rather than infer levels from parity.
+// gui: reuse upstream multiline L2 rather than infer levels from parity.
 func Reorder(text []rune, levels []uint8, breaks []int) ([][]int, error) {
 	if len(text) != len(levels) {
 		return nil, fmt.Errorf("level count mismatch")
@@ -156,7 +156,7 @@ func Reorder(text []rune, levels []uint8, breaks []int) ([][]int, error) {
 		for i, v := range levels[start:end] {
 			lv[i] = level(v)
 		}
-		// nefergui: call upstream's multiline L2 helper to keep its code live.
+		// gui: call upstream's multiline L2 helper to keep its code live.
 		order := computeMultilineReordering(lv, []int{len(lv)})
 		line := make([]int, 0, len(order))
 		for _, i := range order {

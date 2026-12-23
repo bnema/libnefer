@@ -82,7 +82,7 @@ if [[ " ${selected[*]} " == *" gui "* ]]; then
 	else
 		# The tests run from their module directory.
 		[[ $node == /* ]] || node=$PWD/$node
-		export NEFERGUI_RENDER_NODE=$node
+		export RENDER_NODE=$node
 	fi
 fi
 if [[ ${#missing[@]} -gt 0 ]]; then

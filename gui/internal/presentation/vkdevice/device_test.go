@@ -43,9 +43,9 @@ func TestNoCrossGPUFallback(t *testing.T) {
 }
 
 func TestVulkanDeviceHardware(t *testing.T) {
-	path := os.Getenv("NEFERGUI_RENDER_NODE")
+	path := os.Getenv("RENDER_NODE")
 	if path == "" {
-		t.Skip("opt in with NEFERGUI_RENDER_NODE=/dev/dri/renderD... (matching compositor main_device)")
+		t.Skip("opt in with RENDER_NODE=/dev/dri/renderD... (matching compositor main_device)")
 	}
 	var stat unix.Stat_t
 	if err := unix.Stat(path, &stat); err != nil {
