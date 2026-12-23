@@ -1,4 +1,4 @@
-package gui
+package host
 
 import (
 	"errors"
@@ -240,7 +240,7 @@ func TestSurfaceErrWithoutDraw(t *testing.T) {
 	h.s.Configure(800, 600)
 	err := h.s.Err()
 	require.ErrorIs(t, err, boom)
-	assert.ErrorContains(t, err, "gui: renderer:")
+	assert.ErrorContains(t, err, "host: renderer:")
 	assert.Nil(t, h.s.Renderer())
 	assert.Equal(t, err, h.s.Draw())
 }

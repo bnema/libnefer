@@ -26,7 +26,7 @@ packages:
   bnema.dev/libnefer/gui/host:
     config:
       dir: host
-      pkgname: gui
+      pkgname: host
       filename: '{{.InterfaceName | snakecase}}_mock_test.go'
     interfaces:
       wlSurface:
@@ -37,7 +37,7 @@ packages:
       Hosted:
         config:
           dir: mocks
-          pkgname: guimocks
+          pkgname: hostmocks
           filename: hosted_mock.go
   # Editor ports: same-package mocks in test files.
   bnema.dev/libnefer/gui/internal/edit:

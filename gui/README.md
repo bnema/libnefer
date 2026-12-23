@@ -43,7 +43,7 @@ r.Released(buffer) // when out.ReleaseFD becomes readable
 
 ## Hosting on a Wayland surface
 
-`bnema.dev/libnefer/gui/host` (package name `gui`) hosts a `Renderer` on a `wayland` surface: it builds the renderer from dmabuf feedback, presents on frame callbacks, releases buffers and forwards input, the cursor and the input region. It is the only package here that imports `wayland`; programs that do not import it build without any Wayland code. The loop runs on one owner goroutine:
+`bnema.dev/libnefer/gui/host` (package name `host`) hosts a `Renderer` on a `wayland` surface: it builds the renderer from dmabuf feedback, presents on frame callbacks, releases buffers and forwards input, the cursor and the input region. It is the only package here that imports `wayland`; programs that do not import it build without any Wayland code. The loop runs on one owner goroutine:
 
 ```go
 conn, err := wayland.Connect(ctx, "")
@@ -55,9 +55,9 @@ surf, err := conn.NewLayerSurface(wayland.LayerConfig{Level: wayland.LayerTop, W
 if err != nil {
 	return fmt.Errorf("layer surface: %w", err)
 }
-s := gui.NewSurface(conn, surf, gui.Config{InputRegion: true}, &model, view)
+s := host.NewSurface(conn, surf, host.Config{InputRegion: true}, &model, view)
 defer s.Close()
-router := gui.NewRouter(app) // app: a wayland.Handler for the events no surface takes
+router := host.NewRouter(app) // app: a wayland.Handler for the events no surface takes
 router.Add(s)
 for {
 	select {
@@ -76,7 +76,7 @@ for {
 }
 ```
 
-`gui.Config` hooks (`OnPointer`, `OnKey`, `OnInput`) let the app see or consume events first; `Surface.SetZoom` scales the view. Hosted surfaces watch their release eventfds under ids with the surface ID in the high 32 bits, so ids an app passes to `Conn.WatchFD` itself must fit in 32 bits: `Router` sends those to the app and drops unknown high-bit ids. Apps with their own build path can use the converters (`gui.PointerInput`, `gui.KeyInput`, `gui.Cursor`, ...) alone.
+`host.Config` hooks (`OnPointer`, `OnKey`, `OnInput`) let the app see or consume events first; `Surface.SetZoom` scales the view. Hosted surfaces watch their release eventfds under ids with the surface ID in the high 32 bits, so ids an app passes to `Conn.WatchFD` itself must fit in 32 bits: `Router` sends those to the app and drops unknown high-bit ids. Apps with their own build path can use the converters (`host.PointerInput`, `host.KeyInput`, `host.Cursor`, ...) alone.
 
 ## Testing views
 

@@ -4,8 +4,8 @@
 //
 // NeferGUI draws and libnefer/wayland owns the Wayland window. NeferGUI imports
 // no Wayland library; bnema.dev/libnefer/gui/host hosts the renderer on the
-// window: gui.Surface builds it, presents frames and forwards input, and
-// gui.Router sends each event to it and the rest to this program.
+// window: host.Surface builds it, presents frames and forwards input, and
+// host.Router sends each event to it and the rest to this program.
 //
 // Everything runs on one owner goroutine: the loop in run waits for a wake-up,
 // calls Conn.Dispatch, then Surface.Draw.
@@ -22,7 +22,7 @@ import (
 	"syscall"
 
 	"bnema.dev/libnefer/gui"
-	gui "bnema.dev/libnefer/gui/host"
+	"bnema.dev/libnefer/gui/host"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -34,7 +34,7 @@ var stylesheet []byte
 type demo struct {
 	wayland.NopHandler // methods this program does not need
 
-	s             *gui.Surface[Model]
+	s             *host.Surface[Model]
 	frames, shown int // -frames limit and frames acknowledged so far
 	done          bool
 	err           error
@@ -82,8 +82,8 @@ func run(ctx context.Context, frames int) (err error) {
 	if err != nil {
 		return fmt.Errorf("window: %w", err)
 	}
-	d.s = gui.NewSurface(conn, surf, gui.Config{Renderer: nefergui.RendererConfig{Styles: styles}}, model, app)
-	router := gui.NewRouter(d)
+	d.s = host.NewSurface(conn, surf, host.Config{Renderer: nefergui.RendererConfig{Styles: styles}}, model, app)
+	router := host.NewRouter(d)
 	router.Add(d.s)
 
 	for !d.done {

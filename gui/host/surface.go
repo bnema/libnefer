@@ -1,4 +1,4 @@
-package gui
+package host
 
 import (
 	"errors"
@@ -173,7 +173,7 @@ func (s *Surface[T]) FDReady(id uint64) {
 		return
 	}
 	if err := s.r.Released(id & 0xffffffff); err != nil {
-		s.fail(fmt.Errorf("gui: release buffer %d: %w", id&0xffffffff, err))
+		s.fail(fmt.Errorf("host: release buffer %d: %w", id&0xffffffff, err))
 	}
 }
 
@@ -236,7 +236,7 @@ func (s *Surface[T]) input() {
 func (s *Surface[T]) setCursor(c wayland.CursorShape) {
 	s.sent = c
 	if err := s.cursor.SetCursor(c); err != nil {
-		s.fail(fmt.Errorf("gui: cursor: %w", err))
+		s.fail(fmt.Errorf("host: cursor: %w", err))
 	}
 }
 
@@ -256,7 +256,7 @@ func (s *Surface[T]) inputRegion() {
 		region = s.region
 	}
 	if err := s.surf.SetInputRegion(region); err != nil {
-		s.fail(fmt.Errorf("gui: input region: %w", err))
+		s.fail(fmt.Errorf("host: input region: %w", err))
 	}
 }
 
@@ -279,7 +279,7 @@ func (s *Surface[T]) Draw() error {
 	if s.canPresent {
 		ok, err := s.render(&s.out)
 		if err != nil {
-			s.fail(fmt.Errorf("gui: render: %w", err))
+			s.fail(fmt.Errorf("host: render: %w", err))
 			return s.err
 		}
 		s.stalled = !ok
@@ -336,11 +336,11 @@ func (s *Surface[T]) setup() bool {
 		return false
 	}
 	if err := s.dropRenderer(); err != nil {
-		s.fail(fmt.Errorf("gui: drop renderer: %w", err))
+		s.fail(fmt.Errorf("host: drop renderer: %w", err))
 	}
 	r, render, err := s.newRenderer(RendererConfig(fb, s.cfg.Renderer))
 	if err != nil {
-		s.fail(fmt.Errorf("gui: renderer: %w", err))
+		s.fail(fmt.Errorf("host: renderer: %w", err))
 		return false
 	}
 	s.r, s.render, s.fb = r, render, fb.Clone() // Feedback storage is reused
@@ -407,20 +407,20 @@ func (s *Surface[T]) present() error {
 	out := &s.out
 	for _, rt := range out.Retired {
 		if err := s.conn.UnwatchFD(rt.ReleaseFD); err != nil {
-			return fmt.Errorf("gui: unwatch retired buffer %d: %w", rt.Buffer, err)
+			return fmt.Errorf("host: unwatch retired buffer %d: %w", rt.Buffer, err)
 		}
 		delete(s.live, rt.Buffer)
 		if err := s.surf.DestroyBuffer(rt.Buffer); err != nil {
-			return fmt.Errorf("gui: destroy retired buffer %d: %w", rt.Buffer, err)
+			return fmt.Errorf("host: destroy retired buffer %d: %w", rt.Buffer, err)
 		}
 		// A buffer's release timeline is imported under the buffer's id.
 		if err := s.surf.DestroyTimeline(rt.Buffer); err != nil {
-			return fmt.Errorf("gui: destroy retired timeline %d: %w", rt.Buffer, err)
+			return fmt.Errorf("host: destroy retired timeline %d: %w", rt.Buffer, err)
 		}
 	}
 	if out.NewBuffer {
 		if out.Buffer >= 1<<32 {
-			return fmt.Errorf("gui: buffer id %d does not fit the 32-bit watch id", out.Buffer)
+			return fmt.Errorf("host: buffer id %d does not fit the 32-bit watch id", out.Buffer)
 		}
 		s.buf = wayland.Buffer{
 			Width: out.Width, Height: out.Height, FourCC: out.FourCC, Modifier: out.Modifier,
@@ -430,22 +430,22 @@ func (s *Surface[T]) present() error {
 			s.buf.Planes[i] = wayland.Plane{FD: p.FD, Offset: p.Offset, Stride: p.Stride}
 		}
 		if err := s.surf.ImportBuffer(out.Buffer, &s.buf); err != nil {
-			return fmt.Errorf("gui: import buffer: %w", err)
+			return fmt.Errorf("host: import buffer: %w", err)
 		}
 		if err := s.conn.WatchFD(out.ReleaseFD, s.watchID(out.Buffer)); err != nil {
-			return fmt.Errorf("gui: watch release fd: %w", err)
+			return fmt.Errorf("host: watch release fd: %w", err)
 		}
 		s.live[out.Buffer] = out.ReleaseFD
 	}
 	if out.NewTimelines {
 		if !s.haveAcquire { // one acquire timeline per renderer
 			if err := s.surf.ImportTimeline(out.Acquire.ID, out.Acquire.FD); err != nil {
-				return fmt.Errorf("gui: import acquire timeline: %w", err)
+				return fmt.Errorf("host: import acquire timeline: %w", err)
 			}
 			s.haveAcquire = true
 		}
 		if err := s.surf.ImportTimeline(out.Release.ID, out.Release.FD); err != nil {
-			return fmt.Errorf("gui: import release timeline: %w", err)
+			return fmt.Errorf("host: import release timeline: %w", err)
 		}
 	}
 	s.damage = s.damage[:0]
@@ -462,7 +462,7 @@ func (s *Surface[T]) present() error {
 		Opaque:          !s.cfg.Renderer.Transparent,
 	}
 	if err := s.surf.Present(&s.pres); err != nil {
-		return fmt.Errorf("gui: present: %w", err)
+		return fmt.Errorf("host: present: %w", err)
 	}
 	s.canPresent = false
 	return nil

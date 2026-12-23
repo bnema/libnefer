@@ -1,14 +1,14 @@
 // Command layer shows a wlr-layer-shell surface with a counter button: the
 // smallest end-to-end use of wayland (Wayland client) and NeferGUI
-// (renderer), hosted by gui/host. gui.Surface builds the renderer,
-// presents frames and forwards input; gui.Router sends each event to it and
+// (renderer), hosted by gui/host. host.Surface builds the renderer,
+// presents frames and forwards input; host.Router sends each event to it and
 // the rest to this program's handler.
 //
 // Everything runs on one owner goroutine: the loop in run waits for a wake-up,
 // calls Conn.Dispatch, then Surface.Draw.
 //
 // Only the button takes pointer input: the view stages its rectangle with
-// Frame.SetInputRects and gui.Config.InputRegion forwards it to the
+// Frame.SetInputRects and host.Config.InputRegion forwards it to the
 // compositor, so the rest of the surface is click-through.
 //
 // With -frames N the program redraws continuously and exits after N frames
@@ -26,7 +26,7 @@ import (
 	"syscall"
 
 	nefergui "bnema.dev/libnefer/gui"
-	gui "bnema.dev/libnefer/gui/host"
+	"bnema.dev/libnefer/gui/host"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -70,7 +70,7 @@ func view(f *nefergui.Frame, m *model) {
 type app struct {
 	wayland.NopHandler // methods this program does not need
 
-	s             *gui.Surface[model]
+	s             *host.Surface[model]
 	frames, shown int // -frames limit and frames acknowledged so far
 	done          bool
 	err           error
@@ -112,12 +112,12 @@ func run(ctx context.Context, frames int, logPointer bool) (err error) {
 	if err != nil {
 		return fmt.Errorf("layer surface: %w", err)
 	}
-	cfg := gui.Config{InputRegion: true}
+	cfg := host.Config{InputRegion: true}
 	if logPointer {
 		cfg.OnPointer = logEnterLeave
 	}
-	a.s = gui.NewSurface(conn, surf, cfg, &model{}, view)
-	router := gui.NewRouter(a)
+	a.s = host.NewSurface(conn, surf, cfg, &model{}, view)
+	router := host.NewRouter(a)
 	router.Add(a.s)
 
 	for !a.done {

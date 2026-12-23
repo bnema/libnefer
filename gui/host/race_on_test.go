@@ -1,5 +1,5 @@
 //go:build race
 
-package gui
+package host
 
 const raceEnabled = true

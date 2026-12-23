@@ -17,8 +17,8 @@
 // waits for them. It never prints anything typed.
 //
 // All logic runs on the owner goroutine, inside or right after Conn.Dispatch.
-// The lock needs one surface per output: each is a gui.Surface with its own
-// renderer, and one gui.Router feeds them all.
+// The lock needs one surface per output: each is a host.Surface with its own
+// renderer, and one host.Router feeds them all.
 package main
 
 import (
@@ -32,7 +32,7 @@ import (
 	"time"
 
 	nefergui "bnema.dev/libnefer/gui"
-	gui "bnema.dev/libnefer/gui/host"
+	"bnema.dev/libnefer/gui/host"
 	"bnema.dev/libnefer/wayland"
 )
 
@@ -57,14 +57,14 @@ func view(f *nefergui.Frame, m *model) {
 // screen is the lock surface of one output.
 type screen struct {
 	output uint32 // wl_output registry name (Output.Global)
-	s      *gui.Surface[model]
+	s      *host.Surface[model]
 }
 
 type app struct {
 	wayland.NopHandler
 
 	conn    *wayland.Conn
-	router  *gui.Router
+	router  *host.Router
 	lock    *wayland.Lock
 	secret  *wayland.SecretBuffer
 	model   model
@@ -89,7 +89,7 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("connect: %w", err)
 	}
 	a := &app{conn: conn}
-	a.router = gui.NewRouter(a)
+	a.router = host.NewRouter(a)
 	a.secret = wayland.NewSecretBuffer(256)
 	a.model.secret = a.secret
 	// Shutdown order: wipe the secret, close the connection (this drops its
@@ -172,7 +172,7 @@ func (a *app) addScreen(output uint32) error {
 	if err != nil {
 		return fmt.Errorf("lock surface: %w", err)
 	}
-	s := gui.NewSurface(a.conn, surf, gui.Config{OnKey: a.key}, &a.model, view)
+	s := host.NewSurface(a.conn, surf, host.Config{OnKey: a.key}, &a.model, view)
 	a.router.Add(s)
 	a.screens = append(a.screens, screen{output: output, s: s})
 	return nil

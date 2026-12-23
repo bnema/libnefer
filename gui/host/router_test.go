@@ -1,4 +1,4 @@
-package gui
+package host
 
 import (
 	"errors"
@@ -7,16 +7,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
-	guimocks "bnema.dev/libnefer/gui/mocks"
+	hostmocks "bnema.dev/libnefer/gui/mocks"
 	"bnema.dev/libnefer/wayland"
 	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 // routerSetup hosts surfaces 1 and 2 behind a mocked app handler. Every mock
 // fails the test on a call it does not expect.
-func routerSetup(t *testing.T) (*Router, *waylandmocks.MockHandler, *guimocks.MockHosted, *guimocks.MockHosted) {
+func routerSetup(t *testing.T) (*Router, *waylandmocks.MockHandler, *hostmocks.MockHosted, *hostmocks.MockHosted) {
 	app := waylandmocks.NewMockHandler(t)
-	a, b := guimocks.NewMockHosted(t), guimocks.NewMockHosted(t)
+	a, b := hostmocks.NewMockHosted(t), hostmocks.NewMockHosted(t)
 	a.EXPECT().ID().Return(1).Maybe()
 	b.EXPECT().ID().Return(2).Maybe()
 	r := NewRouter(app)
@@ -112,7 +112,7 @@ func TestRouterAppOnlyEvents(t *testing.T) {
 
 func TestRouterAddRemove(t *testing.T) {
 	r, app, a, _ := routerSetup(t)
-	a2 := guimocks.NewMockHosted(t)
+	a2 := hostmocks.NewMockHosted(t)
 	a2.EXPECT().ID().Return(1).Maybe()
 	r.Add(a2) // same id: replaces a
 	assert.Len(t, r.hosted, 2)
@@ -131,7 +131,7 @@ func TestRouterAddRemove(t *testing.T) {
 func TestAllocRouter(t *testing.T) {
 	skipUnderRace(t)
 	r, app, a, b := routerSetup(t)
-	for _, h := range []*guimocks.MockHosted{a, b} {
+	for _, h := range []*hostmocks.MockHosted{a, b} {
 		h.EXPECT().Frame().Maybe()
 		h.EXPECT().Pointer(mock.Anything).Maybe()
 		h.EXPECT().Key(mock.Anything).Maybe()

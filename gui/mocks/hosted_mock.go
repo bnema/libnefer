@@ -2,7 +2,7 @@
 // github.com/vektra/mockery
 // template: testify
 
-package guimocks
+package hostmocks
 
 import (
 	"bnema.dev/libnefer/wayland"
