@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 func TestResize(t *testing.T) {

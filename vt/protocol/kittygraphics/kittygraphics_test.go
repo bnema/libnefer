@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"testing"
 
-	"bnema.dev/vev-vt/graphics"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 func apc(header, payload string) []byte {

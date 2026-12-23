@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/graphics"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 //go:embed testdata/pngsuite-exif2c08.png.b64

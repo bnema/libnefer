@@ -1,8 +1,8 @@
 package vt
 
 import (
-	renderer "bnema.dev/vev-vt/core"
-	"bnema.dev/vev-vt/protocol/kittygraphics"
+	renderer "bnema.dev/libnefer/vt/core"
+	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 )
 
 type screenState struct {

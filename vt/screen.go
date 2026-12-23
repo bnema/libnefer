@@ -3,8 +3,8 @@ package vt
 import (
 	"unicode/utf8"
 
-	renderer "bnema.dev/vev-vt/core"
-	"bnema.dev/vev-vt/protocol/kittygraphics"
+	renderer "bnema.dev/libnefer/vt/core"
+	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 )
 
 // maxEscapeBufferLen must stay large enough for OSC 52 clipboard payloads

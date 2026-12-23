@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 func TestHistoryBoundsRetainedLogicalBytes(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"io"
 	"sync"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 // ErrHistoryCorrupt reports corruption of an internally compressed sealed page.

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 	"github.com/stretchr/testify/require"
 )
 

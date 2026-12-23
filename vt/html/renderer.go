@@ -5,7 +5,7 @@ import (
 	"math"
 	"unicode/utf8"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 type Renderer struct {

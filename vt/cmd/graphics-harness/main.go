@@ -9,8 +9,8 @@ import (
 	"image/png"
 	"os"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/internal/graphicsharness"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/internal/graphicsharness"
 )
 
 func main() {

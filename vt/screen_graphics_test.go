@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"bnema.dev/vev-vt/graphics"
-	"bnema.dev/vev-vt/protocol/kittygraphics"
+	"bnema.dev/libnefer/vt/graphics"
+	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 	"github.com/stretchr/testify/require"
 )
 

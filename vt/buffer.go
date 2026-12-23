@@ -1,6 +1,6 @@
 package vt
 
-import renderer "bnema.dev/vev-vt/core"
+import renderer "bnema.dev/libnefer/vt/core"
 
 // buffer owns the visible VT grid and the physical-row boundaries needed to
 // reconstruct logical lines. History deliberately is not part of this type:

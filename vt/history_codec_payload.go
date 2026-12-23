@@ -3,7 +3,7 @@ package vt
 import (
 	"encoding/binary"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 func appendHistoryPayload(dst []byte, value renderer.CellPayload) []byte {

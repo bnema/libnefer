@@ -1,6 +1,6 @@
 package ansi
 
-import "bnema.dev/vev-vt/core"
+import "bnema.dev/libnefer/vt/core"
 
 type RGB = core.RGB
 type StyleAttrs = core.StyleAttrs

@@ -9,7 +9,7 @@ or sessions.
 ## Choose limits
 
 Your application chooses the budget and passes it in `HistoryConfig`.
-vev-vt provides no default byte or line budget. It only measures the stored
+`vt` provides no default byte or line budget. It only measures the stored
 history and removes the oldest lines when a supplied limit is reached.
 The PTY transports terminal bytes; the application's history policy is separate.
 

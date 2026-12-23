@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 // Frame is an alias for the frontend-neutral terminal grid. ANSI rendering

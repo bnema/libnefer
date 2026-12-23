@@ -1,8 +1,8 @@
 package vt
 
 import (
-	"bnema.dev/vev-vt/graphics"
-	"bnema.dev/vev-vt/protocol/kittygraphics"
+	"bnema.dev/libnefer/vt/graphics"
+	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 )
 
 // screenGraphicsState owns the protocol adapter and scene for one VT screen

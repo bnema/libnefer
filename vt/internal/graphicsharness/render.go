@@ -1,6 +1,6 @@
 // Package graphicsharness provides a headless reference compositor for
 // inspecting graphics snapshots during development. It is intentionally
-// internal: vev-vt remains renderer-neutral in its public API.
+// internal: vt remains renderer-neutral in its public API.
 package graphicsharness
 
 import (
@@ -11,7 +11,7 @@ import (
 	"image/png"
 	"math/bits"
 
-	"bnema.dev/vev-vt/graphics"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 const maxCanvasPixels = uint64(64 << 20)

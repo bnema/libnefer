@@ -3,7 +3,7 @@ package browser_test
 import (
 	"testing"
 
-	"bnema.dev/vev-vt/html/browser"
+	"bnema.dev/libnefer/vt/html/browser"
 )
 
 func TestExternalBrowserConsumerUsesEmbeddedRuntimeAndNeutralEvents(t *testing.T) {

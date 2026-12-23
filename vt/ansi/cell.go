@@ -1,9 +1,9 @@
 package ansi
 
-import "bnema.dev/vev-vt/core"
+import "bnema.dev/libnefer/vt/core"
 
 // Cell is an alias for the frontend-neutral core model. New code should import
-// bnema.dev/vev-vt/core when it needs the model directly.
+// bnema.dev/libnefer/vt/core when it needs the model directly.
 type Cell = core.Cell
 
 var BlankCell = core.BlankCell

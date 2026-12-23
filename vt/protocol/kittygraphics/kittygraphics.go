@@ -6,7 +6,7 @@ import (
 	"sort"
 	"sync"
 
-	"bnema.dev/vev-vt/graphics"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 var (

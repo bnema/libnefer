@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"bnema.dev/vev-vt/core"
-	htmlrenderer "bnema.dev/vev-vt/html"
+	"bnema.dev/libnefer/vt/core"
+	htmlrenderer "bnema.dev/libnefer/vt/html"
 )
 
 func TestExternalHTMLConsumerUsesOnlyCore(t *testing.T) {

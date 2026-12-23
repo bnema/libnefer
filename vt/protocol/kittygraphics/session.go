@@ -10,7 +10,7 @@ import (
 	"math/big"
 	"strconv"
 
-	"bnema.dev/vev-vt/graphics"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 type placementKey struct {

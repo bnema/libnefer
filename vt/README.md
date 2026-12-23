@@ -1,4 +1,4 @@
-# vev-vt
+# vt
 
 A Go library for reading terminal output and keeping track of what should appear
 on screen. It powers [vev](https://github.com/bnema/vev).
@@ -10,14 +10,14 @@ The `html` package prepares typed browser updates, and `html/browser` provides a
 safe interactive DOM adapter without owning transport or terminal-input policy.
 
 This library does **not** start processes or manage a PTY. Your application does
-that and passes the output to vev-vt.
+that and passes the output to `vt`.
 
 ## Install
 
 Requires Go 1.27 or newer.
 
 ```sh
-go get bnema.dev/vev-vt
+go get bnema.dev/libnefer/vt
 ```
 
 **Alpha software:** APIs and saved-history formats can change between versions.
@@ -31,7 +31,7 @@ package main
 import (
     "fmt"
 
-    vt "bnema.dev/vev-vt"
+    vt "bnema.dev/libnefer/vt"
 )
 
 func main() {
@@ -55,7 +55,7 @@ arrives.
 Scrollback is the text that has moved above the visible screen.
 
 ```go
-// Your application chooses these limits; vev-vt has no default budget.
+// Your application chooses these limits; `vt` has no default budget.
 config := vt.HistoryConfig{
     MaxBytes: 20_000_000, // At most 20 MB of history data.
     MaxRows:  5_000,      // Optional: also keep at most 5,000 lines.
@@ -63,7 +63,7 @@ config := vt.HistoryConfig{
 screen := vt.NewScreenWithHistory(80, 24, config)
 ```
 
-vev-vt enforces the limits your application supplies. The PTY transports bytes;
+`vt` enforces the limits your application supplies. The PTY transports bytes;
 it does not store scrollback. The oldest lines are removed when a supplied limit
 is reached. Limits apply to each
 screen separately and exclude the visible screen. The byte limit measures
@@ -86,12 +86,12 @@ optional compression during idle time.
 
 | Package | Use it for |
 | --- | --- |
-| `vev-vt` | Parse terminal output, read the screen and manage history. |
-| `vev-vt/core` | Work with cells, styles and writable grids. |
-| `vev-vt/ansi` | Render a screen or grid as ANSI terminal output. |
-| `vev-vt/html` | Prepare transactional browser updates, structural CSS and terminal themes. |
-| `vev-vt/html/browser` | Embed the DOM runtime and decode neutral browser events. |
-| `vev-vt/graphics` | Read supported terminal images and their positions. |
+| `vt` | Parse terminal output, read the screen and manage history. |
+| `vt/core` | Work with cells, styles and writable grids. |
+| `vt/ansi` | Render a screen or grid as ANSI terminal output. |
+| `vt/html` | Prepare transactional browser updates, structural CSS and terminal themes. |
+| `vt/html/browser` | Embed the DOM runtime and decode neutral browser events. |
+| `vt/graphics` | Read supported terminal images and their positions. |
 
 [Supported image features →](docs/graphics.md)
 
@@ -174,7 +174,7 @@ Playwright 1.62.1 and its Chromium, Firefox, and WebKit revisions are pinned by
 `package-lock.json`. The matching Playwright container provides the reproducible
 fallback when host libraries cannot run one of those browser builds. Production
 Go packages retain the module's standard-library-only dependency boundary apart
-from `vev-vt/core`.
+from `vt/core`.
 
 [Storage benchmarks and design decisions →](docs/storage-optimization.md)
 

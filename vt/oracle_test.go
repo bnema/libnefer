@@ -15,11 +15,11 @@ import (
 	"strings"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/ansi"
-	core "bnema.dev/vev-vt/core"
-	"bnema.dev/vev-vt/graphics"
-	"bnema.dev/vev-vt/html"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/ansi"
+	core "bnema.dev/libnefer/vt/core"
+	"bnema.dev/libnefer/vt/graphics"
+	"bnema.dev/libnefer/vt/html"
 )
 
 // The differential oracle drives seeded terminal workloads through the public

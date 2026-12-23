@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-vev-vt supports a subset of the Kitty graphics protocol for static images sent
+`vt` supports a subset of the Kitty graphics protocol for static images sent
 directly through terminal output, including the form used by:
 
 ```sh

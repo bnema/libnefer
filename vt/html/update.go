@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 // UpdateSchemaVersion identifies the browser update contract.

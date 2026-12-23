@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 func damageKinds(d []renderer.Damage) []renderer.DamageKind {

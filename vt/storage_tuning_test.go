@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"testing"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 func TestHistoryTailPreallocationFollowsGeometry(t *testing.T) {

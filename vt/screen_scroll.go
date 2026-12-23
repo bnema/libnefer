@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"math"
 
-	renderer "bnema.dev/vev-vt/core"
-	"bnema.dev/vev-vt/graphics"
+	renderer "bnema.dev/libnefer/vt/core"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 // index moves to the next physical row, scrolling the region when the cursor

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 // Theme contains generic terminal colors. Consumers can override the same CSS

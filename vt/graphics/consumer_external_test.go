@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"bnema.dev/vev-vt/graphics"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 func TestExternalConsumerCanBuildAndReadImmutableScene(t *testing.T) {

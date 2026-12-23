@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 func (s *Screen) consumeCSI(data []byte) (consumed int, partial bool) {

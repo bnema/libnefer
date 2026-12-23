@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/ansi"
 )
 
 func TestBidirectionalScrollReplay(t *testing.T) {

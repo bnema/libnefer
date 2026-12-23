@@ -1,8 +1,8 @@
 package vt
 
 import (
-	renderer "bnema.dev/vev-vt/core"
-	"bnema.dev/vev-vt/graphics"
+	renderer "bnema.dev/libnefer/vt/core"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 // CursorSnapshot is the cursor state captured with a visible screen snapshot.

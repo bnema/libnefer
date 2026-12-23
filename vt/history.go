@@ -6,7 +6,7 @@ import (
 	"math"
 	"slices"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 // ErrHistoryRowTooLarge is returned when one row cannot fit within the

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 const (

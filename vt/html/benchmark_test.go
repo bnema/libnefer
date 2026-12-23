@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 func BenchmarkRenderer(b *testing.B) {

@@ -3,7 +3,7 @@ package vt
 import (
 	"testing"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 // OnLineEvicted callers may retain the slice: successive evictions must not

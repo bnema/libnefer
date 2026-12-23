@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"strconv"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 func findSafeScroll(frame CellSource, damage []Damage) (Damage, bool) {

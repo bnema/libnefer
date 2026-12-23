@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 // genericSource hides the concrete core.Frame type so the renderer must use

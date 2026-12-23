@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 	"github.com/stretchr/testify/require"
 )
 

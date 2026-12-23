@@ -3,7 +3,7 @@ package vt
 import (
 	"testing"
 
-	renderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt/ansi"
 )
 
 func TestZshAutosuggestionRepaintEmitsForwardDamage(t *testing.T) {

@@ -3,8 +3,8 @@ package vt_test
 import (
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/core"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/core"
 )
 
 func TestExternalLineEvictionCallbackReceivesStableCopy(t *testing.T) {

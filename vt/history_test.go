@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	renderer "bnema.dev/vev-vt/core"
+	renderer "bnema.dev/libnefer/vt/core"
 )
 
 func requireHistoryAppend(t testing.TB, history *History, row []renderer.Cell) {

@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/ansi"
-	"bnema.dev/vev-vt/core"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/libnefer/vt/core"
 )
 
 func TestExternalANSIConsumesScreenCellSource(t *testing.T) {

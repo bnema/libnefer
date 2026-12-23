@@ -3,7 +3,7 @@ package vt
 import (
 	"math"
 
-	"bnema.dev/vev-vt/core"
+	"bnema.dev/libnefer/vt/core"
 )
 
 // MeasureHistoryBlob scans resource declarations without allocating. It is a

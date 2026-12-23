@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/core"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/core"
 )
 
 func TestExternalScreenParserPreservesPublicTerminalModel(t *testing.T) {

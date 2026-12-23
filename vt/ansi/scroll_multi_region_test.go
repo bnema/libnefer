@@ -3,9 +3,9 @@ package ansi_test
 import (
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/ansi"
-	core "bnema.dev/vev-vt/core"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/ansi"
+	core "bnema.dev/libnefer/vt/core"
 )
 
 // Two scroll regions in one damage batch cannot be expressed as one scroll

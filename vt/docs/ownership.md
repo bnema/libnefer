@@ -70,7 +70,7 @@ existing rune-based text behavior.
 
 ## Stability and dependencies
 
-vev-vt is v0.x software. APIs and saved-history formats may change without
+`vt` is v0.x software. APIs and saved-history formats may change without
 compatibility adapters. Check the history guide before updating an application
 that persists terminal state.
 

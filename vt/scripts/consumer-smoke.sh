@@ -11,13 +11,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/consumer"
 cat >"$tmp/consumer/go.mod" <<EOF
-module example.com/vev-vt-consumer
+module example.com/vt-consumer
 
 go 1.27
 
-require bnema.dev/vev-vt v0.0.0
+require bnema.dev/libnefer/vt v0.0.0
 
-replace bnema.dev/vev-vt => $root
+replace bnema.dev/libnefer/vt => $root
 EOF
 cat >"$tmp/consumer/main.go" <<'EOF'
 package main
@@ -26,8 +26,8 @@ import (
 	"fmt"
 	"os"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/ansi"
 )
 
 func main() {

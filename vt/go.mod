@@ -1,4 +1,4 @@
-module bnema.dev/vev-vt
+module bnema.dev/libnefer/vt
 
 go 1.27
 
