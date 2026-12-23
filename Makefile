@@ -2,7 +2,7 @@
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
-MODULES ?= . ai mux vt
+MODULES ?= . ai mux vt wayland
 # Directories with a go.mod that are not checked, such as example modules.
 EXCLUDED_MODULES :=
 $(if $(strip $(MODULES)),,$(error MODULES is empty: nothing to check))

@@ -9,6 +9,7 @@ own and brings only its own dependencies.
 | [`bnema.dev/libnefer/ai`](ai/README.md) | Claude and ChatGPT chat, transcription and OAuth login |
 | [`bnema.dev/libnefer/mux`](mux/README.md) | Building blocks for terminal multiplexers: pane layout, programs on a pseudo-terminal, private local sockets |
 | [`bnema.dev/libnefer/vt`](vt/README.md) | Terminal output parser with screen state, scrollback and ANSI or HTML rendering |
+| [`bnema.dev/libnefer/wayland`](wayland/README.md) | Wayland client toolkit: connection, outputs, surface roles, seat, DMA-BUF presentation and capture |
 
 The control client reads state, runs catalogue actions, injects keyboard,
 pointer and swipe input, and captures screenshots over the session's control
