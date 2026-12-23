@@ -43,6 +43,9 @@ func (s *Surface) PendingFrame() bool { return !s.frameReady }
 // SetSeatErr stands in for a failed wl_seat bind.
 func (c *Conn) SetSeatErr(err error) { c.seatErr = err }
 
+// PostSeatBad stands in for a keymap event whose descriptor cannot be taken.
+func (c *Conn) PostSeatBad() { c.q.post(&event{kind: evSeatBad, a: badKeymapFD}) }
+
 // ClipboardState is a snapshot of the seat's data device state.
 type ClipboardState struct {
 	Device bool   // a wl_data_device exists

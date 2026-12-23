@@ -14,6 +14,20 @@ import (
 	"bnema.dev/libnefer/wayland/internal/secret"
 )
 
+// ErrKeyboard reports that the seat has no usable keyboard: binding wl_seat,
+// creating the keyboard state or loading a keymap failed. After a failed keymap
+// replacement the previous keymap stays in use. These errors reach
+// [Handler.Error]; test them with errors.Is, which also still matches their
+// cause. A compositor without a seat or a keyboard reports nothing.
+var ErrKeyboard = errors.New("wayland: no usable keyboard")
+
+// keyboardError marks err as an [ErrKeyboard] without changing its message.
+type keyboardError struct{ err error }
+
+func (e keyboardError) Error() string        { return e.err.Error() }
+func (e keyboardError) Unwrap() error        { return e.err }
+func (e keyboardError) Is(target error) bool { return target == ErrKeyboard }
+
 // Modifiers is the set of active keyboard modifiers.
 type Modifiers uint8
 

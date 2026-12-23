@@ -198,9 +198,7 @@ func (c *Conn) ensureSeat() {
 		return p
 	})
 	if err != nil {
-		// The seat, keyboard and keymap messages keep the neferclient prefix:
-		// neferafk matches them to detect a lost keyboard.
-		c.seatErr = fmt.Errorf("neferclient: bind wl_seat: %w", err)
+		c.seatErr = keyboardError{fmt.Errorf("wayland: bind wl_seat: %w", err)}
 		return
 	}
 	s.proxy, s.name, s.ver = proxy, g.Name, v
@@ -489,7 +487,7 @@ func (s *Seat) newKeyboard() error {
 	if s.kb == nil {
 		kb, err := newKeyboard(composeLocale())
 		if err != nil {
-			return fmt.Errorf("neferclient: keyboard: %w", err)
+			return keyboardError{fmt.Errorf("wayland: keyboard: %w", err)}
 		}
 		if err = c.armFD(kb.tfd, unix.EPOLL_CTL_ADD, unix.EPOLLIN); err != nil {
 			kb.close()
@@ -543,7 +541,7 @@ func (c *Conn) applySeat(ev *event, h Handler) {
 	}
 	switch ev.kind {
 	case evSeatBad:
-		h.Error(errors.New("neferclient: keymap descriptor unavailable"))
+		h.Error(keyboardError{errors.New("wayland: keymap descriptor unavailable")})
 	case evSeatCaps:
 		s.applyCaps(uint32(ev.a), h)
 	case evPtrEnter, evPtrLeave, evPtrMotion, evPtrButton, evPtrAxis:
@@ -654,12 +652,12 @@ func (s *Seat) applyKeyboard(ev *event, h Handler) {
 		}
 		if ev.a != 1 || ev.flags == 0 || ev.flags > keymapMax {
 			_ = unix.Close(fd)
-			h.Error(fmt.Errorf("neferclient: unsupported keymap format %d or size %d", ev.a, ev.flags))
+			h.Error(keyboardError{fmt.Errorf("wayland: unsupported keymap format %d or size %d", ev.a, ev.flags)})
 			return
 		}
 		before := kb.mods
 		if err := kb.replaceFD(fd, int(ev.flags)); err != nil {
-			h.Error(fmt.Errorf("neferclient: keymap: %w", err))
+			h.Error(keyboardError{fmt.Errorf("wayland: keymap: %w", err)})
 		}
 		if kb.mods != before {
 			h.ModifiersChanged(kb.mods)
