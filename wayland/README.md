@@ -13,7 +13,7 @@ A Wayland client toolkit library for Go: connection, outputs, surface roles, sea
 
 ## Usage
 
-The core package does not render. The `gui` subpackage hosts a [NeferGUI](https://github.com/bnema/nefergui) view on a surface: it builds the renderer from dmabuf feedback, presents on frame callbacks, releases buffers and forwards input and the cursor. Programs that do not import `gui` build without NeferGUI. The loop runs on one owner goroutine:
+The library does not render: the application allocates DMA-BUFs, draws into them and hands them to `Surface.ImportBuffer` and `Surface.Present` with explicit-sync points. The loop runs on one owner goroutine:
 
 ```go
 conn, err := neferclient.Connect(ctx, "")
@@ -25,28 +25,20 @@ surf, err := conn.NewLayerSurface(neferclient.LayerConfig{Level: neferclient.Lay
 if err != nil {
 	return fmt.Errorf("layer surface: %w", err)
 }
-s := gui.NewSurface(conn, surf, gui.Config{InputRegion: true}, &model, view)
-defer s.Close()
-router := gui.NewRouter(app) // app: a neferclient.Handler for the events no surface takes
-router.Add(s)
+defer surf.Close()
 for {
 	select {
 	case <-conn.Wake():
-		if err := conn.Dispatch(router); err != nil {
+		if err := conn.Dispatch(handler); err != nil { // handler: a neferclient.Handler
 			return fmt.Errorf("dispatch: %w", err)
 		}
-	case <-s.Wake(): // the renderer has work (animations, async results)
-	case <-s.Timer(): // a frame waits for a buffer or an animation deadline
 	case <-ctx.Done():
 		return nil
-	}
-	if err := s.Draw(); err != nil {
-		return fmt.Errorf("draw: %w", err)
 	}
 }
 ```
 
-`gui.Config` hooks (`OnPointer`, `OnKey`, `OnInput`) let the app see or consume events first; `Surface.SetZoom` scales the view. Hosted surfaces watch their release eventfds under ids with the surface ID in the high 32 bits, so ids an app passes to `Conn.WatchFD` itself must fit in 32 bits: `Router` sends those to the app and drops unknown high-bit ids. Apps with their own build path can use the converters (`gui.PointerInput`, `gui.KeyInput`, `gui.Cursor`, ...) alone.
+The handler receives `Configure`, after which the surface is presentable, then `Frame` when the next `Present` is allowed. Embed `neferclient.NopHandler` to implement only the methods you need.
 
 ### Popups
 
@@ -83,11 +75,6 @@ func (h *handler) PopupDone(id neferclient.SurfaceID) {
 ```
 
 `Surface.Reposition` moves a mapped popup (`xdg_wm_base` version 3).
-
-- [`examples/layer`](examples/layer): a layer surface with a counter button.
-- [`examples/lock`](examples/lock): a session lock with a masked password field. It is a demo and authenticates nothing; read its header before running it.
-
-Run them against a compositor with `cd examples && go run ./layer`. `make examples-check` builds, vets and lints them; the headless test needs a NeferWL binary: `cd examples && NEFERCLIENT_HEADLESS=/usr/sbin/neferwl go test -run Headless ./...`.
 
 ### Toplevel and output capture
 
