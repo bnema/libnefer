@@ -179,3 +179,7 @@ from `vt/core`.
 [Storage benchmarks and design decisions →](docs/storage-optimization.md)
 
 [Measuring and profiling performance changes →](docs/performance.md)
+
+## License
+
+MIT, see [LICENSE](LICENSE).
