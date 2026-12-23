@@ -8,12 +8,19 @@ cd "$(dirname "$0")/.."
 
 # For each module with integration tests: the command, run from its directory,
 # and how those tests are recognised: "tag <package>" for the ones that exist only
-# with the e2e build tag, or "name <regex>".
-declare -A commands=() live=()
+# with the e2e build tag, or "name <regex>". "with" names a directory that is run
+# along with a module, for a module outside MODULES.
+declare -A commands=() live=() with=()
 commands[.]='CGO_ENABLED=0 go test -tags e2e -count=1 -v ./...'
 live[.]='tag ./...'
 commands[wayland]='CGO_ENABLED=0 go test -count=1 -v ./...'
 live[wayland]='name ^TestHeadless'
+# GPU tests, on the render node exported below.
+commands[gui]='CGO_ENABLED=0 go test -count=1 -v ./...'
+live[gui]='name ^Test(VulkanDeviceHardware|RenderNodeIoctls)$'
+with[gui]=gui/examples
+commands[gui/examples]='CGO_ENABLED=0 go test -count=1 -v ./...'
+live[gui/examples]='name ^TestHeadless'
 
 if [[ $# -eq 0 ]]; then
 	echo "usage: e2e.sh <module>..." >&2
@@ -38,6 +45,7 @@ without=()
 for m in "$@"; do
 	[[ -f $m/go.mod ]] || { echo "e2e: unknown module: $m" >&2; exit 2; }
 	if [[ -n ${commands[$m]-} ]]; then selected+=("$m"); else without+=("$m"); fi
+	if [[ -n ${with[$m]-} ]]; then selected+=("${with[$m]}"); fi
 done
 [[ ${#without[@]} -eq 0 ]] || echo "e2e: no integration tests in: ${without[*]}"
 if [[ ${#selected[@]} -eq 0 ]]; then
@@ -57,6 +65,26 @@ fi
 for tool in foot nvim; do
 	command -v "$tool" >/dev/null || missing+=("$tool (PATH)")
 done
+if [[ " ${selected[*]} " == *" gui "* ]]; then
+	node=${RENDER_NODE:-}
+	nodes=()
+	if [[ -z $node ]]; then
+		# A default only when there is no choice to make.
+		shopt -s nullglob
+		nodes=(/dev/dri/renderD*)
+		shopt -u nullglob
+		[[ ${#nodes[@]} -ne 1 ]] || node=${nodes[0]}
+	fi
+	if [[ -z $node ]]; then
+		missing+=("render node: set RENDER_NODE (found: ${nodes[*]:-none})")
+	elif [[ ! -c $node ]]; then
+		missing+=("render node: $node is not a device")
+	else
+		# The tests run from their module directory.
+		[[ $node == /* ]] || node=$PWD/$node
+		export NEFERGUI_RENDER_NODE=$node
+	fi
+fi
 if [[ ${#missing[@]} -gt 0 ]]; then
 	printf 'e2e: missing prerequisite: %s\n' "${missing[@]}" >&2
 	exit 1
