@@ -44,9 +44,17 @@ type Metrics struct {
 	TitleHeight         int // collapsed stack member, > 0
 }
 
-// Valid reports whether every size is within its allowed range.
+// maxSize bounds every Metrics size, so that the sizes of any tree that fits in
+// memory add up within a 64-bit int.
+const maxSize = 1 << 20
+
+// Valid reports whether every size is within its allowed range: at least the
+// minimum noted on its field, and at most 1<<20.
 func (m Metrics) Valid() bool {
-	return m.MinWidth > 0 && m.MinHeight > 0 && m.Gap >= 0 && m.TitleHeight > 0
+	return m.MinWidth > 0 && m.MinWidth <= maxSize &&
+		m.MinHeight > 0 && m.MinHeight <= maxSize &&
+		m.Gap >= 0 && m.Gap <= maxSize &&
+		m.TitleHeight > 0 && m.TitleHeight <= maxSize
 }
 
 // Axis identifies the dimension changed by a resize operation.

@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -224,6 +226,98 @@ func TestPixelOperations(t *testing.T) {
 			placements, ok := Solve(tr.Root, area, pixels)
 			require.True(t, ok)
 			require.Equal(t, tt.want, contentRects(placements))
+		})
+	}
+}
+
+func TestMetricsUpperBound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		set  func(*Metrics, int)
+	}{
+		{name: "min width", set: func(m *Metrics, v int) { m.MinWidth = v }},
+		{name: "min height", set: func(m *Metrics, v int) { m.MinHeight = v }},
+		{name: "gap", set: func(m *Metrics, v int) { m.Gap = v }},
+		{name: "title height", set: func(m *Metrics, v int) { m.TitleHeight = v }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := pixels
+			tt.set(&m, 1<<20)
+			require.True(t, m.Valid())
+			tt.set(&m, 1<<20+1)
+			require.False(t, m.Valid())
+		})
+	}
+}
+
+// The minimums of these trees add up to more than a 32-bit int holds.
+func TestSolveManyChildrenAtUpperBound(t *testing.T) {
+	t.Parallel()
+
+	largest := Metrics{MinWidth: 1 << 20, MinHeight: 1 << 20, Gap: 1 << 20, TitleHeight: 1 << 20}
+	ids := make([]PaneID, 4096)
+	leaves := make([]*Node, len(ids))
+	for i := range ids {
+		ids[i] = PaneID(strconv.Itoa(i))
+		leaves[i] = NewLeaf(ids[i])
+	}
+	area := Rect{Width: math.MaxInt32, Height: math.MaxInt32}
+
+	tests := []struct {
+		name string
+		root *Node
+	}{
+		{name: "row", root: splitOf(Horizontal, leaves...)},
+		{name: "column", root: splitOf(Vertical, leaves...)},
+		{name: "stack", root: stacked(ids[0], ids...)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, ok := Solve(tt.root, area, largest)
+			require.False(t, ok)
+			tr := &Tree{Root: tt.root, Focus: ids[0]}
+			require.ErrorIs(t, tr.Split(ids[1], Right, true, "new", area, largest), ErrTooSmall)
+		})
+	}
+}
+
+func TestSplitSide(t *testing.T) {
+	t.Parallel()
+
+	area := Rect{Width: 408, Height: 168}
+	left := Rect{Width: 200, Height: 168}
+	right := Rect{X: 208, Width: 200, Height: 168}
+	top := Rect{Width: 408, Height: 80}
+	bottom := Rect{Y: 88, Width: 408, Height: 80}
+
+	tests := []struct {
+		name  string
+		dir   Direction
+		after bool
+		want  Rect // of the new pane
+	}{
+		{name: "left before", dir: Left, want: left},
+		{name: "left after", dir: Left, after: true, want: right},
+		{name: "right before", dir: Right, want: left},
+		{name: "right after", dir: Right, after: true, want: right},
+		{name: "up before", dir: Up, want: top},
+		{name: "up after", dir: Up, after: true, want: bottom},
+		{name: "down before", dir: Down, want: top},
+		{name: "down after", dir: Down, after: true, want: bottom},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := NewTree("a")
+			require.NoError(t, tr.Split("a", tt.dir, tt.after, "new", area, pixels))
+			placements, ok := Solve(tr.Root, area, pixels)
+			require.True(t, ok)
+			require.Equal(t, tt.want, contentRects(placements)["new"])
 		})
 	}
 }

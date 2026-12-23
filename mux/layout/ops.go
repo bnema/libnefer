@@ -198,8 +198,13 @@ func clearSplitChildWeights(n *Node) {
 	}
 }
 
-// Split adds newID next to target. The after flag controls whether the new pane
-// is placed after target on the chosen axis.
+// Split adds newID next to target, or next to target's whole stack, and focuses
+// it. dir only selects the axis: Left and Right both split side by side, Up and
+// Down both split top to bottom. after alone selects the side: true puts the new
+// pane right of or below target, false puts it left of or above. So a pane is
+// placed on the left with (Left or Right, false), on the right with (Left or
+// Right, true), above with (Up or Down, false) and below with (Up or Down,
+// true).
 func (t *Tree) Split(target PaneID, dir Direction, after bool, newID PaneID, area Rect, m Metrics) error {
 	candidate := t.clone()
 	if candidate == nil || candidate.Root == nil || !insertSplit(candidate.Root, target, axisFor(dir), after, newID, area, m) {
@@ -688,8 +693,14 @@ func (t *Tree) FocusEnter(dir Direction, span, area Rect, m Metrics) error {
 	return nil
 }
 
-// FocusDir moves focus in dir. Vertical movement within a stack walks stack
-// members before falling back to geometric focus.
+// FocusDir moves focus in dir. Up and Down first step to the adjacent member of
+// the focused pane's stack, if there is one in that direction.
+//
+// Otherwise the candidates are the panes, including collapsed title bars, that
+// lie entirely beyond the focused pane's edge in dir. The one sharing the most
+// of the perpendicular axis with the focused pane wins, even over a nearer one;
+// ties go to the smallest distance, then to the lowest PaneID. A candidate need
+// not share any of that axis. It returns ErrNoPane when there is no candidate.
 func (t *Tree) FocusDir(dir Direction, area Rect, m Metrics) error {
 	if t.Root == nil {
 		return ErrNotFound

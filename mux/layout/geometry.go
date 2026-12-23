@@ -88,7 +88,9 @@ func splitChildRects(n *Node, r Rect, m Metrics) ([]Rect, bool) {
 	if n.Dir == Vertical {
 		total = r.Height
 	}
-	usable := total - (count-1)*m.Gap
+	// free is what the gaps and minimums leave of total. Taking them off one at a
+	// time keeps every step within an int, however many children there are.
+	free := total
 	minimums := make([]int, count)
 	weights := make([]float64, count)
 	for i, child := range n.Children {
@@ -96,9 +98,17 @@ func splitChildRects(n *Node, r Rect, m Metrics) ([]Rect, bool) {
 		if !ok {
 			return nil, false
 		}
+		if i > 0 {
+			free -= m.Gap
+		}
+		if free < minimum {
+			return nil, false
+		}
+		free -= minimum
 		minimums[i] = minimum
 		weights[i] = effectiveWeight(child.Weight)
 	}
+	usable := total - (count-1)*m.Gap
 	extents, ok := distribute(usable, minimums, weights)
 	if !ok {
 		return nil, false
@@ -147,16 +157,23 @@ func minimumExtent(n *Node, axis SplitDir, m Metrics) (int, bool) {
 		if axis == Horizontal {
 			return m.MinWidth, true
 		}
-		return stackMinHeight(len(n.Children), m), true
+		return stackMinHeight(len(n.Children), m)
 	case Split:
 		if len(n.Children) == 0 {
 			return 0, false
 		}
 		if n.Dir == axis {
-			total := (len(n.Children) - 1) * m.Gap
-			for _, child := range n.Children {
+			total := 0
+			for i, child := range n.Children {
 				minimum, ok := minimumExtent(child, axis, m)
 				if !ok {
+					return 0, false
+				}
+				if i > 0 {
+					minimum += m.Gap
+				}
+				// A sum past an int, possible where int is 32 bits, fits no area.
+				if minimum > math.MaxInt-total {
 					return 0, false
 				}
 				total += minimum
@@ -177,9 +194,13 @@ func minimumExtent(n *Node, axis SplitDir, m Metrics) (int, bool) {
 	}
 }
 
-// stackMinHeight is the height of count-1 title bars plus the smallest pane.
-func stackMinHeight(count int, m Metrics) int {
-	return (count-1)*m.TitleHeight + m.MinHeight
+// stackMinHeight is the height of count-1 title bars plus the smallest pane. It
+// reports false when that height does not fit in an int.
+func stackMinHeight(count int, m Metrics) (int, bool) {
+	if count-1 > (math.MaxInt-m.MinHeight)/m.TitleHeight {
+		return 0, false
+	}
+	return (count-1)*m.TitleHeight + m.MinHeight, true
 }
 
 // distribute allocates total integer units proportionally while respecting each
@@ -273,7 +294,10 @@ func activeWeightScale(weights []float64, active []bool) (float64, float64) {
 
 func solveStack(n *Node, r Rect, m Metrics, out *[]Placement) bool {
 	count := len(n.Children)
-	if count == 0 || r.Width < m.MinWidth || r.Height < stackMinHeight(count, m) {
+	if count == 0 || r.Width < m.MinWidth {
+		return false
+	}
+	if minHeight, ok := stackMinHeight(count, m); !ok || r.Height < minHeight {
 		return false
 	}
 	idx := -1
