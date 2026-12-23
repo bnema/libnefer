@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // cellList is a 200px list with one block after row 20, and a grid either in

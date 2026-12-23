@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // revealBlockTries bounds the frames one RevealBlock stays pending: one to

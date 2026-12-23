@@ -6,8 +6,8 @@ import (
 	"slices"
 	"sort"
 
-	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
 )
 
 // Block is content of its own height that a VirtualList shows after one of its
