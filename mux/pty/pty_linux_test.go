@@ -4,9 +4,13 @@ package pty_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,19 +28,9 @@ func TestClose_ReapsChildNoZombie(t *testing.T) {
 	require.Positive(t, pid)
 	require.NoError(t, p.Close())
 
-	// After Close the child must be gone (reaped): signal 0 probes existence.
-	// A reaped pid yields ESRCH; a zombie would still yield nil here so we also
-	// confirm /proc/<pid>/status, if present, is not in a running/sleeping state.
-	err := syscall.Kill(pid, 0)
-	if err == nil {
-		// Still visible: ensure it is a zombie's parent-less remnant is not our child.
-		data, rerr := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
-		if rerr == nil {
-			require.Contains(t, string(data), "State:\tZ", "child still alive and not a zombie")
-		}
-	} else {
-		require.ErrorIs(t, err, syscall.ESRCH)
-	}
+	// After Close the child must be gone and reaped: a zombie would still
+	// accept signal 0.
+	require.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
 
 	// Idempotent.
 	require.NoError(t, p.Close())
@@ -90,4 +84,60 @@ func TestResize_DeliversSIGWINCH(t *testing.T) {
 	require.Contains(t, rest, "GOTWINCH")
 	_, err := io.Copy(io.Discard, p)
 	require.NoError(t, err)
+}
+
+// real I/O: leaves a detached process holding the terminal open.
+func TestClose_UnblocksReadHeldOpenByDetachedProcess(t *testing.T) {
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("setsid not available")
+	}
+	p := start(t, shell(`setsid sh -c 'echo "$$ READY"; exec sleep 60' & wait`))
+	detached, err := strconv.Atoi(strings.Fields(readUntil(t, p, "READY\r\n"))[0])
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(detached, syscall.SIGKILL) })
+
+	readErr := make(chan error, 1)
+	go func() {
+		_, err := p.Read(make([]byte, 64))
+		readErr <- err
+	}()
+	stacks := make([]byte, 1<<20)
+	pollUntil(t, 3*time.Second, func() bool {
+		return strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "pty.(*PTY).Read(")
+	})
+
+	require.NoError(t, p.Close())
+	select {
+	case err := <-readErr:
+		require.ErrorIs(t, err, os.ErrClosed)
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not unblock Read")
+	}
+	require.NoError(t, syscall.Kill(detached, 0), "the detached process should still be running")
+}
+
+// real I/O: writes more than the terminal buffers to a slow reader.
+func TestWrite_LargeInputIsComplete(t *testing.T) {
+	input := []byte(strings.Repeat("0123456789abcdef", 1<<16))
+	p := start(t, shell(fmt.Sprintf("stty raw -echo; echo READY; sleep 0.3; head -c %d | sha256sum", len(input))))
+	readUntil(t, p, "READY\n")
+
+	type result struct {
+		n   int
+		err error
+	}
+	written := make(chan result, 1)
+	go func() {
+		n, err := p.Write(input)
+		written <- result{n, err}
+	}()
+	select {
+	case res := <-written:
+		require.NoError(t, res.err)
+		require.Equal(t, len(input), res.n)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out writing to pty")
+	}
+
+	require.Contains(t, readAll(t, p), fmt.Sprintf("%x", sha256.Sum256(input)))
 }

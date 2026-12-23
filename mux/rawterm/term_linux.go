@@ -15,7 +15,7 @@ const (
 )
 
 // PtsNumber returns the pty slave number for the master referenced by
-// masterFD (TIOCGPTN).
+// masterFD (TIOCGPTN). It exists on Linux only.
 func PtsNumber(masterFD int) (int, error) {
 	var n int32
 	if err := ioctl(masterFD, syscall.TIOCGPTN, unsafe.Pointer(&n)); err != nil {
@@ -25,7 +25,7 @@ func PtsNumber(masterFD int) (int, error) {
 }
 
 // UnlockPt unlocks the pty slave associated with masterFD so it can be opened
-// (TIOCSPTLCK).
+// (TIOCSPTLCK). It exists on Linux only.
 func UnlockPt(masterFD int) error {
 	var unlock int32
 	if err := ioctl(masterFD, syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil {

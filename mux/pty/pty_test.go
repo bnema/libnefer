@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -256,12 +257,18 @@ func TestSize_Pixels(t *testing.T) {
 
 // real I/O: opens PTYs and runs child processes.
 func TestClose_TerminatesLongRunningChild(t *testing.T) {
-	p := start(t, shell("sleep 60"))
+	// A test runner may ignore SIGHUP (nohup does), which children inherit and a
+	// shell cannot undo. A caught signal is reset to its default on exec.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(hangup) })
+
+	p := start(t, shell("exec sleep 60"))
 	pid := p.Pid()
 
 	began := time.Now()
 	require.NoError(t, p.Close())
-	require.Less(t, time.Since(began), 3*time.Second, "Close should not block for the full grace period")
+	require.Less(t, time.Since(began), 1500*time.Millisecond, "SIGHUP should end the child before the grace period")
 
 	pollUntil(t, 3*time.Second, func() bool {
 		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
@@ -286,4 +293,41 @@ func TestClose_Twice(t *testing.T) {
 	require.NoError(t, first)
 	require.Equal(t, first, p.Close())
 	require.Error(t, p.Resize(initialSize))
+}
+
+func TestSize_OutOfRange(t *testing.T) {
+	p := start(t, shell("sleep 60"))
+	tests := []struct {
+		name  string
+		size  pty.Size
+		valid bool
+	}{
+		{name: "zero", valid: true},
+		{name: "maximum", size: pty.Size{Cols: 65535, Rows: 65535, PixelWidth: 65535, PixelHeight: 65535}, valid: true},
+		{name: "negative pixels are cleared", size: pty.Size{Cols: 80, Rows: 24, PixelWidth: -1, PixelHeight: -1}, valid: true},
+		{name: "lone large pixel width is cleared", size: pty.Size{Cols: 80, Rows: 24, PixelWidth: 65536}, valid: true},
+		{name: "cols too large", size: pty.Size{Cols: 65536, Rows: 24}},
+		{name: "rows too large", size: pty.Size{Cols: 80, Rows: 65536}},
+		{name: "pixel width too large", size: pty.Size{Cols: 80, Rows: 24, PixelWidth: 65536, PixelHeight: 1}},
+		{name: "pixel height too large", size: pty.Size{Cols: 80, Rows: 24, PixelWidth: 1, PixelHeight: 65536}},
+		{name: "negative cols", size: pty.Size{Cols: -1, Rows: 24}},
+		{name: "negative rows", size: pty.Size{Cols: 80, Rows: -1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := shell("exit 0")
+			o.Size = tt.size
+			started, startErr := pty.Start(t.Context(), o)
+			resizeErr := p.Resize(tt.size)
+			if tt.valid {
+				require.NoError(t, startErr)
+				require.NoError(t, started.Close())
+				require.NoError(t, resizeErr)
+				return
+			}
+			require.ErrorContains(t, startErr, "out of range")
+			require.Nil(t, started)
+			require.ErrorContains(t, resizeErr, "out of range")
+		})
+	}
 }

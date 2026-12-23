@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"sync"
@@ -24,7 +25,8 @@ import (
 // escalating from SIGHUP to SIGKILL.
 const killGracePeriod = 2 * time.Second
 
-// Size is a terminal size. Zero pixel dimensions mean unknown.
+// Size is a terminal size. Zero pixel dimensions mean unknown. No dimension may
+// exceed 65535, and Cols and Rows may not be negative.
 type Size struct{ Cols, Rows, PixelWidth, PixelHeight int }
 
 // normalizePixels clears partial or negative pixel dimensions. Pixel size is
@@ -35,6 +37,17 @@ func (s Size) normalizePixels() Size {
 		s.PixelWidth, s.PixelHeight = 0, 0
 	}
 	return s
+}
+
+// validate rejects dimensions the kernel's 16-bit fields would silently wrap.
+// It expects normalized pixel dimensions.
+func (s Size) validate() error {
+	for _, v := range []int{s.Cols, s.Rows, s.PixelWidth, s.PixelHeight} {
+		if v < 0 || v > math.MaxUint16 {
+			return fmt.Errorf("pty: size %+v out of range", s)
+		}
+	}
+	return nil
 }
 
 // Options describes the program to start.
@@ -65,6 +78,10 @@ func Start(ctx context.Context, o Options) (*PTY, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	size := o.Size.normalizePixels()
+	if err := size.validate(); err != nil {
+		return nil, err
+	}
 	masterFd, err := syscall.Open("/dev/ptmx", syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("pty: open /dev/ptmx: %w", err)
@@ -78,6 +95,10 @@ func Start(ctx context.Context, o Options) (*PTY, error) {
 		}
 	}()
 
+	if err := prepareMaster(masterFd); err != nil {
+		return nil, fmt.Errorf("pty: prepare master: %w", err)
+	}
+
 	slave, err := rawterm.PreparePty(masterFd)
 	if err != nil {
 		return nil, fmt.Errorf("pty: prepare pty: %w", err)
@@ -88,7 +109,7 @@ func Start(ctx context.Context, o Options) (*PTY, error) {
 
 	// Set the initial window size on the master before starting so the child's
 	// very first size query already reflects it.
-	if size := o.Size.normalizePixels(); size.Cols > 0 && size.Rows > 0 {
+	if size.Cols > 0 && size.Rows > 0 {
 		if err := setSize(masterFd, size); err != nil {
 			return nil, fmt.Errorf("pty: initial TIOCSWINSZ: %w", err)
 		}
@@ -155,13 +176,15 @@ func (p *PTY) Write(b []byte) (int, error) {
 // Resize updates the terminal window size, which also delivers SIGWINCH to the
 // child's foreground process group. A lone pixel dimension is cleared.
 //
-// The ioctl goes through SyscallConn rather than os.File.Fd(): Fd() would flip
-// the master to blocking mode and detach it from the runtime poller, turning
-// every subsequent Read into a thread-parking syscall and breaking the
-// Close-unblocks-Read behavior. Control also pins the fd for the duration and
+// The ioctl goes through SyscallConn rather than os.File.Fd(): on Linux, Fd()
+// would flip the master to blocking mode, turning every subsequent Read into a
+// thread-parking syscall that Close cannot unblock. Control also pins the fd for the duration and
 // fails cleanly, with an error, after Close.
 func (p *PTY) Resize(size Size) error {
 	size = size.normalizePixels()
+	if err := size.validate(); err != nil {
+		return err
+	}
 	rc, err := p.master.SyscallConn()
 	if err != nil {
 		return fmt.Errorf("pty: resize: %w", err)
@@ -203,8 +226,15 @@ func (p *PTY) ForegroundPgid() (int, error) {
 // Close terminates the child and releases the master. It signals the child's
 // process group with SIGHUP, waits up to 2 seconds for it to exit, then
 // escalates to SIGKILL. The child is reaped (via cmd.Wait) to avoid a zombie,
-// and the master fd is closed last so any blocked Read unblocks. Close is
-// idempotent: subsequent calls are no-ops and return the first result.
+// and the master fd is closed last. Close is idempotent: subsequent calls are
+// no-ops and return the first result.
+//
+// Descendants that ignore SIGHUP can survive once the leader exits. Cancelling
+// the context given to Start before calling Close SIGKILLs the whole process
+// group; processes that left the group are not reached either way.
+//
+// On Linux, closing the master unblocks a pending Read. On macOS, Read may stay
+// blocked while a detached process keeps the terminal open.
 func (p *PTY) Close() error {
 	p.closeOnce.Do(func() {
 		pid := p.cmd.Process.Pid
