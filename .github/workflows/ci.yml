@@ -8,11 +8,15 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  MOCKERY_VERSION: v3.9.2
+  STATICCHECK_VERSION: 2026.2.2
 jobs:
   select:
     runs-on: ubuntu-latest
     outputs:
       modules: ${{ steps.modules.outputs.modules }}
+      arch: ${{ steps.modules.outputs.arch }}
       vt: ${{ steps.modules.outputs.vt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,11 +25,22 @@ jobs:
           fetch-depth: 0
       - name: Select the modules to check
         id: modules
+        env:
+          # The modules of the wayland job, which runs on Arch, space-separated. The check job takes all the others.
+          ARCH_MODULES: wayland
         run: |
           # GITHUB_BASE_REF is only set on merge requests; a push checks everything.
           modules=$(scripts/affected-modules.sh ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"})
-          echo "modules to check: ${modules:-none}"
-          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          ubuntu=() arch=()
+          for m in $modules; do
+            case " $ARCH_MODULES " in
+              *" $m "*) arch+=("$m") ;;
+              *) ubuntu+=("$m") ;;
+            esac
+          done
+          echo "modules to check: ${ubuntu[*]:-none}; on Arch: ${arch[*]:-none}"
+          echo "modules=${ubuntu[*]}" >> "$GITHUB_OUTPUT"
+          echo "arch=${arch[*]}" >> "$GITHUB_OUTPUT"
           case " $modules " in
             *" vt "*) echo "vt=true" >> "$GITHUB_OUTPUT" ;;
           esac
@@ -50,8 +65,8 @@ jobs:
           go-version-file: go.mod
       - if: env.CI_MODULES != ''
         run: |
-          go install github.com/vektra/mockery/v3@v3.9.2
-          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+          go install "github.com/vektra/mockery/v3@$MOCKERY_VERSION"
+          go install "honnef.co/go/tools/cmd/staticcheck@$STATICCHECK_VERSION"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - if: env.CI_MODULES != ''
         run: make check MODULES="$CI_MODULES"
@@ -65,6 +80,46 @@ jobs:
           esac
       - name: go.mod and go.sum must be tidy
         if: env.CI_MODULES != ''
+        run: |
+          for m in $CI_MODULES; do
+            (cd "$m" && go mod tidy -diff) || exit 1
+          done
+
+  # Modules that need the system libraries and locale of the development system.
+  wayland:
+    needs: select
+    if: needs.select.outputs.arch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: archlinux:latest
+      options: --init
+    env:
+      CI_MODULES: ${{ needs.select.outputs.arch }}
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime
+      LANG: en_US.UTF-8
+    steps:
+      # nodejs runs JavaScript actions (checkout) on runners that do not inject their own.
+      # libxkbcommon is loaded at runtime through purego; tests run without a
+      # compositor or a GPU. gcc is for the race detector. Keyboard tests need
+      # the en_US.UTF-8 locale and its Compose file (libx11).
+      - run: |
+          pacman -Syu --noconfirm --needed git go nodejs make gcc glibc-locales libxkbcommon libx11 xkeyboard-config
+          echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen
+          locale-gen
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          install -d -m 700 "$XDG_RUNTIME_DIR"
+      - run: |
+          go install "github.com/vektra/mockery/v3@$MOCKERY_VERSION"
+          go install "honnef.co/go/tools/cmd/staticcheck@$STATICCHECK_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: make check MODULES="$CI_MODULES"
+      - run: make race MODULES="$CI_MODULES"
+      - name: go.mod and go.sum must be tidy
         run: |
           for m in $CI_MODULES; do
             (cd "$m" && go mod tidy -diff) || exit 1
