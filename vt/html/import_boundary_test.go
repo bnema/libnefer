@@ -14,7 +14,7 @@ func TestHTMLProductionImportBoundary(t *testing.T) {
 	}
 	for _, dependency := range strings.Fields(string(output)) {
 		if dependency == "net/http" || strings.Contains(dependency, "/websocket") ||
-			dependency == "github.com/bnema/vev" || strings.HasPrefix(dependency, "github.com/bnema/vev/") {
+			dependency == "bnema.dev/vev" || strings.HasPrefix(dependency, "bnema.dev/vev/") {
 			t.Errorf("forbidden HTML production dependency %q", dependency)
 		}
 	}
