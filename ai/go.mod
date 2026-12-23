@@ -3,7 +3,7 @@ module bnema.dev/libnefer/ai
 go 1.27
 
 require (
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.16
 	github.com/stretchr/testify v1.12.1
 )
 
