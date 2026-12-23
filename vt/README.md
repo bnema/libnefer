@@ -47,6 +47,12 @@ func main() {
 ```
 
 Use `screen.Resize(columns, rows)` when the terminal size changes.
+
+A narrower width wraps long lines, and a wider one joins them again. Rows pushed
+off the top go to history, where they keep their width. To keep text below the
+cursor, the view moves down, which can push the cursor's row into history.
+Blanks after the text never add a row: a coloured tail is cut at the new edge.
+The alternate screen (vim, htop) is not reflowed; its program repaints it.
 Use `screen.Snapshot()` when you need a copy that stays unchanged as new output
 arrives.
 

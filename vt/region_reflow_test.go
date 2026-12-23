@@ -15,22 +15,22 @@ func TestResizeSeversSoftWrapsAtRegionalScrollEdges(t *testing.T) {
 		{
 			name: "CSI S",
 			seq:  "\x1b[2;4r\x1b[S",
-			want: []string{"ABC", "IJK", "LMN", "OP ", "   ", "QRS"},
+			want: []string{"IJK", "LMN", "OP ", "   ", "QRS", "T  "},
 		},
 		{
 			name: "CSI T",
 			seq:  "\x1b[2;4r\x1b[T",
-			want: []string{"ABC", "   ", "EFG", "HIJ", "KL ", "QRS"},
+			want: []string{"   ", "EFG", "HIJ", "KL ", "QRS", "T  "},
 		},
 		{
 			name: "insert lines",
 			seq:  "\x1b[2;4r\x1b[2;1H\x1b[L",
-			want: []string{"ABC", "   ", "EFG", "HIJ", "KL ", "QRS"},
+			want: []string{"   ", "EFG", "HIJ", "KL ", "QRS", "T  "},
 		},
 		{
 			name: "delete lines",
 			seq:  "\x1b[2;4r\x1b[2;1H\x1b[M",
-			want: []string{"ABC", "IJK", "LMN", "OP ", "   ", "QRS"},
+			want: []string{"IJK", "LMN", "OP ", "   ", "QRS", "T  "},
 		},
 	}
 

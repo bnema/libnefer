@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"testing"
 
@@ -19,9 +20,15 @@ func TestLineExtentCoversText(t *testing.T) {
 		s := NewScreen(12, 5)
 		var output string
 		for range 80 {
-			op := ops[r.IntN(len(ops))]
-			output += op
-			s.Write([]byte(op))
+			if r.IntN(10) == 0 {
+				width, height := 2+r.IntN(20), 1+r.IntN(8)
+				s.Resize(width, height)
+				output += fmt.Sprintf("<%dx%d>", width, height)
+			} else {
+				op := ops[r.IntN(len(ops))]
+				output += op
+				s.Write([]byte(op))
+			}
 			for y, bound := range s.LineBounds() {
 				for x := bound.End; x < s.Columns(); x++ {
 					cell := s.Cell(x, y)

@@ -1,5 +1,12 @@
 package vt
 
+import renderer "bnema.dev/libnefer/vt/core"
+
+// Resize changes the grid size. The primary screen reflows: a line too long for
+// the new width wraps onto soft rows, growing joins them again, and rows leaving
+// the top go to history. Blanks after the text never add a row, coloured or not.
+// Rows already in history keep their width and do not come back. The alternate
+// screen is cut, not reflowed: its program repaints it.
 func (s *Screen) Resize(width, height int) {
 	if width == s.frame.Width && height == s.frame.Height {
 		s.geometry.Cols, s.geometry.Rows = width, height
@@ -17,39 +24,55 @@ func (s *Screen) Resize(width, height int) {
 			state.scrollTop, state.scrollBottom = 0, height-1
 		}
 	} else {
-		resize := func(b *buffer, row, col int, saved *cursorState, evict bool) (int, int) {
+		// resize lays out one screen state. Only the primary screen reflows: a
+		// program on the alternate screen repaints it. pending reports a cursor
+		// left after the last column, where the next character wraps; the
+		// caller applies autowrap.
+		resize := func(b *buffer, row, col int, saved *cursorState, primary bool) (int, int, bool) {
 			active := &bufferCursor{row: row, col: col}
 			var savedPoint *bufferCursor
 			if saved != nil && saved.saved {
 				savedPoint = &bufferCursor{row: saved.row, col: saved.col}
 			}
-			evicted, evictedBounds, evictedIDs := b.resize(width, height, active, savedPoint)
+			var evicted [][]renderer.Cell
+			var evictedBounds []LineBound
+			var evictedIDs []RowID
+			if primary {
+				evicted, evictedBounds, evictedIDs = b.resize(width, height, active, savedPoint)
+			} else {
+				evicted, evictedBounds, evictedIDs = b.resizeFixed(width, height, active, savedPoint, false)
+			}
 			for i := range evictedIDs {
 				if evictedIDs[i] == 0 {
 					evictedIDs[i] = s.nextRowIDValue()
 				}
 			}
 			s.fillMissingRowIDs(b)
-			if evict {
+			if primary {
 				for i, line := range evicted {
 					s.recordEvicted(line, evictedBounds[i], evictedIDs[i])
 				}
 			}
 			if savedPoint != nil {
-				saved.row, saved.col = savedPoint.row, clamp(savedPoint.col, 0, width-1)
+				saved.pendingWrap = primary && saved.autoWrapMode && savedPoint.col >= width
+				saved.row, saved.col = savedPoint.row, clamp(savedPoint.col, 0, cursorMaxCol(width, saved.pendingWrap))
 			}
-			return active.row, clamp(active.col, 0, width-1)
+			pending := primary && active.col >= width
+			return active.row, clamp(active.col, 0, cursorMaxCol(width, pending)), pending
 		}
 
-		if s.alternate != nil {
-			// Both screen states are reflowed independently, but active and saved
+		if state := s.alternate; state != nil {
+			// Both screen states are laid out independently, but active and saved
 			// cursors for each state are mapped by their single buffer layout pass.
-			s.Row, s.Col = resize(s.buffer, s.Row, s.Col, &s.savedCursor, false)
-			state := s.alternate
-			state.row, state.col = resize(state.buffer, state.row, state.col, &state.savedCursor, true)
+			s.Row, s.Col, _ = resize(s.buffer, s.Row, s.Col, &s.savedCursor, false)
+			state.row, state.col, state.pendingWrap = resize(state.buffer, state.row, state.col, &state.savedCursor, true)
 			state.scrollTop, state.scrollBottom = 0, height-1
 		} else {
-			s.Row, s.Col = resize(s.buffer, s.Row, s.Col, &s.savedCursor, true)
+			var pending bool
+			s.Row, s.Col, pending = resize(s.buffer, s.Row, s.Col, &s.savedCursor, true)
+			if pending && !s.autoWrapMode {
+				s.Col = width - 1
+			}
 		}
 	}
 	s.frame = s.buffer.frame
@@ -62,6 +85,15 @@ func (s *Screen) Resize(width, height int) {
 	s.abortAllKittyPending()
 	s.resetScrollRegion()
 	s.fullRedraw()
+}
+
+// cursorMaxCol is the rightmost cursor column: width itself only for a cursor
+// waiting to wrap.
+func cursorMaxCol(width int, pendingWrap bool) int {
+	if pendingWrap {
+		return width
+	}
+	return width - 1
 }
 
 func clamp(v, lo, hi int) int {

@@ -9,6 +9,7 @@ type screenState struct {
 	buffer              *buffer
 	row                 int
 	col                 int
+	pendingWrap         bool // a resize left col after the last column
 	style               renderer.Style
 	scrollTop           int
 	scrollBottom        int
@@ -278,7 +279,7 @@ func (s *Screen) exitAlternateScreen(restoreCharsets bool) {
 	s.buffer = state.buffer
 	s.frame = s.buffer.frame
 	s.Row = clamp(state.row, 0, s.frame.Height-1)
-	s.Col = clamp(state.col, 0, s.frame.Width-1)
+	s.Col = clamp(state.col, 0, cursorMaxCol(s.frame.Width, state.pendingWrap && s.autoWrapMode))
 	s.Style = state.style
 	s.scrollTop = state.scrollTop
 	s.scrollBottom = state.scrollBottom

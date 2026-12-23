@@ -17,6 +17,8 @@ type cursorState struct {
 	charsets     [2]byte
 	shiftOut     bool
 	saved        bool
+	// pendingWrap is set when a resize left this cursor after the last column.
+	pendingWrap bool
 }
 
 func (s *Screen) cursorReportRow() int {
@@ -90,7 +92,7 @@ func (s *Screen) restoreCursor() {
 		return
 	}
 	s.Row = clamp(s.savedCursor.row, 0, s.frame.Height-1)
-	s.Col = clamp(s.savedCursor.col, 0, s.frame.Width-1)
+	s.Col = clamp(s.savedCursor.col, 0, cursorMaxCol(s.frame.Width, s.savedCursor.pendingWrap))
 	s.Style = s.savedCursor.style
 	s.originMode = s.savedCursor.originMode
 	s.insertMode = s.savedCursor.insertMode

@@ -128,12 +128,44 @@ func (b *buffer) scrollDown(top, bottom, n int) {
 	b.hard(bottom)
 }
 
+// isBlankGlyph reports whether cell shows no character. Its style is ignored.
+func isBlankGlyph(cell renderer.Cell) bool {
+	return (cell.Rune == ' ' || cell.Rune == 0) && !cell.Continuation && cell.Payload.Empty()
+}
+
+// textScanCells is the row width textEnd scans without allocating.
+const textScanCells = 512
+
+// textEnd is the exclusive column of the last character of row y, or zero when
+// it has none. It reads runes only, which is all a Screen writes into a cell
+// besides its style.
+func (b *buffer) textEnd(y int) int {
+	// Full rows are common and need no scan.
+	if last := b.frame.Width - 1; last >= 0 && !isBlankGlyph(b.frame.At(last, y)) {
+		return last + 1
+	}
+	var runeScratch [textScanCells]rune
+	var columnScratch [textScanCells]int
+	runes, columns := b.frame.AppendRowText(runeScratch[:0], columnScratch[:0], y)
+	for i := len(runes) - 1; i >= 0; i-- {
+		if runes[i] != ' ' { // AppendRowText reports a zero rune as a space.
+			return columns[i] + max(renderer.RuneWidth(runes[i]), 1)
+		}
+	}
+	return 0
+}
+
+// holdsCursor reports whether a cursor on row y has a place to keep: the row
+// was written or continues another. Anywhere on an untouched row is the same.
+func (b *buffer) holdsCursor(y int) bool {
+	return b.bound(y).End > 0 || (y > 0 && b.bound(y-1).Soft) || b.textEnd(y) > 0
+}
+
+// hydrate raises each extent over every cell that differs from the default
+// blank, so that reflow reads all that is visible.
 func (b *buffer) hydrate() {
 	for y := range b.boundaries {
-		if b.boundaries[y].End != 0 {
-			continue
-		}
-		for x := b.frame.Width - 1; x >= 0; x-- {
+		for x := b.frame.Width - 1; x >= b.boundaries[y].End; x-- {
 			if !b.frame.At(x, y).Equal(renderer.BlankCell()) {
 				b.boundaries[y].End = x + 1
 				break
@@ -153,12 +185,49 @@ func (b *buffer) hasSoft() bool {
 	return false
 }
 
-// resizeFixed keeps hard physical lines independent. It is the common shell
-// path and avoids constructing logical-line scratch state when nothing wraps.
-func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor) ([][]renderer.Cell, []LineBound, []RowID) {
+// needsReflow reports whether a resize to width changes which characters share
+// a row, or would leave a cursor beyond the new right edge.
+func (b *buffer) needsReflow(width int, active, saved *bufferCursor) bool {
+	if width == b.frame.Width {
+		return false
+	}
+	if b.hasSoft() {
+		return true
+	}
+	if width > b.frame.Width {
+		return false
+	}
+	for _, cur := range [2]*bufferCursor{active, saved} {
+		if cur != nil && cur.col > width && b.holdsCursor(cur.row) {
+			return true
+		}
+	}
+	for y := range b.frame.Height {
+		// An extent bounds the text of its row, so only a longer one, or none,
+		// needs the cells read.
+		if end := b.boundaries[y].End; (end == 0 || end > width) && b.textEnd(y) > width {
+			return true
+		}
+	}
+	return false
+}
+
+// resizeFixed copies physical rows one to one, cutting them at the new width.
+// It is the path of the alternate screen, and of the primary screen when no row
+// has to wrap or join, which avoids all logical-line scratch state. keepText
+// sends rows to history rather than drop the text below the cursor.
+func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor, keepText bool) ([][]renderer.Cell, []LineBound, []RowID) {
 	anchor := 0
 	if active != nil {
 		anchor = active.row
+	}
+	if keepText {
+		for y := b.frame.Height - 1; y >= anchor+1 && y >= height; y-- {
+			if b.textEnd(y) > 0 {
+				anchor = y
+				break
+			}
+		}
 	}
 	shift := clamp(anchor-(height-1), 0, max(b.frame.Height-height, 0))
 	evicted := make([][]renderer.Cell, 0, shift)
@@ -169,6 +238,11 @@ func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor) ([]
 		// The evicted row keeps its source width, so its extent needs no clamping.
 		evictedBounds = append(evictedBounds, b.boundaries[y])
 		evictedIDs = append(evictedIDs, b.rowIDs[y])
+	}
+	// Read before the boundaries are overwritten in place below.
+	var held [2]bool
+	for i, cur := range [2]*bufferCursor{active, saved} {
+		held[i] = cur != nil && b.holdsCursor(cur.row)
 	}
 	// Fixed-line resizes can retain the boundary backing store. In particular,
 	// keep its capacity through a short viewport so the common shrink/grow
@@ -196,10 +270,16 @@ func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor) ([]
 		copied++
 	}
 	clear(next.boundaries[copied:])
-	for _, cur := range [2]*bufferCursor{active, saved} {
+	for i, cur := range [2]*bufferCursor{active, saved} {
 		if cur != nil {
+			// An untouched row does not wrap: its cursor stays inside it
+			// instead of waiting to wrap after the last column.
+			limit := width
+			if keepText && cur.col >= width && !held[i] {
+				limit = width - 1
+			}
 			cur.row = clamp(cur.row-shift, 0, height-1)
-			cur.col = clamp(cur.col, 0, width)
+			cur.col = clamp(cur.col, 0, limit)
 		}
 	}
 	*b = next
@@ -209,6 +289,7 @@ func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor) ([]
 type reflowPoint struct {
 	line, offset int
 	row, col     int
+	held         bool // see holdsCursor
 }
 
 // cursorReflowPoints maps source cursor positions to offsets in their logical
@@ -240,16 +321,22 @@ func (b *buffer) cursorReflowPoints(active, saved *bufferCursor) [2]reflowPoint 
 	return points
 }
 
-// resize lays out only the current grid. It does two direct, bounded passes:
-// the first maps both cursors and counts rows; the second writes only the
-// retained viewport (and the rows genuinely evicted to history). It never
-// materializes logical lines, per-cell position maps, or temporary output rows.
+// resize lays out only the current grid: lines too long for width wrap and
+// soft-wrapped lines join. It does two direct, bounded passes: the first maps
+// both cursors and counts rows; the second writes only the retained viewport
+// (and the rows genuinely evicted to history) and never materializes logical
+// lines, per-cell position maps, or temporary output rows.
 func (b *buffer) resize(width, height int, active, saved *bufferCursor) ([][]renderer.Cell, []LineBound, []RowID) {
-	if !b.hasSoft() {
-		return b.resizeFixed(width, height, active, saved)
+	if !b.needsReflow(width, active, saved) {
+		return b.resizeFixed(width, height, active, saved, true)
 	}
 	// Only reflow needs meaningful extents; hard physical rows are copied as
 	// cells, so scanning blank rows on the shell fast path is wasted work.
+	// Which cursors have a place to keep is read before their rows are extended.
+	var held [2]bool
+	for i, cur := range [2]*bufferCursor{active, saved} {
+		held[i] = cur != nil && b.holdsCursor(cur.row)
+	}
 	b.hydrate()
 	for _, cur := range [2]*bufferCursor{active, saved} {
 		if cur != nil {
@@ -258,13 +345,15 @@ func (b *buffer) resize(width, height int, active, saved *bufferCursor) ([][]ren
 	}
 
 	points := b.cursorReflowPoints(active, saved)
-	rows := b.layoutReflow(width, &points, nil, 0, nil, nil, nil, nil)
+	points[0].held, points[1].held = held[0], held[1]
+	rows, textRows := b.layoutReflow(width, &points, nil, 0, nil, nil, nil, nil)
 	anchor := 0
 	if active != nil {
 		anchor = points[0].row
 	}
-	shift := clamp(anchor-(height-1), 0, max(rows-height, 0))
-
+	// The viewport follows the cursor, and goes further down rather than drop
+	// text below it: that text could not be recovered.
+	shift := clamp(max(anchor+1, textRows)-height, 0, max(rows-height, 0))
 	next := newBuffer(width, height)
 	var evicted [][]renderer.Cell
 	var evictedCells []renderer.Cell
@@ -294,8 +383,12 @@ func (b *buffer) resize(width, height int, active, saved *bufferCursor) ([][]ren
 
 // layoutReflow maps source offsets and, when dst is non-nil, emits only rows in
 // [shift, shift+dst.height). Rows before shift are written straight into the
-// contiguous eviction backing store. The return is the logical output height.
-func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, shift int, sourceIDs []RowID, evicted []renderer.Cell, evictedBounds []LineBound, evictedIDs []RowID) int {
+// contiguous eviction backing store. It returns the logical output height and
+// the height down to the last row holding a character.
+//
+// Blank cells after the last character of a line (and past its cursors) never
+// add a row: a coloured tail is cut at the right edge.
+func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, shift int, sourceIDs []RowID, evicted []renderer.Cell, evictedBounds []LineBound, evictedIDs []RowID) (height, textRows int) {
 	row, col := 0, 0
 	setRowID := func(outputRow int, id RowID) {
 		if id == 0 {
@@ -353,20 +446,30 @@ func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, sh
 			}
 		}
 	}
-	setRemainingPoints := func(line, offset, pointRow, pointCol int) {
-		for i := range points {
-			if points[i].line == line && points[i].offset >= offset {
-				points[i].row, points[i].col = pointRow, pointCol
-			}
-		}
-	}
-
 	for start := 0; start < b.frame.Height; {
 		end := start
 		for b.boundaries[end].Soft && end+1 < b.frame.Height {
 			end++
 		}
-		reflow := end > start
+		// keep is the length that must be laid out whatever rows it takes.
+		keep := 0
+		before := 0
+		for y := start; y <= end; y++ {
+			if n := b.textEnd(y); n > 0 {
+				keep = before + n
+			}
+			before += b.boundaries[y].End
+		}
+		// A cursor past the text holds its place, except on an untouched line.
+		written := keep > 0
+		for i := range points {
+			written = written || (points[i].line == start && points[i].held)
+		}
+		for i := range points {
+			if written && points[i].line == start {
+				keep = max(keep, points[i].offset)
+			}
+		}
 		offset := 0
 		sourceID := RowID(0)
 		if start < len(sourceIDs) {
@@ -395,14 +498,16 @@ func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, sh
 					w = 2
 				}
 				if col+w > width && col > 0 {
-					if !reflow {
-						setRemainingPoints(start, offset, row, col)
+					if offset >= keep {
 						truncated = true
 						break
 					}
 					finishRow(true)
 				}
 				setPoint(start, offset, row, col)
+				if !isBlankGlyph(cell) {
+					textRows = row + 1
+				}
 				if wide && width >= 2 {
 					setOutput(row, col, cell)
 					setOutput(row, col+1, b.frame.At(x+1, y))
@@ -423,8 +528,15 @@ func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, sh
 			}
 		}
 		setPoint(start, offset, row, col)
+		if !written {
+			for i := range points {
+				if points[i].line == start && points[i].offset >= width {
+					points[i].row, points[i].col = row, min(col, width-1)
+				}
+			}
+		}
 		finishRow(false)
 		start = end + 1
 	}
-	return row
+	return row, textRows
 }

@@ -88,14 +88,14 @@ func TestScreenAutoWrapModeTransitionsAndResize(t *testing.T) {
 	}
 
 	s.Resize(3, 2)
-	if s.Row != 0 || s.Col != 2 {
-		t.Fatalf("cursor after resize = (%d,%d), want (0,2)", s.Row, s.Col)
+	if s.Row != 1 || s.Col != 0 {
+		t.Fatalf("cursor after resize = (%d,%d), want (1,0)", s.Row, s.Col)
 	}
-	s.Write([]byte("f\x1b[?7hgh"))
+	s.Write([]byte("f\x1b[?7hghi"))
 	if s.Row != 1 || s.Col != 1 {
 		t.Fatalf("cursor after re-enabling wrap = (%d,%d), want (1,1)", s.Row, s.Col)
 	}
-	if got := screenRowText(s, 1); got != "h  " {
+	if got := screenRowText(s, 1); got != "i  " {
 		t.Fatalf("wrapped row = %q, want %q", got, "h  ")
 	}
 }

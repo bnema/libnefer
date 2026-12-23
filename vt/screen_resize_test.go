@@ -179,33 +179,35 @@ func TestResize(t *testing.T) {
 			},
 		},
 		{
-			name: "width truncates and pads without reflow",
+			name: "width shrink wraps hard lines and growth joins them",
 			run: func(t *testing.T) {
 				s := NewScreen(6, 2)
 				setRow(s, 0, "abcdef")
 				setRow(s, 1, "ghijkl")
 
-				s.Resize(3, 2)
-				if got := rowString(s, 0); got != "abc" {
-					t.Fatalf("truncated row = %q", got)
+				s.Resize(3, 4)
+				if got := []string{rowString(s, 0), rowString(s, 1), rowString(s, 2), rowString(s, 3)}; strings.Join(got, ",") != "abc,def,ghi,jkl" {
+					t.Fatalf("wrapped rows = %q", got)
 				}
-				s.Resize(5, 2)
-				if got := rowString(s, 1); got != "ghi  " {
-					t.Fatalf("padded row = %q", got)
+				s.Resize(8, 4)
+				if got := []string{rowString(s, 0), rowString(s, 1)}; strings.Join(got, ",") != "abcdef  ,ghijkl  " {
+					t.Fatalf("joined rows = %q", got)
 				}
 			},
 		},
 		{
-			name: "width shrink repairs truncated wide head",
+			name: "width shrink moves a wide rune to the next row",
 			run: func(t *testing.T) {
-				s := NewScreen(4, 1)
+				s := NewScreen(4, 2)
 				s.Write([]byte("AB界"))
 
-				s.Resize(3, 1)
+				s.Resize(3, 2)
 
 				assertCell(t, s, 0, 0, 'A')
 				assertCell(t, s, 1, 0, 'B')
 				assertBlank(t, s, 2, 0)
+				assertCell(t, s, 0, 1, '界')
+				assertContinuation(t, s, 1, 1)
 				assertNoOrphanWideCells(t, s)
 			},
 		},
