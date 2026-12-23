@@ -17,19 +17,19 @@
 go get bnema.dev/libnefer/wayland
 ```
 
-Requires Go 1.27. The package name is `neferclient`.
+Requires Go 1.27.
 
 ## Usage
 
 The library does not render: the application allocates DMA-BUFs, draws into them and hands them to `Surface.ImportBuffer` and `Surface.Present` with explicit-sync points. The loop runs on one owner goroutine:
 
 ```go
-conn, err := neferclient.Connect(ctx, "")
+conn, err := wayland.Connect(ctx, "")
 if err != nil {
 	return fmt.Errorf("connect: %w", err)
 }
 defer conn.Close()
-surf, err := conn.NewLayerSurface(neferclient.LayerConfig{Level: neferclient.LayerTop, Width: 240, Height: 90})
+surf, err := conn.NewLayerSurface(wayland.LayerConfig{Level: wayland.LayerTop, Width: 240, Height: 90})
 if err != nil {
 	return fmt.Errorf("layer surface: %w", err)
 }
@@ -37,7 +37,7 @@ defer surf.Close()
 for {
 	select {
 	case <-conn.Wake():
-		if err := conn.Dispatch(handler); err != nil { // handler: a neferclient.Handler
+		if err := conn.Dispatch(handler); err != nil { // handler: a wayland.Handler
 			return fmt.Errorf("dispatch: %w", err)
 		}
 	case <-ctx.Done():
@@ -46,23 +46,23 @@ for {
 }
 ```
 
-The handler receives `Configure`, after which the surface is presentable, then `Frame` when the next `Present` is allowed. Embed `neferclient.NopHandler` to implement only the methods you need.
+The handler receives `Configure`, after which the surface is presentable, then `Frame` when the next `Present` is allowed. Embed `wayland.NopHandler` to implement only the methods you need.
 
 ### Popups
 
 `Conn.NewPopup` creates an `xdg_popup` on a layer surface, a toplevel or another popup: a menu or tooltip placed relative to an anchor rectangle of its parent. With `Grab` the popup takes the keyboard and the compositor dismisses it on a click outside; the grab needs the `PointerEvent.Serial` of the button press that opened it. The compositor can dismiss a popup at any time, so a handler must implement `PopupDone` (embedded `NopHandler` ignores it) and close the popup; close popups before their parent.
 
 ```go
-func (h *handler) Pointer(ev *neferclient.PointerEvent) {
-	if ev.Kind != neferclient.PointerButton || !ev.Pressed {
+func (h *handler) Pointer(ev *wayland.PointerEvent) {
+	if ev.Kind != wayland.PointerButton || !ev.Pressed {
 		return
 	}
-	popup, err := h.conn.NewPopup(neferclient.PopupConfig{
+	popup, err := h.conn.NewPopup(wayland.PopupConfig{
 		Parent: h.bar, // a layer surface
-		Place: neferclient.PopupPlacement{
-			Anchor: neferclient.Rect{X: 100, Y: 0, Width: 24, Height: 30}, // on the parent, logical px
-			Edge:   neferclient.EdgeBottom, Gravity: neferclient.EdgeBottomRight,
-			Adjust: neferclient.AdjustSlideX | neferclient.AdjustFlipY,
+		Place: wayland.PopupPlacement{
+			Anchor: wayland.Rect{X: 100, Y: 0, Width: 24, Height: 30}, // on the parent, logical px
+			Edge:   wayland.EdgeBottom, Gravity: wayland.EdgeBottomRight,
+			Adjust: wayland.AdjustSlideX | wayland.AdjustFlipY,
 			Width:  200, Height: 120,
 		},
 		Grab: true, Serial: ev.Serial,
@@ -74,7 +74,7 @@ func (h *handler) Pointer(ev *neferclient.PointerEvent) {
 	h.popup = popup // presentable after Configure, like any surface
 }
 
-func (h *handler) PopupDone(id neferclient.SurfaceID) {
+func (h *handler) PopupDone(id wayland.SurfaceID) {
 	if h.popup != nil && h.popup.ID() == id {
 		h.err = h.popup.Close()
 		h.popup = nil

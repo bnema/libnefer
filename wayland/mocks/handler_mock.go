@@ -2,7 +2,7 @@
 // github.com/vektra/mockery
 // template: testify
 
-package neferclientmocks
+package waylandmocks
 
 import (
 	"bnema.dev/libnefer/wayland"
@@ -46,7 +46,7 @@ func (_m *MockHandler) EXPECT() *MockHandler_Expecter {
 }
 
 // Closed provides a mock function for the type MockHandler
-func (_mock *MockHandler) Closed(id neferclient.SurfaceID) {
+func (_mock *MockHandler) Closed(id wayland.SurfaceID) {
 	_mock.Called(id)
 	return
 }
@@ -57,16 +57,16 @@ type MockHandler_Closed_Call struct {
 }
 
 // Closed is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 func (_e *MockHandler_Expecter) Closed(id any) *MockHandler_Closed_Call {
 	return &MockHandler_Closed_Call{Call: _e.mock.On("Closed", id)}
 }
 
-func (_c *MockHandler_Closed_Call) Run(run func(id neferclient.SurfaceID)) *MockHandler_Closed_Call {
+func (_c *MockHandler_Closed_Call) Run(run func(id wayland.SurfaceID)) *MockHandler_Closed_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		run(
 			arg0,
@@ -80,13 +80,13 @@ func (_c *MockHandler_Closed_Call) Return() *MockHandler_Closed_Call {
 	return _c
 }
 
-func (_c *MockHandler_Closed_Call) RunAndReturn(run func(id neferclient.SurfaceID)) *MockHandler_Closed_Call {
+func (_c *MockHandler_Closed_Call) RunAndReturn(run func(id wayland.SurfaceID)) *MockHandler_Closed_Call {
 	_c.Run(run)
 	return _c
 }
 
 // Configure provides a mock function for the type MockHandler
-func (_mock *MockHandler) Configure(id neferclient.SurfaceID, width int32, height int32) {
+func (_mock *MockHandler) Configure(id wayland.SurfaceID, width int32, height int32) {
 	_mock.Called(id, width, height)
 	return
 }
@@ -97,18 +97,18 @@ type MockHandler_Configure_Call struct {
 }
 
 // Configure is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 //   - width int32
 //   - height int32
 func (_e *MockHandler_Expecter) Configure(id any, width any, height any) *MockHandler_Configure_Call {
 	return &MockHandler_Configure_Call{Call: _e.mock.On("Configure", id, width, height)}
 }
 
-func (_c *MockHandler_Configure_Call) Run(run func(id neferclient.SurfaceID, width int32, height int32)) *MockHandler_Configure_Call {
+func (_c *MockHandler_Configure_Call) Run(run func(id wayland.SurfaceID, width int32, height int32)) *MockHandler_Configure_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		var arg1 int32
 		if args[1] != nil {
@@ -132,7 +132,7 @@ func (_c *MockHandler_Configure_Call) Return() *MockHandler_Configure_Call {
 	return _c
 }
 
-func (_c *MockHandler_Configure_Call) RunAndReturn(run func(id neferclient.SurfaceID, width int32, height int32)) *MockHandler_Configure_Call {
+func (_c *MockHandler_Configure_Call) RunAndReturn(run func(id wayland.SurfaceID, width int32, height int32)) *MockHandler_Configure_Call {
 	_c.Run(run)
 	return _c
 }
@@ -218,7 +218,7 @@ func (_c *MockHandler_FDReady_Call) RunAndReturn(run func(id uint64)) *MockHandl
 }
 
 // FeedbackDone provides a mock function for the type MockHandler
-func (_mock *MockHandler) FeedbackDone(id neferclient.SurfaceID) {
+func (_mock *MockHandler) FeedbackDone(id wayland.SurfaceID) {
 	_mock.Called(id)
 	return
 }
@@ -229,16 +229,16 @@ type MockHandler_FeedbackDone_Call struct {
 }
 
 // FeedbackDone is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 func (_e *MockHandler_Expecter) FeedbackDone(id any) *MockHandler_FeedbackDone_Call {
 	return &MockHandler_FeedbackDone_Call{Call: _e.mock.On("FeedbackDone", id)}
 }
 
-func (_c *MockHandler_FeedbackDone_Call) Run(run func(id neferclient.SurfaceID)) *MockHandler_FeedbackDone_Call {
+func (_c *MockHandler_FeedbackDone_Call) Run(run func(id wayland.SurfaceID)) *MockHandler_FeedbackDone_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		run(
 			arg0,
@@ -252,13 +252,13 @@ func (_c *MockHandler_FeedbackDone_Call) Return() *MockHandler_FeedbackDone_Call
 	return _c
 }
 
-func (_c *MockHandler_FeedbackDone_Call) RunAndReturn(run func(id neferclient.SurfaceID)) *MockHandler_FeedbackDone_Call {
+func (_c *MockHandler_FeedbackDone_Call) RunAndReturn(run func(id wayland.SurfaceID)) *MockHandler_FeedbackDone_Call {
 	_c.Run(run)
 	return _c
 }
 
 // Frame provides a mock function for the type MockHandler
-func (_mock *MockHandler) Frame(id neferclient.SurfaceID) {
+func (_mock *MockHandler) Frame(id wayland.SurfaceID) {
 	_mock.Called(id)
 	return
 }
@@ -269,16 +269,16 @@ type MockHandler_Frame_Call struct {
 }
 
 // Frame is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 func (_e *MockHandler_Expecter) Frame(id any) *MockHandler_Frame_Call {
 	return &MockHandler_Frame_Call{Call: _e.mock.On("Frame", id)}
 }
 
-func (_c *MockHandler_Frame_Call) Run(run func(id neferclient.SurfaceID)) *MockHandler_Frame_Call {
+func (_c *MockHandler_Frame_Call) Run(run func(id wayland.SurfaceID)) *MockHandler_Frame_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		run(
 			arg0,
@@ -292,13 +292,13 @@ func (_c *MockHandler_Frame_Call) Return() *MockHandler_Frame_Call {
 	return _c
 }
 
-func (_c *MockHandler_Frame_Call) RunAndReturn(run func(id neferclient.SurfaceID)) *MockHandler_Frame_Call {
+func (_c *MockHandler_Frame_Call) RunAndReturn(run func(id wayland.SurfaceID)) *MockHandler_Frame_Call {
 	_c.Run(run)
 	return _c
 }
 
 // Key provides a mock function for the type MockHandler
-func (_mock *MockHandler) Key(ev *neferclient.KeyEvent) {
+func (_mock *MockHandler) Key(ev *wayland.KeyEvent) {
 	_mock.Called(ev)
 	return
 }
@@ -309,16 +309,16 @@ type MockHandler_Key_Call struct {
 }
 
 // Key is a helper method to define mock.On call
-//   - ev *neferclient.KeyEvent
+//   - ev *wayland.KeyEvent
 func (_e *MockHandler_Expecter) Key(ev any) *MockHandler_Key_Call {
 	return &MockHandler_Key_Call{Call: _e.mock.On("Key", ev)}
 }
 
-func (_c *MockHandler_Key_Call) Run(run func(ev *neferclient.KeyEvent)) *MockHandler_Key_Call {
+func (_c *MockHandler_Key_Call) Run(run func(ev *wayland.KeyEvent)) *MockHandler_Key_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *neferclient.KeyEvent
+		var arg0 *wayland.KeyEvent
 		if args[0] != nil {
-			arg0 = args[0].(*neferclient.KeyEvent)
+			arg0 = args[0].(*wayland.KeyEvent)
 		}
 		run(
 			arg0,
@@ -332,13 +332,13 @@ func (_c *MockHandler_Key_Call) Return() *MockHandler_Key_Call {
 	return _c
 }
 
-func (_c *MockHandler_Key_Call) RunAndReturn(run func(ev *neferclient.KeyEvent)) *MockHandler_Key_Call {
+func (_c *MockHandler_Key_Call) RunAndReturn(run func(ev *wayland.KeyEvent)) *MockHandler_Key_Call {
 	_c.Run(run)
 	return _c
 }
 
 // KeyboardFocus provides a mock function for the type MockHandler
-func (_mock *MockHandler) KeyboardFocus(id neferclient.SurfaceID, focused bool) {
+func (_mock *MockHandler) KeyboardFocus(id wayland.SurfaceID, focused bool) {
 	_mock.Called(id, focused)
 	return
 }
@@ -349,17 +349,17 @@ type MockHandler_KeyboardFocus_Call struct {
 }
 
 // KeyboardFocus is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 //   - focused bool
 func (_e *MockHandler_Expecter) KeyboardFocus(id any, focused any) *MockHandler_KeyboardFocus_Call {
 	return &MockHandler_KeyboardFocus_Call{Call: _e.mock.On("KeyboardFocus", id, focused)}
 }
 
-func (_c *MockHandler_KeyboardFocus_Call) Run(run func(id neferclient.SurfaceID, focused bool)) *MockHandler_KeyboardFocus_Call {
+func (_c *MockHandler_KeyboardFocus_Call) Run(run func(id wayland.SurfaceID, focused bool)) *MockHandler_KeyboardFocus_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		var arg1 bool
 		if args[1] != nil {
@@ -378,7 +378,7 @@ func (_c *MockHandler_KeyboardFocus_Call) Return() *MockHandler_KeyboardFocus_Ca
 	return _c
 }
 
-func (_c *MockHandler_KeyboardFocus_Call) RunAndReturn(run func(id neferclient.SurfaceID, focused bool)) *MockHandler_KeyboardFocus_Call {
+func (_c *MockHandler_KeyboardFocus_Call) RunAndReturn(run func(id wayland.SurfaceID, focused bool)) *MockHandler_KeyboardFocus_Call {
 	_c.Run(run)
 	return _c
 }
@@ -450,7 +450,7 @@ func (_c *MockHandler_Locked_Call) RunAndReturn(run func()) *MockHandler_Locked_
 }
 
 // ModifiersChanged provides a mock function for the type MockHandler
-func (_mock *MockHandler) ModifiersChanged(mods neferclient.Modifiers) {
+func (_mock *MockHandler) ModifiersChanged(mods wayland.Modifiers) {
 	_mock.Called(mods)
 	return
 }
@@ -461,16 +461,16 @@ type MockHandler_ModifiersChanged_Call struct {
 }
 
 // ModifiersChanged is a helper method to define mock.On call
-//   - mods neferclient.Modifiers
+//   - mods wayland.Modifiers
 func (_e *MockHandler_Expecter) ModifiersChanged(mods any) *MockHandler_ModifiersChanged_Call {
 	return &MockHandler_ModifiersChanged_Call{Call: _e.mock.On("ModifiersChanged", mods)}
 }
 
-func (_c *MockHandler_ModifiersChanged_Call) Run(run func(mods neferclient.Modifiers)) *MockHandler_ModifiersChanged_Call {
+func (_c *MockHandler_ModifiersChanged_Call) Run(run func(mods wayland.Modifiers)) *MockHandler_ModifiersChanged_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.Modifiers
+		var arg0 wayland.Modifiers
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.Modifiers)
+			arg0 = args[0].(wayland.Modifiers)
 		}
 		run(
 			arg0,
@@ -484,13 +484,13 @@ func (_c *MockHandler_ModifiersChanged_Call) Return() *MockHandler_ModifiersChan
 	return _c
 }
 
-func (_c *MockHandler_ModifiersChanged_Call) RunAndReturn(run func(mods neferclient.Modifiers)) *MockHandler_ModifiersChanged_Call {
+func (_c *MockHandler_ModifiersChanged_Call) RunAndReturn(run func(mods wayland.Modifiers)) *MockHandler_ModifiersChanged_Call {
 	_c.Run(run)
 	return _c
 }
 
 // OutputAdded provides a mock function for the type MockHandler
-func (_mock *MockHandler) OutputAdded(out *neferclient.Output) {
+func (_mock *MockHandler) OutputAdded(out *wayland.Output) {
 	_mock.Called(out)
 	return
 }
@@ -501,16 +501,16 @@ type MockHandler_OutputAdded_Call struct {
 }
 
 // OutputAdded is a helper method to define mock.On call
-//   - out *neferclient.Output
+//   - out *wayland.Output
 func (_e *MockHandler_Expecter) OutputAdded(out any) *MockHandler_OutputAdded_Call {
 	return &MockHandler_OutputAdded_Call{Call: _e.mock.On("OutputAdded", out)}
 }
 
-func (_c *MockHandler_OutputAdded_Call) Run(run func(out *neferclient.Output)) *MockHandler_OutputAdded_Call {
+func (_c *MockHandler_OutputAdded_Call) Run(run func(out *wayland.Output)) *MockHandler_OutputAdded_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *neferclient.Output
+		var arg0 *wayland.Output
 		if args[0] != nil {
-			arg0 = args[0].(*neferclient.Output)
+			arg0 = args[0].(*wayland.Output)
 		}
 		run(
 			arg0,
@@ -524,7 +524,7 @@ func (_c *MockHandler_OutputAdded_Call) Return() *MockHandler_OutputAdded_Call {
 	return _c
 }
 
-func (_c *MockHandler_OutputAdded_Call) RunAndReturn(run func(out *neferclient.Output)) *MockHandler_OutputAdded_Call {
+func (_c *MockHandler_OutputAdded_Call) RunAndReturn(run func(out *wayland.Output)) *MockHandler_OutputAdded_Call {
 	_c.Run(run)
 	return _c
 }
@@ -570,7 +570,7 @@ func (_c *MockHandler_OutputRemoved_Call) RunAndReturn(run func(global uint32)) 
 }
 
 // Pointer provides a mock function for the type MockHandler
-func (_mock *MockHandler) Pointer(ev *neferclient.PointerEvent) {
+func (_mock *MockHandler) Pointer(ev *wayland.PointerEvent) {
 	_mock.Called(ev)
 	return
 }
@@ -581,16 +581,16 @@ type MockHandler_Pointer_Call struct {
 }
 
 // Pointer is a helper method to define mock.On call
-//   - ev *neferclient.PointerEvent
+//   - ev *wayland.PointerEvent
 func (_e *MockHandler_Expecter) Pointer(ev any) *MockHandler_Pointer_Call {
 	return &MockHandler_Pointer_Call{Call: _e.mock.On("Pointer", ev)}
 }
 
-func (_c *MockHandler_Pointer_Call) Run(run func(ev *neferclient.PointerEvent)) *MockHandler_Pointer_Call {
+func (_c *MockHandler_Pointer_Call) Run(run func(ev *wayland.PointerEvent)) *MockHandler_Pointer_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *neferclient.PointerEvent
+		var arg0 *wayland.PointerEvent
 		if args[0] != nil {
-			arg0 = args[0].(*neferclient.PointerEvent)
+			arg0 = args[0].(*wayland.PointerEvent)
 		}
 		run(
 			arg0,
@@ -604,13 +604,13 @@ func (_c *MockHandler_Pointer_Call) Return() *MockHandler_Pointer_Call {
 	return _c
 }
 
-func (_c *MockHandler_Pointer_Call) RunAndReturn(run func(ev *neferclient.PointerEvent)) *MockHandler_Pointer_Call {
+func (_c *MockHandler_Pointer_Call) RunAndReturn(run func(ev *wayland.PointerEvent)) *MockHandler_Pointer_Call {
 	_c.Run(run)
 	return _c
 }
 
 // PopupDone provides a mock function for the type MockHandler
-func (_mock *MockHandler) PopupDone(id neferclient.SurfaceID) {
+func (_mock *MockHandler) PopupDone(id wayland.SurfaceID) {
 	_mock.Called(id)
 	return
 }
@@ -621,16 +621,16 @@ type MockHandler_PopupDone_Call struct {
 }
 
 // PopupDone is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 func (_e *MockHandler_Expecter) PopupDone(id any) *MockHandler_PopupDone_Call {
 	return &MockHandler_PopupDone_Call{Call: _e.mock.On("PopupDone", id)}
 }
 
-func (_c *MockHandler_PopupDone_Call) Run(run func(id neferclient.SurfaceID)) *MockHandler_PopupDone_Call {
+func (_c *MockHandler_PopupDone_Call) Run(run func(id wayland.SurfaceID)) *MockHandler_PopupDone_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		run(
 			arg0,
@@ -644,13 +644,13 @@ func (_c *MockHandler_PopupDone_Call) Return() *MockHandler_PopupDone_Call {
 	return _c
 }
 
-func (_c *MockHandler_PopupDone_Call) RunAndReturn(run func(id neferclient.SurfaceID)) *MockHandler_PopupDone_Call {
+func (_c *MockHandler_PopupDone_Call) RunAndReturn(run func(id wayland.SurfaceID)) *MockHandler_PopupDone_Call {
 	_c.Run(run)
 	return _c
 }
 
 // Scale provides a mock function for the type MockHandler
-func (_mock *MockHandler) Scale(id neferclient.SurfaceID, scale float64) {
+func (_mock *MockHandler) Scale(id wayland.SurfaceID, scale float64) {
 	_mock.Called(id, scale)
 	return
 }
@@ -661,17 +661,17 @@ type MockHandler_Scale_Call struct {
 }
 
 // Scale is a helper method to define mock.On call
-//   - id neferclient.SurfaceID
+//   - id wayland.SurfaceID
 //   - scale float64
 func (_e *MockHandler_Expecter) Scale(id any, scale any) *MockHandler_Scale_Call {
 	return &MockHandler_Scale_Call{Call: _e.mock.On("Scale", id, scale)}
 }
 
-func (_c *MockHandler_Scale_Call) Run(run func(id neferclient.SurfaceID, scale float64)) *MockHandler_Scale_Call {
+func (_c *MockHandler_Scale_Call) Run(run func(id wayland.SurfaceID, scale float64)) *MockHandler_Scale_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 neferclient.SurfaceID
+		var arg0 wayland.SurfaceID
 		if args[0] != nil {
-			arg0 = args[0].(neferclient.SurfaceID)
+			arg0 = args[0].(wayland.SurfaceID)
 		}
 		var arg1 float64
 		if args[1] != nil {
@@ -690,7 +690,7 @@ func (_c *MockHandler_Scale_Call) Return() *MockHandler_Scale_Call {
 	return _c
 }
 
-func (_c *MockHandler_Scale_Call) RunAndReturn(run func(id neferclient.SurfaceID, scale float64)) *MockHandler_Scale_Call {
+func (_c *MockHandler_Scale_Call) RunAndReturn(run func(id wayland.SurfaceID, scale float64)) *MockHandler_Scale_Call {
 	_c.Run(run)
 	return _c
 }

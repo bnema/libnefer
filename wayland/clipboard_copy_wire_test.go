@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"bnema.dev/libnefer/wayland"
-	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
+	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 // requests returns the recorded requests on obj with opcode op.
@@ -39,14 +39,14 @@ func (p *dataPeer) sources() []uint32 {
 }
 
 // press focuses the keyboard on surf and presses a key with serial.
-func (p *dataPeer) press(c *neferclient.Conn, surf, serial uint32) {
+func (p *dataPeer) press(c *wayland.Conn, surf, serial uint32) {
 	p.t.Helper()
 	_, kb := p.ids()
 	p.keyboardEnter(kb, surf)
 	b := appendU32(appendU32(nil, serial), 0)
 	p.srv.write(frame(kb, 3, appendU32(appendU32(b, 30), 1)))
 	require.NoError(p.t, c.Roundtrip())
-	dispatchUntil(p.t, c, neferclient.NopHandler{}, func() bool {
+	dispatchUntil(p.t, c, wayland.NopHandler{}, func() bool {
 		return c.Seat().ClipboardState().Serial == serial
 	})
 }
@@ -64,7 +64,7 @@ func (p *dataPeer) send(source uint32) *os.File {
 }
 
 // copySetup has a selection source of ours with text set after a key press.
-func copySetup(t *testing.T, text []byte) (*neferclient.Conn, *dataPeer, uint32) {
+func copySetup(t *testing.T, text []byte) (*wayland.Conn, *dataPeer, uint32) {
 	t.Helper()
 	c, _, p, s := clipSetup(t)
 	p.press(c, s.SurfaceObjectID(), 41)
@@ -77,12 +77,12 @@ func copySetup(t *testing.T, text []byte) (*neferclient.Conn, *dataPeer, uint32)
 
 func TestClipboardSetNeedsSerial(t *testing.T) {
 	c, _, _, _ := clipSetup(t)
-	require.ErrorIs(t, c.Seat().SetClipboardText([]byte("x")), neferclient.ErrNoInputSerial)
+	require.ErrorIs(t, c.Seat().SetClipboardText([]byte("x")), wayland.ErrNoInputSerial)
 }
 
 func TestClipboardSetWithoutDevice(t *testing.T) {
 	c, _, _, _ := seatSetup(t)
-	require.ErrorIs(t, c.Seat().SetClipboardText([]byte("x")), neferclient.ErrNoClipboard)
+	require.ErrorIs(t, c.Seat().SetClipboardText([]byte("x")), wayland.ErrNoClipboard)
 }
 
 func TestClipboardSetSelection(t *testing.T) {
@@ -102,7 +102,7 @@ func TestClipboardSetSelection(t *testing.T) {
 
 	r := p.send(src)
 	require.NoError(t, c.Roundtrip())
-	h := neferclientmocks.NewMockHandler(t) // no Error expected
+	h := waylandmocks.NewMockHandler(t) // no Error expected
 	dispatchUntil(t, c, h, func() bool { return c.Seat().ClipboardTransfers() == 0 })
 	got, err := io.ReadAll(r)
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestClipboardLargeTransfer(t *testing.T) {
 	c, p, src := copySetup(t, text)
 	r := p.send(src)
 	require.NoError(t, c.Roundtrip())
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	dispatchUntil(t, c, h, func() bool { return c.Seat().ClipboardTransfers() == 1 }) // pipe full: parked on EPOLLOUT
 
 	got := make(chan []byte, 1)
@@ -133,7 +133,7 @@ func TestClipboardReceiverGone(t *testing.T) {
 	c, p, src := copySetup(t, text)
 	r := p.send(src)
 	require.NoError(t, c.Roundtrip())
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	dispatchUntil(t, c, h, func() bool { return c.Seat().ClipboardTransfers() == 1 })
 	require.NoError(t, r.Close()) // EPIPE on the next write
 	dispatchUntil(t, c, h, func() bool { return c.Seat().ClipboardTransfers() == 0 })
@@ -149,7 +149,7 @@ func TestClipboardSourceReplacedAndCancelled(t *testing.T) {
 
 	p.srv.write(frame(src[1], 2, nil)) // cancelled
 	require.NoError(t, c.Roundtrip())
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	require.NoError(t, c.Dispatch(h))
 	require.NoError(t, c.Roundtrip()) // the destroy reached the peer
 	require.Len(t, p.requests(src[1], 1), 1, "cancelled source destroyed")
@@ -168,7 +168,7 @@ func TestClipboardCloseClosesTransfers(t *testing.T) {
 	c, p, src := copySetup(t, text)
 	r := p.send(src)
 	require.NoError(t, c.Roundtrip())
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	h.EXPECT().Error(mock.Anything).Maybe()
 	dispatchUntil(t, c, h, func() bool { return c.Seat().ClipboardTransfers() == 1 })
 	require.NoError(t, c.Close())
@@ -180,7 +180,7 @@ func TestClipboardCloseClosesTransfers(t *testing.T) {
 func TestClipboardTransfersBounded(t *testing.T) {
 	text := bytes.Repeat([]byte("x"), 1<<20)
 	c, p, src := copySetup(t, text)
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	first := p.send(src)
 	for range 8 {
 		p.send(src)
@@ -197,7 +197,7 @@ func TestClipboardStaleSendClosed(t *testing.T) {
 	r := p.send(src)
 	require.NoError(t, c.Roundtrip()) // queued, not dispatched
 	require.NoError(t, c.Seat().SetClipboardText([]byte("new")))
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	require.NoError(t, c.Dispatch(h))
 	require.Zero(t, c.Seat().ClipboardTransfers())
 	b, err := io.ReadAll(r)
@@ -210,11 +210,11 @@ func TestClipboardSeatRemovedClosesTransfers(t *testing.T) {
 	c, p, src := copySetup(t, text)
 	r := p.send(src)
 	require.NoError(t, c.Roundtrip())
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	dispatchUntil(t, c, h, func() bool { return c.Seat().ClipboardTransfers() == 1 })
 	p.srv.remove(seatGlobal)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return c.Seat().ClipboardTransfers() == 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return c.Seat().ClipboardTransfers() == 0 })
 	b, err := io.ReadAll(r)
 	require.NoError(t, err)
 	require.Less(t, len(b), len(text))

@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"errors"
@@ -30,7 +30,7 @@ const (
 	listVersion = 1
 )
 
-func connectLister(t *testing.T) (*neferclient.Conn, *wireServer, *capture.Lister, boundObject) {
+func connectLister(t *testing.T) (*wayland.Conn, *wireServer, *capture.Lister, boundObject) {
 	t.Helper()
 	c, srv := connectWire(t, []wireGlobal{{listGlobal, listIface, listVersion}}, nil)
 	l, err := capture.NewLister(c)
@@ -97,10 +97,10 @@ func TestListerMissingGlobal(t *testing.T) {
 	l, err := capture.NewLister(c)
 	require.Nil(t, l)
 	require.ErrorIs(t, err, capture.ErrUnsupported)
-	var ce *neferclient.CapabilityError
+	var ce *wayland.CapabilityError
 	require.True(t, errors.As(err, &ce))
 	require.Equal(t, listIface, ce.Name)
-	require.ErrorIs(t, err, neferclient.ErrGlobalNotFound)
+	require.ErrorIs(t, err, wayland.ErrGlobalNotFound)
 }
 
 // TestAllocListerDispatch measures the steady state: done events for a known

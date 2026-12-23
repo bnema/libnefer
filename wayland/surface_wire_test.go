@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"encoding/binary"
@@ -39,8 +39,8 @@ func TestImportErrorPathsCloseDupsOnce(t *testing.T) {
 
 	before := openFDs(t)
 	// Plane 0 duplicates, plane 1 cannot: the first duplicate must be closed.
-	err = s.ImportBuffer(1, &neferclient.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 2,
-		Planes: [4]neferclient.Plane{{FD: memfd}, {FD: 9999}}})
+	err = s.ImportBuffer(1, &wayland.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 2,
+		Planes: [4]wayland.Plane{{FD: memfd}, {FD: 9999}}})
 	require.Error(t, err)
 	require.Equal(t, before, openFDs(t), "no descriptor leaked")
 	_, err = unix.FcntlInt(0, unix.F_GETFD, 0)
@@ -49,12 +49,12 @@ func TestImportErrorPathsCloseDupsOnce(t *testing.T) {
 	require.Equal(t, before, openFDs(t))
 
 	// Success paths: the request consumes the duplicates.
-	require.NoError(t, s.ImportBuffer(1, &neferclient.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 1,
-		Planes: [4]neferclient.Plane{{FD: memfd, Stride: 256}}}))
+	require.NoError(t, s.ImportBuffer(1, &wayland.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 1,
+		Planes: [4]wayland.Plane{{FD: memfd, Stride: 256}}}))
 	require.NoError(t, s.ImportTimeline(1, memfd))
 	require.Equal(t, before, openFDs(t), "sent descriptors are closed, the caller's stays open")
-	require.Error(t, s.ImportBuffer(1, &neferclient.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 1,
-		Planes: [4]neferclient.Plane{{FD: memfd}}}), "duplicate id")
+	require.Error(t, s.ImportBuffer(1, &wayland.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 1,
+		Planes: [4]wayland.Plane{{FD: memfd}}}), "duplicate id")
 	require.Equal(t, before, openFDs(t))
 }
 
@@ -107,15 +107,15 @@ func TestSetInputRegionCommitsOnlyOnceMapped(t *testing.T) {
 	srv.mu.Unlock()
 	s.MarkPresentable(64, 48)
 
-	require.NoError(t, s.SetInputRegion([]neferclient.Rect{{X: 0, Y: 0, Width: 4, Height: 4}}))
+	require.NoError(t, s.SetInputRegion([]wayland.Rect{{X: 0, Y: 0, Width: 4, Height: 4}}))
 	require.NoError(t, c.Roundtrip())
 	require.Zero(t, log.commits.Load(), "unmapped surface: staged, not committed")
 
 	s.MarkPresented()
-	require.NoError(t, s.SetInputRegion([]neferclient.Rect{{X: 1, Y: 1, Width: 4, Height: 4}}))
+	require.NoError(t, s.SetInputRegion([]wayland.Rect{{X: 1, Y: 1, Width: 4, Height: 4}}))
 	require.NoError(t, c.Roundtrip())
 	require.Equal(t, int32(1), log.commits.Load(), "mapped surface: committed")
-	require.NoError(t, s.SetInputRegion([]neferclient.Rect{{X: 1, Y: 1, Width: 4, Height: 4}}))
+	require.NoError(t, s.SetInputRegion([]wayland.Rect{{X: 1, Y: 1, Width: 4, Height: 4}}))
 	require.NoError(t, c.Roundtrip())
 	require.Equal(t, int32(1), log.commits.Load(), "unchanged region sends nothing")
 
@@ -226,11 +226,11 @@ func TestCloseWithPendingFrame(t *testing.T) {
 	memfd, err := unix.MemfdCreate("close", unix.MFD_CLOEXEC)
 	require.NoError(t, err)
 	defer unix.Close(memfd)
-	require.NoError(t, s.ImportBuffer(1, &neferclient.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 1,
-		Planes: [4]neferclient.Plane{{FD: memfd, Stride: 256}}}))
+	require.NoError(t, s.ImportBuffer(1, &wayland.Buffer{Width: 64, Height: 48, FourCC: 1, PlaneCount: 1,
+		Planes: [4]wayland.Plane{{FD: memfd, Stride: 256}}}))
 	require.NoError(t, s.ImportTimeline(1, memfd))
 	require.NoError(t, s.ImportTimeline(2, memfd))
-	require.NoError(t, s.Present(&neferclient.Present{Buffer: 1, AcquireTimeline: 1, ReleaseTimeline: 2, AcquirePoint: 1, ReleasePoint: 2}))
+	require.NoError(t, s.Present(&wayland.Present{Buffer: 1, AcquireTimeline: 1, ReleaseTimeline: 2, AcquirePoint: 1, ReleasePoint: 2}))
 	require.NoError(t, c.Roundtrip())
 	require.NoError(t, s.Close())
 

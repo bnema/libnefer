@@ -1,11 +1,11 @@
-package neferclient
+package wayland
 
 import (
 	"errors"
 	"fmt"
 
 	"bnema.dev/go-wayland-bindings/client/cursorshape"
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/wlturbo/wl"
 	"golang.org/x/sys/unix"
 )
@@ -139,17 +139,17 @@ type KeyEvent struct {
 // picked up, and a removed one is not replaced (no seat hotplug).
 type Seat struct {
 	c     *Conn
-	proxy *wayland.Seat
+	proxy *wlproto.Seat
 	name  uint32 // registry name of the global
 	ver   uint32
 
-	pointer *wayland.Pointer
+	pointer *wlproto.Pointer
 	ptrGen  uint32 // generation of pointer; bumped on every create and drop
 	ptrSurf SurfaceID
 	px, py  float64
 	pev     PointerEvent
 
-	keyboard *wayland.Keyboard
+	keyboard *wlproto.Keyboard
 	kbGen    uint32
 	kbSurf   SurfaceID
 	kb       *keyboard
@@ -184,13 +184,13 @@ func (c *Conn) ensureSeat() {
 	}
 	s := &Seat{c: c}
 	c.seat = s
-	g, ok := c.display.Registry().FindGlobal(wayland.SeatInterface)
+	g, ok := c.display.Registry().FindGlobal(wlproto.SeatInterface)
 	if !ok {
 		return
 	}
 	q := c.q
-	proxy, v, err := c.Bind(wayland.SeatInterface, maxSeatVersion, func(ctx *wl.Context) *wayland.Seat {
-		p := wayland.NewSeat(ctx)
+	proxy, v, err := c.Bind(wlproto.SeatInterface, maxSeatVersion, func(ctx *wl.Context) *wlproto.Seat {
+		p := wlproto.NewSeat(ctx)
 		p.OnCapabilities(func(caps uint32) {
 			e := event{kind: evSeatCaps, a: int32(caps)}
 			q.post(&e)
@@ -198,6 +198,8 @@ func (c *Conn) ensureSeat() {
 		return p
 	})
 	if err != nil {
+		// The seat, keyboard and keymap messages keep the neferclient prefix:
+		// neferafk matches them to detect a lost keyboard.
 		c.seatErr = fmt.Errorf("neferclient: bind wl_seat: %w", err)
 		return
 	}
@@ -207,7 +209,7 @@ func (c *Conn) ensureSeat() {
 	case err == nil:
 		s.shapes, s.shapesVer = m, mv
 	case !errors.Is(err, ErrGlobalNotFound):
-		c.seatErr = fmt.Errorf("neferclient: bind cursor shape manager: %w", err)
+		c.seatErr = fmt.Errorf("wayland: bind cursor shape manager: %w", err)
 	}
 	if err := s.bindDataDevice(); err != nil && c.seatErr == nil {
 		c.seatErr = err
@@ -244,7 +246,7 @@ func (s *Seat) SetCursor(shape CursorShape) error {
 		return ErrClosed
 	}
 	if shape < CursorDefault || shape > CursorAllResize {
-		return fmt.Errorf("neferclient: invalid cursor shape %d", shape)
+		return fmt.Errorf("wayland: invalid cursor shape %d", shape)
 	}
 	if shape >= CursorDndAsk && s.shapes != nil && s.shapesVer < 2 {
 		return &CapabilityError{Name: cursorshape.WpCursorShapeManagerInterface, Cause: fmt.Errorf("shape %d requires version 2", shape)}
@@ -255,12 +257,12 @@ func (s *Seat) SetCursor(shape CursorShape) error {
 	if s.shapeDev == nil {
 		dev, err := s.shapes.GetPointer(s.pointer)
 		if err != nil {
-			return fmt.Errorf("neferclient: cursor shape device: %w", err)
+			return fmt.Errorf("wayland: cursor shape device: %w", err)
 		}
 		s.shapeDev = dev
 	}
 	if err := s.shapeDev.SetShape(s.enterSerial, uint32(shape)); err != nil {
-		return fmt.Errorf("neferclient: set cursor shape: %w", err)
+		return fmt.Errorf("wayland: set cursor shape: %w", err)
 	}
 	s.shape = shape
 	return nil
@@ -410,7 +412,7 @@ func (s *Seat) newPointer() error {
 	defer c.resume()
 	p, err := s.proxy.GetPointer()
 	if err != nil {
-		return fmt.Errorf("neferclient: get wl_pointer: %w", err)
+		return fmt.Errorf("wayland: get wl_pointer: %w", err)
 	}
 	s.pointer = p
 	s.ptrGen++
@@ -500,7 +502,7 @@ func (s *Seat) newKeyboard() error {
 	defer c.resume()
 	k, err := s.proxy.GetKeyboard()
 	if err != nil {
-		return fmt.Errorf("neferclient: get wl_keyboard: %w", err)
+		return fmt.Errorf("wayland: get wl_keyboard: %w", err)
 	}
 	s.keyboard = k
 	s.kbGen++

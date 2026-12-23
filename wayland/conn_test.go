@@ -1,22 +1,22 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/libnefer/wayland"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
+	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 // dispatchUntil dispatches whenever Wake fires until done reports true.
-func dispatchUntil(t *testing.T, c *neferclient.Conn, h neferclient.Handler, done func() bool) {
+func dispatchUntil(t *testing.T, c *wayland.Conn, h wayland.Handler, done func() bool) {
 	t.Helper()
 	timeout := time.After(10 * time.Second)
 	for {
@@ -35,18 +35,18 @@ func dispatchUntil(t *testing.T, c *neferclient.Conn, h neferclient.Handler, don
 func TestSocketPath(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1")
 	t.Setenv("WAYLAND_DISPLAY", "")
-	p, err := neferclient.SocketPath("")
+	p, err := wayland.SocketPath("")
 	require.NoError(t, err)
 	assert.Equal(t, "/run/user/1/wayland-0", p)
 	t.Setenv("WAYLAND_DISPLAY", "wayland-7")
-	p, _ = neferclient.SocketPath("")
+	p, _ = wayland.SocketPath("")
 	assert.Equal(t, "/run/user/1/wayland-7", p)
-	p, _ = neferclient.SocketPath("x")
+	p, _ = wayland.SocketPath("x")
 	assert.Equal(t, "/run/user/1/x", p)
-	p, _ = neferclient.SocketPath("/tmp/sock")
+	p, _ = wayland.SocketPath("/tmp/sock")
 	assert.Equal(t, "/tmp/sock", p)
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	_, err = neferclient.SocketPath("rel")
+	_, err = wayland.SocketPath("rel")
 	assert.Error(t, err)
 }
 
@@ -54,7 +54,7 @@ func TestConnectInitialOutputs(t *testing.T) {
 	c, srv := connectWire(t,
 		[]wireGlobal{{1, "wl_seat", 9}, {7, outputIface, 4}, {9, outputIface, 2}},
 		map[uint32]outputSpec{7: {"DP-1", 2, 1920, 1080}, 9: {"ignored-before-v4", 1, 800, 600}})
-	assert.Equal(t, []neferclient.Output{
+	assert.Equal(t, []wayland.Output{
 		{Global: 7, Name: "DP-1", Scale: 2, Width: 1920, Height: 1080, LogicalWidth: 960, LogicalHeight: 540},
 		{Global: 9, Name: "", Scale: 1, Width: 800, Height: 600, LogicalWidth: 800, LogicalHeight: 600},
 	}, c.Outputs())
@@ -64,7 +64,7 @@ func TestConnectInitialOutputs(t *testing.T) {
 	// Setup events are applied silently: nothing is left for the Handler. The
 	// roundtrip moves everything handled so far into the ring, so a leaked
 	// setup event would reach the strict mock here.
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	require.NoError(t, c.Roundtrip())
 	require.NoError(t, c.Dispatch(h))
 }
@@ -73,29 +73,29 @@ func TestConnectContextCancelled(t *testing.T) {
 	client, _ := socketPair(t) // peer never answers
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	c, err := neferclient.ConnectConn(ctx, client)
+	c, err := wayland.ConnectConn(ctx, client)
 	require.Error(t, err)
 	assert.Nil(t, c)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
-	_, err = neferclient.Connect(cancelled, "")
+	_, err = wayland.Connect(cancelled, "")
 	assert.ErrorIs(t, err, context.Canceled)
 	//lint:ignore SA1012 a nil context is the case under test
-	_, err = neferclient.Connect(nil, "")
+	_, err = wayland.Connect(nil, "")
 	assert.Error(t, err)
 }
 
 func TestHotplug(t *testing.T) {
 	c, srv := connectWire(t, []wireGlobal{{7, outputIface, 4}},
 		map[uint32]outputSpec{7: {"DP-1", 1, 1920, 1080}, 11: {"HDMI-A-1", 2, 3840, 2160}})
-	h := neferclientmocks.NewMockHandler(t)
-	var added []neferclient.Output
-	h.EXPECT().OutputAdded(mock.Anything).Run(func(out *neferclient.Output) { added = append(added, *out) }).Once()
+	h := waylandmocks.NewMockHandler(t)
+	var added []wayland.Output
+	h.EXPECT().OutputAdded(mock.Anything).Run(func(out *wayland.Output) { added = append(added, *out) }).Once()
 	srv.announce(wireGlobal{11, outputIface, 4})
 	dispatchUntil(t, c, h, func() bool { return len(added) == 1 })
-	assert.Equal(t, neferclient.Output{Global: 11, Name: "HDMI-A-1", Scale: 2, Width: 3840, Height: 2160, LogicalWidth: 1920, LogicalHeight: 1080}, added[0])
+	assert.Equal(t, wayland.Output{Global: 11, Name: "HDMI-A-1", Scale: 2, Width: 3840, Height: 2160, LogicalWidth: 1920, LogicalHeight: 1080}, added[0])
 	require.Len(t, c.Outputs(), 2)
 
 	h.EXPECT().OutputRemoved(uint32(7)).Once()
@@ -109,12 +109,12 @@ func TestOutputPropertyChangeIsSilent(t *testing.T) {
 	obj := srv.waitBound(7)
 	srv.write(frame(obj.id, 3, appendU32(nil, 3))) // scale 3
 	srv.write(frame(obj.id, 2, nil))               // done
-	h := neferclientmocks.NewMockHandler(t)        // no expectations: any call fails
+	h := waylandmocks.NewMockHandler(t)            // no expectations: any call fails
 	dispatchUntil(t, c, h, func() bool { return c.Outputs()[0].Scale == 3 })
 }
 
 func TestRingBackpressureKeepsOrder(t *testing.T) {
-	const total = 3 * neferclient.RingSize
+	const total = 3 * wayland.RingSize
 	c, srv := connectWire(t, []wireGlobal{{7, outputIface, 4}}, map[uint32]outputSpec{7: {"DP-1", 1, 100, 100}})
 	obj := srv.waitBound(7)
 	var buf []byte
@@ -123,7 +123,7 @@ func TestRingBackpressureKeepsOrder(t *testing.T) {
 		buf = append(buf, frame(obj.id, 2, nil)...)
 	}
 	go srv.write(buf)
-	waitFor(t, func() bool { return c.QueueLen() == neferclient.RingSize }, "full ring")
+	waitFor(t, func() bool { return c.QueueLen() == wayland.RingSize }, "full ring")
 
 	// A pause (Roundtrip) must not deadlock against a producer blocked on the
 	// full ring, and must not reorder what it held back: the visible scale
@@ -150,7 +150,7 @@ func TestRoundtripQueuesEventsForNextDispatch(t *testing.T) {
 }
 
 func TestBindQueuesEventsForNextDispatch(t *testing.T) {
-	c, srv := connectWire(t, []wireGlobal{{7, outputIface, 4}, {3, wayland.CompositorInterface, 6}},
+	c, srv := connectWire(t, []wireGlobal{{7, outputIface, 4}, {3, wlproto.CompositorInterface, 6}},
 		map[uint32]outputSpec{7: {"DP-1", 1, 100, 100}})
 	obj := srv.waitBound(7)
 	srv.write(frame(obj.id, 3, appendU32(nil, 2)))
@@ -158,7 +158,7 @@ func TestBindQueuesEventsForNextDispatch(t *testing.T) {
 	// The bind pauses the reader; wait until the reader has the events so they
 	// are handled during the pause or before it, never after Bind returns.
 	waitFor(t, func() bool { return c.QueueLen() == 2 }, "events queued")
-	_, _, err := c.Bind[*wayland.Compositor](wayland.CompositorInterface, 4, wayland.NewCompositor)
+	_, _, err := c.Bind[*wlproto.Compositor](wlproto.CompositorInterface, 4, wlproto.NewCompositor)
 	require.NoError(t, err)
 	require.NoError(t, c.Dispatch(nil))
 	assert.Equal(t, int32(2), c.Outputs()[0].Scale)
@@ -176,15 +176,15 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 }
 
 func TestBind(t *testing.T) {
-	c, srv := connectWire(t, []wireGlobal{{3, wayland.CompositorInterface, 6}}, nil)
-	comp, v, err := c.Bind[*wayland.Compositor](wayland.CompositorInterface, 4, wayland.NewCompositor)
+	c, srv := connectWire(t, []wireGlobal{{3, wlproto.CompositorInterface, 6}}, nil)
+	comp, v, err := c.Bind[*wlproto.Compositor](wlproto.CompositorInterface, 4, wlproto.NewCompositor)
 	require.NoError(t, err)
 	assert.NotNil(t, comp)
 	assert.Equal(t, uint32(4), v)
 	assert.Equal(t, uint32(4), srv.waitBound(3).version)
 
-	_, _, err = c.Bind[*wayland.Shm](wayland.ShmInterface, 1, wayland.NewShm)
-	assert.ErrorIs(t, err, neferclient.ErrGlobalNotFound)
+	_, _, err = c.Bind[*wlproto.Shm](wlproto.ShmInterface, 1, wlproto.NewShm)
+	assert.ErrorIs(t, err, wayland.ErrGlobalNotFound)
 }
 
 func TestWatchFD(t *testing.T) {
@@ -195,7 +195,7 @@ func TestWatchFD(t *testing.T) {
 	require.NoError(t, c.WatchFD(efd, 42))
 	assert.Error(t, c.WatchFD(efd, 43), "double watch")
 
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	got := 0
 	h.EXPECT().FDReady(uint64(42)).Run(func(uint64) {
 		got++
@@ -227,7 +227,7 @@ func TestUnwatchDropsQueuedNotification(t *testing.T) {
 	require.NoError(t, err)
 	waitFor(t, func() bool { return c.QueueLen() > 0 }, "queued fd notification")
 	require.NoError(t, c.UnwatchFD(efd))
-	h := neferclientmocks.NewMockHandler(t) // no FDReady expectation: a call fails
+	h := waylandmocks.NewMockHandler(t) // no FDReady expectation: a call fails
 	require.NoError(t, c.Dispatch(h))
 }
 
@@ -237,12 +237,12 @@ func TestCloseInsideFDReady(t *testing.T) {
 	require.NoError(t, err)
 	defer unix.Close(efd)
 	require.NoError(t, c.WatchFD(efd, 1))
-	h := neferclientmocks.NewMockHandler(t) // Error must not be called after Close
+	h := waylandmocks.NewMockHandler(t) // Error must not be called after Close
 	h.EXPECT().FDReady(uint64(1)).Run(func(uint64) { require.NoError(t, c.Close()) }).Once()
 	one := [8]byte{1}
 	_, _ = unix.Write(efd, one[:])
 	waitFor(t, func() bool { return c.QueueLen() > 0 }, "queued fd notification")
-	assert.ErrorIs(t, c.Dispatch(h), neferclient.ErrClosed)
+	assert.ErrorIs(t, c.Dispatch(h), wayland.ErrClosed)
 }
 
 func TestOutputVersionOneIgnored(t *testing.T) {
@@ -258,7 +258,7 @@ func TestUnwatchInsideHandler(t *testing.T) {
 	require.NoError(t, err)
 	defer unix.Close(efd)
 	require.NoError(t, c.WatchFD(efd, 1))
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	called := false
 	h.EXPECT().FDReady(uint64(1)).Run(func(uint64) {
 		called = true
@@ -293,9 +293,9 @@ func TestTransportErrorSurfacesAfterQueuedEvents(t *testing.T) {
 
 func TestHandlerCannotReenterDispatch(t *testing.T) {
 	c, srv := connectWire(t, nil, map[uint32]outputSpec{7: {"DP-1", 1, 100, 100}})
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	var inner error
-	h.EXPECT().OutputAdded(mock.Anything).Run(func(*neferclient.Output) { inner = c.Dispatch(h) }).Once()
+	h.EXPECT().OutputAdded(mock.Anything).Run(func(*wayland.Output) { inner = c.Dispatch(h) }).Once()
 	srv.announce(wireGlobal{7, outputIface, 4})
 	dispatchUntil(t, c, h, func() bool { return inner != nil })
 	assert.Error(t, inner)
@@ -305,12 +305,12 @@ func TestClose(t *testing.T) {
 	c, _ := connectWire(t, nil, nil)
 	require.NoError(t, c.Close())
 	assert.NoError(t, c.Close())
-	assert.ErrorIs(t, c.Dispatch(nil), neferclient.ErrClosed)
-	assert.ErrorIs(t, c.Roundtrip(), neferclient.ErrClosed)
-	assert.ErrorIs(t, c.WatchFD(0, 1), neferclient.ErrClosed)
-	_, _, err := c.Bind[*wayland.Shm](wayland.ShmInterface, 1, wayland.NewShm)
-	assert.ErrorIs(t, err, neferclient.ErrClosed)
-	var nilConn *neferclient.Conn
+	assert.ErrorIs(t, c.Dispatch(nil), wayland.ErrClosed)
+	assert.ErrorIs(t, c.Roundtrip(), wayland.ErrClosed)
+	assert.ErrorIs(t, c.WatchFD(0, 1), wayland.ErrClosed)
+	_, _, err := c.Bind[*wlproto.Shm](wlproto.ShmInterface, 1, wlproto.NewShm)
+	assert.ErrorIs(t, err, wayland.ErrClosed)
+	var nilConn *wayland.Conn
 	assert.NoError(t, nilConn.Close())
 }
 
@@ -318,11 +318,11 @@ func TestCloseWhileReaderBlockedOnFullRing(t *testing.T) {
 	c, srv := connectWire(t, []wireGlobal{{7, outputIface, 4}}, map[uint32]outputSpec{7: {"DP-1", 1, 100, 100}})
 	obj := srv.waitBound(7)
 	var buf []byte
-	for i := 0; i < 2*neferclient.RingSize; i++ {
+	for i := 0; i < 2*wayland.RingSize; i++ {
 		buf = append(buf, frame(obj.id, 3, appendU32(nil, 2))...)
 	}
 	go srv.write(buf)
-	waitFor(t, func() bool { return c.QueueLen() == neferclient.RingSize }, "full ring")
+	waitFor(t, func() bool { return c.QueueLen() == wayland.RingSize }, "full ring")
 	done := make(chan struct{})
 	go func() { _ = c.Close(); close(done) }()
 	select {

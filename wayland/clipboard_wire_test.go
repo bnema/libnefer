@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
@@ -30,13 +30,13 @@ type wireReq struct {
 	body []byte
 }
 
-func clipSetup(t *testing.T) (*neferclient.Conn, *wireServer, *dataPeer, *neferclient.Surface) {
+func clipSetup(t *testing.T) (*wayland.Conn, *wireServer, *dataPeer, *wayland.Surface) {
 	t.Helper()
 	return clipSetupVersion(t, 3)
 }
 
 // clipSetupVersion is clipSetup with wl_data_device_manager at version v.
-func clipSetupVersion(t *testing.T, v uint32) (*neferclient.Conn, *wireServer, *dataPeer, *neferclient.Surface) {
+func clipSetupVersion(t *testing.T, v uint32) (*wayland.Conn, *wireServer, *dataPeer, *wayland.Surface) {
 	t.Helper()
 	globals := append(append([]wireGlobal{}, seatGlobals...), wireGlobal{dataGlobal, "wl_data_device_manager", v})
 	c, srv, sp, s := seatSetupGlobals(t, globals)
@@ -90,10 +90,10 @@ func (p *dataPeer) waitDestroyed(t *testing.T, ids ...uint32) {
 }
 
 // settle makes the client handle everything the peer sent so far.
-func settle(t *testing.T, c *neferclient.Conn) {
+func settle(t *testing.T, c *wayland.Conn) {
 	t.Helper()
 	require.NoError(t, c.Roundtrip())
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 }
 
 // TestClipboardDeviceBind checks when the data device is created: only with
@@ -124,7 +124,7 @@ func TestClipboardDeviceBind(t *testing.T) {
 
 // connectSeatOnly connects and binds the seat without dispatching, so a bind
 // failure is still pending in SeatErr.
-func connectSeatOnly(t *testing.T, globals []wireGlobal) *neferclient.Conn {
+func connectSeatOnly(t *testing.T, globals []wireGlobal) *wayland.Conn {
 	t.Helper()
 	c, _ := connectWire(t, globals, surfaceOutputs)
 	_, err := c.NewToplevel("clip", 64, 48)
@@ -139,13 +139,13 @@ func TestClipboardSeatRemovedReleasesDevice(t *testing.T) {
 	p.offer(0xff000004, "text/plain")
 	p.selection(0xff000004)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0xff000004 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0xff000004 })
 	srv.remove(seatGlobal)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return !seat.ClipboardState().Device })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return !seat.ClipboardState().Device })
 	p.waitDestroyed(t, 0xff000004)
-	require.ErrorIs(t, seat.SetClipboardText([]byte("x")), neferclient.ErrNoClipboard)
-	require.ErrorIs(t, seat.ReadClipboardText(context.Background(), 1, func([]byte, error) {}), neferclient.ErrNoClipboard)
+	require.ErrorIs(t, seat.SetClipboardText([]byte("x")), wayland.ErrNoClipboard)
+	require.ErrorIs(t, seat.ReadClipboardText(context.Background(), 1, func([]byte, error) {}), wayland.ErrNoClipboard)
 }
 
 // TestClipboardV1DeviceAbandoned checks that a version 1 data device, which
@@ -155,7 +155,7 @@ func TestClipboardV1DeviceAbandoned(t *testing.T) {
 	c, srv, p, _ := clipSetupVersion(t, 1)
 	srv.remove(seatGlobal)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return !c.Seat().ClipboardState().Device })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return !c.Seat().ClipboardState().Device })
 	p.selection(0)
 	settle(t, c)
 	require.NoError(t, c.Roundtrip(), "the connection survives a late device event")
@@ -167,7 +167,7 @@ func TestClipboardSelectionReplaced(t *testing.T) {
 	p.offer(0xff000001, "text/plain", "image/png", "text/plain;charset=utf-8")
 	p.selection(0xff000001)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0xff000001 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0xff000001 })
 	st := seat.ClipboardState()
 	require.Equal(t, uint32(0b11), st.Mimes)
 	require.Zero(t, st.Fresh)
@@ -175,12 +175,12 @@ func TestClipboardSelectionReplaced(t *testing.T) {
 	p.offer(0xff000002, "UTF8_STRING")
 	p.selection(0xff000002)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0xff000002 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0xff000002 })
 	p.waitDestroyed(t, 0xff000001)
 
 	p.selection(0) // cleared
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Sel == 0 })
 	p.waitDestroyed(t, 0xff000001, 0xff000002)
 }
 
@@ -190,10 +190,10 @@ func TestClipboardDragOfferDestroyed(t *testing.T) {
 	p.offer(0xff000003, "text/plain")
 	p.enter(s.SurfaceObjectID(), 0xff000003)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Dnd == 0xff000003 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Dnd == 0xff000003 })
 	p.srv.write(frame(p.device, 2, nil)) // leave
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Dnd == 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Dnd == 0 })
 	p.waitDestroyed(t, 0xff000003)
 }
 
@@ -206,7 +206,7 @@ func TestClipboardDragMimeIgnored(t *testing.T) {
 	p.offer(0xff000006)
 	p.enter(s.SurfaceObjectID(), 0xff000006)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return seat.ClipboardState().Dnd == 0xff000006 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return seat.ClipboardState().Dnd == 0xff000006 })
 	p.srv.write(frame(0xff000006, 0, appendStr(nil, "text/plain;charset=utf-8")))
 	settle(t, c)
 	require.Equal(t, uint32(1<<1), seat.ClipboardState().Mimes)
@@ -231,8 +231,8 @@ func TestClipboardInputSerial(t *testing.T) {
 	srv.write(key(55, 1))
 	srv.write(key(56, 0))
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return serial() == 55 })
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return serial() == 55 })
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, uint32(55), serial(), "a release keeps the press serial")
 
 	b := appendU32(appendU32(nil, 60), surf)
@@ -240,7 +240,7 @@ func TestClipboardInputSerial(t *testing.T) {
 	srv.write(frame(pointer, 3, appendU32(appendU32(appendU32(appendU32(nil, 61), 1), 0x110), 1)))
 	srv.write(frame(pointer, 3, appendU32(appendU32(appendU32(appendU32(nil, 62), 2), 0x110), 0)))
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return serial() == 61 })
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return serial() == 61 })
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, uint32(61), serial())
 }

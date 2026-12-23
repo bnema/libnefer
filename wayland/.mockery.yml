@@ -9,21 +9,21 @@ packages:
   bnema.dev/libnefer/wayland:
     config:
       dir: mocks
-      pkgname: neferclientmocks
+      pkgname: waylandmocks
       filename: '{{.InterfaceFile | base | trimSuffix ".go"}}_mock.go'
     interfaces:
       Handler:
         configs:
           - dir: mocks
-            pkgname: neferclientmocks
+            pkgname: waylandmocks
             filename: handler_mock.go
           - dir: .
-            pkgname: neferclient
+            pkgname: wayland
             filename: handler_mock_test.go
       surfaceRequests:
         config:
           dir: .
-          pkgname: neferclient
+          pkgname: wayland
           filename: surface_mock_test.go
   bnema.dev/libnefer/wayland/capture:
     config:

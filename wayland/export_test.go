@@ -1,11 +1,11 @@
-package neferclient
+package wayland
 
 import (
 	"context"
 	"net"
 )
 
-// Test access for the external neferclient_test package, which imports the
+// Test access for the external wayland_test package, which imports the
 // generated mocks (they import this package, so in-package tests cannot).
 
 const RingSize = ringSize

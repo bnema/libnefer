@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"testing"

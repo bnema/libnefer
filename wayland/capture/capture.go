@@ -9,7 +9,7 @@ import (
 var (
 	// ErrUnsupported reports a missing protocol global or a buffer format the
 	// compositor offers and this package cannot use. A missing global also
-	// unwraps to a [neferclient.CapabilityError].
+	// unwraps to a [wayland.CapabilityError].
 	ErrUnsupported = errors.New("capture: unsupported")
 	// ErrDenied reports a refused session or a frame that failed for an
 	// unknown reason while the source was still valid.
@@ -23,7 +23,7 @@ var (
 // unsupportedError is ErrUnsupported carrying the capability error that
 // caused it.
 type unsupportedError struct {
-	cause *neferclient.CapabilityError
+	cause *wayland.CapabilityError
 }
 
 func (e *unsupportedError) Error() string { return ErrUnsupported.Error() + ": " + e.cause.Error() }
@@ -35,8 +35,8 @@ func (e *unsupportedError) Unwrap() error { return e.cause }
 func (e *unsupportedError) Is(target error) bool { return target == ErrUnsupported }
 
 // unsupported wraps a capability error so that it matches both
-// [ErrUnsupported] and [neferclient.CapabilityError].
-func unsupported(cause *neferclient.CapabilityError) error {
+// [ErrUnsupported] and [wayland.CapabilityError].
+func unsupported(cause *wayland.CapabilityError) error {
 	return &unsupportedError{cause: cause}
 }
 

@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"encoding/binary"
@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"bnema.dev/libnefer/wayland"
-	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
+	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 const (
@@ -114,13 +114,13 @@ func (p *seatPeer) key(kb, code, state uint32) []byte {
 	return frame(kb, 3, b)
 }
 
-func seatSetup(t *testing.T) (*neferclient.Conn, *wireServer, *seatPeer, *neferclient.Surface) {
+func seatSetup(t *testing.T) (*wayland.Conn, *wireServer, *seatPeer, *wayland.Surface) {
 	t.Helper()
 	return seatSetupVersion(t, 9)
 }
 
 // seatSetupVersion is seatSetup with wl_seat announced at version v.
-func seatSetupVersion(t *testing.T, v uint32) (*neferclient.Conn, *wireServer, *seatPeer, *neferclient.Surface) {
+func seatSetupVersion(t *testing.T, v uint32) (*wayland.Conn, *wireServer, *seatPeer, *wayland.Surface) {
 	t.Helper()
 	globals := append([]wireGlobal{}, seatGlobals...)
 	for i := range globals {
@@ -132,7 +132,7 @@ func seatSetupVersion(t *testing.T, v uint32) (*neferclient.Conn, *wireServer, *
 }
 
 // seatSetupGlobals is seatSetup with the given globals.
-func seatSetupGlobals(t *testing.T, globals []wireGlobal) (*neferclient.Conn, *wireServer, *seatPeer, *neferclient.Surface) {
+func seatSetupGlobals(t *testing.T, globals []wireGlobal) (*wayland.Conn, *wireServer, *seatPeer, *wayland.Surface) {
 	t.Helper()
 	c, srv := connectWire(t, globals, surfaceOutputs)
 	peer := newSeatPeer(t, srv)
@@ -142,7 +142,7 @@ func seatSetupGlobals(t *testing.T, globals []wireGlobal) (*neferclient.Conn, *w
 	require.NoError(t, c.Roundtrip())
 	peer.capabilities(3)
 	require.NoError(t, c.Roundtrip())
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.NoError(t, c.Roundtrip())
 	return c, srv, peer, s
 }
@@ -154,9 +154,9 @@ func TestSeatPointerEvents(t *testing.T) {
 	require.NotZero(t, keyboard)
 	surf := s.SurfaceObjectID()
 
-	var got []neferclient.PointerEvent
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().Pointer(mock.Anything).Run(func(ev *neferclient.PointerEvent) { got = append(got, *ev) }).Return()
+	var got []wayland.PointerEvent
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().Pointer(mock.Anything).Run(func(ev *wayland.PointerEvent) { got = append(got, *ev) }).Return()
 
 	// A motion outside any surface is ignored; the enter binds the position.
 	srv.write(frame(pointer, 2, append(appendU32(appendU32(nil, 0), fixed(1)), appendU32(nil, fixed(2))...)))
@@ -177,12 +177,12 @@ func TestSeatPointerEvents(t *testing.T) {
 
 	require.Len(t, got, 6)
 	id := s.ID()
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerEnter, X: 10.5, Y: 20.25, Serial: 77}, got[0])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerMotion, X: 11, Y: 21, Time: 5}, got[1])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerButton, X: 11, Y: 21, Button: 0x110, Pressed: true, Serial: 78, Time: 6}, got[2])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 11, Y: 21, DY: 15, Value120X: -120, Time: 7}, got[3])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 11, Y: 21, StopY: true, Time: 8}, got[4])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerLeave, X: 11, Y: 21}, got[5])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerEnter, X: 10.5, Y: 20.25, Serial: 77}, got[0])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerMotion, X: 11, Y: 21, Time: 5}, got[1])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerButton, X: 11, Y: 21, Button: 0x110, Pressed: true, Serial: 78, Time: 6}, got[2])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 11, Y: 21, DY: 15, Value120X: -120, Time: 7}, got[3])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 11, Y: 21, StopY: true, Time: 8}, got[4])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerLeave, X: 11, Y: 21}, got[5])
 }
 
 // TestSeatPointerAxisFrames checks that the scroll data of one wl_pointer
@@ -192,9 +192,9 @@ func TestSeatPointerAxisFrames(t *testing.T) {
 	pointer, _ := peer.ids()
 	surf := s.SurfaceObjectID()
 
-	var got []neferclient.PointerEvent
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().Pointer(mock.Anything).Run(func(ev *neferclient.PointerEvent) { got = append(got, *ev) }).Return()
+	var got []wayland.PointerEvent
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().Pointer(mock.Anything).Run(func(ev *wayland.PointerEvent) { got = append(got, *ev) }).Return()
 
 	axis := func(time, ax uint32, v float64) {
 		srv.write(frame(pointer, 4, appendU32(appendU32(appendU32(nil, time), ax), fixed(v))))
@@ -231,20 +231,20 @@ func TestSeatPointerAxisFrames(t *testing.T) {
 	dispatchUntil(t, c, h, func() bool { return len(got) >= 4 })
 	require.Len(t, got, 4)
 	id := s.ID()
-	require.Equal(t, neferclient.PointerEnter, got[0].Kind)
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 4, Y: 6,
-		DX: -2, DY: 2, Source: neferclient.AxisSourceFinger, StopX: true, Time: 12}, got[1])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 4, Y: 6,
-		DY: 30, Value120Y: 240, Source: neferclient.AxisSourceWheel, Time: 20}, got[2])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 4, Y: 6,
-		Source: neferclient.AxisSourceFinger, StopY: true, Time: 30}, got[3])
+	require.Equal(t, wayland.PointerEnter, got[0].Kind)
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 4, Y: 6,
+		DX: -2, DY: 2, Source: wayland.AxisSourceFinger, StopX: true, Time: 12}, got[1])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 4, Y: 6,
+		DY: 30, Value120Y: 240, Source: wayland.AxisSourceWheel, Time: 20}, got[2])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 4, Y: 6,
+		Source: wayland.AxisSourceFinger, StopY: true, Time: 30}, got[3])
 }
 
 func TestSeatCursorShape(t *testing.T) {
 	c, srv, peer, s := seatSetup(t)
 	pointer, _ := peer.ids()
 	seat := c.Seat()
-	require.NoError(t, seat.SetCursor(neferclient.CursorPointer), "outside: no-op")
+	require.NoError(t, seat.SetCursor(wayland.CursorPointer), "outside: no-op")
 	require.NoError(t, c.Roundtrip())
 	require.Zero(t, peer.shapeSets)
 
@@ -252,27 +252,27 @@ func TestSeatCursorShape(t *testing.T) {
 		b := appendU32(appendU32(nil, serial), s.SurfaceObjectID())
 		srv.write(frame(pointer, 0, appendU32(appendU32(b, fixed(1)), fixed(1))))
 		require.NoError(t, c.Roundtrip())
-		require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+		require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	}
 	enter(40)
-	require.NoError(t, seat.SetCursor(neferclient.CursorText))
-	require.NoError(t, seat.SetCursor(neferclient.CursorText), "unchanged: nothing sent")
+	require.NoError(t, seat.SetCursor(wayland.CursorText))
+	require.NoError(t, seat.SetCursor(wayland.CursorText), "unchanged: nothing sent")
 	require.NoError(t, c.Roundtrip())
 	peer.mu.Lock()
 	require.Equal(t, 1, peer.shapeSets)
 	require.Equal(t, uint32(40), peer.shapeSerial)
-	require.Equal(t, uint32(neferclient.CursorText), peer.shapeValue)
+	require.Equal(t, uint32(wayland.CursorText), peer.shapeValue)
 	peer.mu.Unlock()
 
 	enter(41) // a new enter resets the shape and carries a new serial
-	require.NoError(t, seat.SetCursor(neferclient.CursorText))
+	require.NoError(t, seat.SetCursor(wayland.CursorText))
 	require.NoError(t, c.Roundtrip())
 	peer.mu.Lock()
 	require.Equal(t, 2, peer.shapeSets)
 	require.Equal(t, uint32(41), peer.shapeSerial)
 	peer.mu.Unlock()
 	require.Error(t, seat.SetCursor(0))
-	require.Error(t, seat.SetCursor(neferclient.CursorAllResize+1))
+	require.Error(t, seat.SetCursor(wayland.CursorAllResize+1))
 }
 
 func TestSeatKeyboardFocusTextAndSecret(t *testing.T) {
@@ -281,16 +281,16 @@ func TestSeatKeyboardFocusTextAndSecret(t *testing.T) {
 	surf := s.SurfaceObjectID()
 	seat := c.Seat()
 
-	var keys []neferclient.KeyEvent
+	var keys []wayland.KeyEvent
 	var texts []string
 	var focus []bool
 	var changed []int
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().Key(mock.Anything).Run(func(ev *neferclient.KeyEvent) {
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().Key(mock.Anything).Run(func(ev *wayland.KeyEvent) {
 		keys = append(keys, *ev)
 		texts = append(texts, string(ev.Text)) // the only place text is copied: the assertion of the test
 	}).Return()
-	h.EXPECT().KeyboardFocus(s.ID(), mock.Anything).Run(func(_ neferclient.SurfaceID, f bool) { focus = append(focus, f) }).Return()
+	h.EXPECT().KeyboardFocus(s.ID(), mock.Anything).Run(func(_ wayland.SurfaceID, f bool) { focus = append(focus, f) }).Return()
 	h.EXPECT().SecretChanged(mock.Anything).Run(func(n int) { changed = append(changed, n) }).Return()
 
 	peer.keymap(kb, 1) // French AZERTY: evdev 16 is "a"
@@ -309,7 +309,7 @@ func TestSeatKeyboardFocusTextAndSecret(t *testing.T) {
 	require.Empty(t, changed)
 
 	// With a secret buffer: the text goes only into it.
-	buf := neferclient.NewSecretBuffer(8)
+	buf := wayland.NewSecretBuffer(8)
 	seat.SetSecret(buf)
 	srv.write(peer.key(kb, 16, 1))
 	srv.write(peer.key(kb, 16, 0))
@@ -366,13 +366,13 @@ func TestSeatKeymapFDClosedOnBadFormat(t *testing.T) {
 
 	peer.keymap(kb, 0) // no_keymap: no error, no leak
 	require.NoError(t, c.Roundtrip())
-	require.NoError(t, c.Dispatch(neferclientmocks.NewMockHandler(t))) // any Handler call fails
+	require.NoError(t, c.Dispatch(waylandmocks.NewMockHandler(t))) // any Handler call fails
 	require.Equal(t, before, openFDs(t))
 
 	peer.keymap(kb, 7) // unknown format
 	require.NoError(t, c.Roundtrip())
 	var errs int
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	h.EXPECT().Error(mock.Anything).Run(func(error) { errs++ }).Return()
 	dispatchUntil(t, c, h, func() bool { return errs == 1 })
 	require.Equal(t, before, openFDs(t))
@@ -386,17 +386,17 @@ func TestSeatCapabilityLossReleasesDevices(t *testing.T) {
 	peer.keyboardEnter(kb, s.SurfaceObjectID())
 	require.NoError(t, c.Roundtrip())
 
-	var got []neferclient.PointerEvent
+	var got []wayland.PointerEvent
 	var focus []bool
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().Pointer(mock.Anything).Run(func(ev *neferclient.PointerEvent) { got = append(got, *ev) }).Return()
-	h.EXPECT().KeyboardFocus(s.ID(), mock.Anything).Run(func(_ neferclient.SurfaceID, f bool) { focus = append(focus, f) }).Return()
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().Pointer(mock.Anything).Run(func(ev *wayland.PointerEvent) { got = append(got, *ev) }).Return()
+	h.EXPECT().KeyboardFocus(s.ID(), mock.Anything).Run(func(_ wayland.SurfaceID, f bool) { focus = append(focus, f) }).Return()
 	dispatchUntil(t, c, h, func() bool { return len(got) == 1 && len(focus) == 1 })
 
 	peer.capabilities(0)
 	require.NoError(t, c.Roundtrip())
 	dispatchUntil(t, c, h, func() bool { return len(got) == 2 && len(focus) == 2 })
-	require.Equal(t, neferclient.PointerLeave, got[1].Kind, "a synthetic leave closes the focus")
+	require.Equal(t, wayland.PointerLeave, got[1].Kind, "a synthetic leave closes the focus")
 	require.False(t, focus[1])
 	require.NoError(t, c.Roundtrip())
 	peer.mu.Lock()
@@ -416,9 +416,9 @@ func TestSeatRepeatThroughEpoll(t *testing.T) {
 	require.NoError(t, c.Roundtrip())
 	var repeats int
 	var texts []string
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	h.EXPECT().KeyboardFocus(mock.Anything, mock.Anything).Return()
-	h.EXPECT().Key(mock.Anything).Run(func(ev *neferclient.KeyEvent) {
+	h.EXPECT().Key(mock.Anything).Run(func(ev *wayland.KeyEvent) {
 		if ev.Repeat {
 			repeats++
 			texts = append(texts, string(ev.Text))
@@ -510,7 +510,7 @@ func TestAllocKey(t *testing.T) {
 	changes := measure("modifiers, 100 alternating masks", run(changing, 100))
 	require.Zero(t, changes, "mask changes allocate nothing")
 
-	buf := neferclient.NewSecretBuffer(4096)
+	buf := wayland.NewSecretBuffer(4096)
 	c.Seat().SetSecret(buf)
 	secret := measure("secret, 50 presses + releases", step)
 	require.Zero(t, secret, "secret presses allocate nothing")
@@ -575,9 +575,9 @@ func TestSeatModifiersChanged(t *testing.T) {
 		b := appendU32(appendU32(appendU32(nil, serial), depressed), 0)
 		return frame(kb, 4, appendU32(appendU32(b, locked), 0))
 	}
-	var got []neferclient.Modifiers
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().ModifiersChanged(mock.Anything).Run(func(m neferclient.Modifiers) { got = append(got, m) }).Return()
+	var got []wayland.Modifiers
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().ModifiersChanged(mock.Anything).Run(func(m wayland.Modifiers) { got = append(got, m) }).Return()
 
 	srv.write(mods(1, 0, 2)) // Caps Lock (xkb Lock = 1<<1) before any keymap
 	require.NoError(t, c.Roundtrip())
@@ -587,7 +587,7 @@ func TestSeatModifiersChanged(t *testing.T) {
 	peer.keymap(kb, 1)
 	require.NoError(t, c.Roundtrip())
 	dispatchUntil(t, c, h, func() bool { return len(got) >= 1 })
-	require.Equal(t, []neferclient.Modifiers{neferclient.ModCapsLock}, got)
+	require.Equal(t, []wayland.Modifiers{wayland.ModCapsLock}, got)
 
 	srv.write(mods(2, 0, 2)) // identical: no call
 	srv.write(mods(3, 1, 2)) // Shift held too
@@ -595,9 +595,9 @@ func TestSeatModifiersChanged(t *testing.T) {
 	require.NoError(t, c.Roundtrip())
 	dispatchUntil(t, c, h, func() bool { return len(got) >= 3 })
 	require.NoError(t, c.Dispatch(h))
-	require.Equal(t, []neferclient.Modifiers{
-		neferclient.ModCapsLock,
-		neferclient.ModCapsLock | neferclient.ModShift,
+	require.Equal(t, []wayland.Modifiers{
+		wayland.ModCapsLock,
+		wayland.ModCapsLock | wayland.ModShift,
 		0,
 	}, got)
 }
@@ -612,9 +612,9 @@ func modsFrame(kb, serial, depressed, locked, group uint32) []byte {
 func TestSeatModifiersClearedOnKeyboardDrop(t *testing.T) {
 	c, srv, peer, _ := seatSetup(t)
 	_, kb := peer.ids()
-	var got []neferclient.Modifiers
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().ModifiersChanged(mock.Anything).Run(func(m neferclient.Modifiers) { got = append(got, m) }).Return()
+	var got []wayland.Modifiers
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().ModifiersChanged(mock.Anything).Run(func(m wayland.Modifiers) { got = append(got, m) }).Return()
 
 	peer.keymap(kb, 1)
 	srv.write(modsFrame(kb, 1, 0, 2, 0)) // Caps Lock
@@ -624,7 +624,7 @@ func TestSeatModifiersClearedOnKeyboardDrop(t *testing.T) {
 	peer.capabilities(1) // keyboard removed
 	require.NoError(t, c.Roundtrip())
 	dispatchUntil(t, c, h, func() bool { return len(got) >= 2 })
-	require.Equal(t, []neferclient.Modifiers{neferclient.ModCapsLock, 0}, got)
+	require.Equal(t, []wayland.Modifiers{wayland.ModCapsLock, 0}, got)
 
 	peer.capabilities(3) // a new keyboard
 	require.NoError(t, c.Roundtrip())
@@ -636,7 +636,7 @@ func TestSeatModifiersClearedOnKeyboardDrop(t *testing.T) {
 	require.NoError(t, c.Dispatch(h))
 	require.NoError(t, c.Roundtrip())
 	require.NoError(t, c.Dispatch(h))
-	require.Equal(t, []neferclient.Modifiers{neferclient.ModCapsLock, 0}, got)
+	require.Equal(t, []wayland.Modifiers{wayland.ModCapsLock, 0}, got)
 }
 
 // TestSeatModifiersGroupOnlyAndKeyOrder: a group-only change is not reported;
@@ -646,15 +646,15 @@ func TestSeatModifiersGroupOnlyAndKeyOrder(t *testing.T) {
 	c, srv, peer, s := seatSetup(t)
 	_, kb := peer.ids()
 	var calls []string
-	var keyMods []neferclient.Modifiers
-	h := neferclientmocks.NewMockHandler(t)
+	var keyMods []wayland.Modifiers
+	h := waylandmocks.NewMockHandler(t)
 	h.EXPECT().KeyboardFocus(mock.Anything, mock.Anything).Return()
-	h.EXPECT().Key(mock.Anything).Run(func(ev *neferclient.KeyEvent) {
+	h.EXPECT().Key(mock.Anything).Run(func(ev *wayland.KeyEvent) {
 		calls = append(calls, "key")
 		keyMods = append(keyMods, ev.Modifiers)
 	}).Return()
-	h.EXPECT().ModifiersChanged(mock.Anything).Run(func(m neferclient.Modifiers) {
-		require.Equal(t, neferclient.ModCapsLock, m)
+	h.EXPECT().ModifiersChanged(mock.Anything).Run(func(m wayland.Modifiers) {
+		require.Equal(t, wayland.ModCapsLock, m)
 		calls = append(calls, "mods")
 	}).Return()
 
@@ -667,25 +667,25 @@ func TestSeatModifiersGroupOnlyAndKeyOrder(t *testing.T) {
 	dispatchUntil(t, c, h, func() bool { return len(calls) >= 2 })
 	require.NoError(t, c.Dispatch(h))
 	require.Equal(t, []string{"key", "mods"}, calls)
-	require.Equal(t, []neferclient.Modifiers{0}, keyMods)
+	require.Equal(t, []wayland.Modifiers{0}, keyMods)
 }
 
 // axisPeer scripts wl_pointer scroll events and collects PointerEvents.
 type axisPeer struct {
 	t       *testing.T
-	c       *neferclient.Conn
+	c       *wayland.Conn
 	srv     *wireServer
 	pointer uint32
-	got     []neferclient.PointerEvent
-	h       *neferclientmocks.MockHandler
+	got     []wayland.PointerEvent
+	h       *waylandmocks.MockHandler
 }
 
-func newAxisPeer(t *testing.T, v uint32) (*axisPeer, *neferclient.Surface) {
+func newAxisPeer(t *testing.T, v uint32) (*axisPeer, *wayland.Surface) {
 	c, srv, peer, s := seatSetupVersion(t, v)
 	pointer, _ := peer.ids()
 	require.NotZero(t, pointer)
-	p := &axisPeer{t: t, c: c, srv: srv, pointer: pointer, h: neferclientmocks.NewMockHandler(t)}
-	p.h.EXPECT().Pointer(mock.Anything).Run(func(ev *neferclient.PointerEvent) { p.got = append(p.got, *ev) }).Return()
+	p := &axisPeer{t: t, c: c, srv: srv, pointer: pointer, h: waylandmocks.NewMockHandler(t)}
+	p.h.EXPECT().Pointer(mock.Anything).Run(func(ev *wayland.PointerEvent) { p.got = append(p.got, *ev) }).Return()
 	return p, s
 }
 
@@ -722,8 +722,8 @@ func TestSeatPointerAxisUnframed(t *testing.T) {
 	p.axis(11, 1, -1)
 	p.wait(3)
 	id := s.ID()
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 4, Y: 6, DY: 3, Time: 10}, p.got[1])
-	require.Equal(t, neferclient.PointerEvent{Surface: id, Kind: neferclient.PointerAxis, X: 4, Y: 6, DX: -1, Time: 11}, p.got[2])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 4, Y: 6, DY: 3, Time: 10}, p.got[1])
+	require.Equal(t, wayland.PointerEvent{Surface: id, Kind: wayland.PointerAxis, X: 4, Y: 6, DX: -1, Time: 11}, p.got[2])
 }
 
 // TestSeatPointerAxisDiscrete: versions 5-7 report wheel notches with
@@ -739,8 +739,8 @@ func TestSeatPointerAxisDiscrete(t *testing.T) {
 	p.axis(10, 1, -15)
 	p.end()
 	p.wait(2)
-	require.Equal(t, neferclient.PointerEvent{Surface: s.ID(), Kind: neferclient.PointerAxis, X: 4, Y: 6,
-		DX: -15, DY: 30, Value120X: -120, Value120Y: 240, Source: neferclient.AxisSourceWheel, Time: 10}, p.got[1])
+	require.Equal(t, wayland.PointerEvent{Surface: s.ID(), Kind: wayland.PointerAxis, X: 4, Y: 6,
+		DX: -15, DY: 30, Value120X: -120, Value120Y: 240, Source: wayland.AxisSourceWheel, Time: 10}, p.got[1])
 }
 
 // TestSeatPointerAxisLeaveInFrame: scroll data pending when a leave arrives
@@ -755,7 +755,7 @@ func TestSeatPointerAxisLeaveInFrame(t *testing.T) {
 	p.leave(surf)
 	p.end()
 	p.wait(3)
-	require.Equal(t, neferclient.PointerEvent{Surface: s.ID(), Kind: neferclient.PointerAxis, X: 4, Y: 6,
+	require.Equal(t, wayland.PointerEvent{Surface: s.ID(), Kind: wayland.PointerAxis, X: 4, Y: 6,
 		DY: 5, StopX: true, Time: 11}, p.got[1])
-	require.Equal(t, neferclient.PointerLeave, p.got[2].Kind)
+	require.Equal(t, wayland.PointerLeave, p.got[2].Kind)
 }

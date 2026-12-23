@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"bnema.dev/go-wayland-bindings/client/linuxdmabuf"
 	"bnema.dev/go-wayland-bindings/client/linuxdrmsyncobj"
 	"bnema.dev/go-wayland-bindings/client/viewporter"
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/go-wayland-bindings/client/wlrlayershell"
 	"bnema.dev/go-wayland-bindings/client/xdgshell"
 	"bnema.dev/wlturbo/wl"
@@ -22,13 +22,13 @@ type CapabilityError struct {
 }
 
 func (e *CapabilityError) Error() string {
-	return fmt.Sprintf("neferclient: capability %s: %v", e.Name, e.Cause)
+	return fmt.Sprintf("wayland: capability %s: %v", e.Name, e.Cause)
 }
 func (e *CapabilityError) Unwrap() error { return e.Cause }
 
 // globals holds the protocol globals bound on first use. Owner goroutine only.
 type globals struct {
-	compositor *wayland.Compositor
+	compositor *wlproto.Compositor
 	dmabuf     *linuxdmabuf.LinuxDmabuf
 	syncobj    *linuxdrmsyncobj.WpLinuxDrmSyncobjManager
 	xdg        *xdgshell.XdgWmBase
@@ -64,7 +64,7 @@ func (c *Conn) ensureCore() error {
 	g := &c.g
 	var err error
 	if g.compositor == nil {
-		if g.compositor, _, err = c.require(wayland.CompositorInterface, 6, 4, wayland.NewCompositor); err != nil {
+		if g.compositor, _, err = c.require(wlproto.CompositorInterface, 6, 4, wlproto.NewCompositor); err != nil {
 			return err
 		}
 	}

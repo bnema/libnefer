@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/libnefer/wayland"
 	"golang.org/x/sys/unix"
 )
@@ -327,12 +327,12 @@ func (s *wireServer) waitBound(global uint32) boundObject {
 func (s *wireServer) closeConn() { _ = s.conn.Close() }
 
 // connectWire connects a Conn to the wire server.
-func connectWire(t *testing.T, globals []wireGlobal, outputs map[uint32]outputSpec) (*neferclient.Conn, *wireServer) {
+func connectWire(t *testing.T, globals []wireGlobal, outputs map[uint32]outputSpec) (*wayland.Conn, *wireServer) {
 	t.Helper()
 	client, srv := startWireServer(t, globals, outputs)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	c, err := neferclient.ConnectConn(ctx, client)
+	c, err := wayland.ConnectConn(ctx, client)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -340,4 +340,4 @@ func connectWire(t *testing.T, globals []wireGlobal, outputs map[uint32]outputSp
 	return c, srv
 }
 
-const outputIface = wayland.OutputInterface
+const outputIface = wlproto.OutputInterface

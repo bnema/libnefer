@@ -1,17 +1,17 @@
-package neferclient
+package wayland
 
 import (
 	"errors"
 	"fmt"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/wlturbo/wl"
 	"golang.org/x/sys/unix"
 )
 
 // importedBuffer is a wl_buffer with the size it was imported at.
 type importedBuffer struct {
-	buf  *wayland.Buffer
+	buf  *wlproto.Buffer
 	w, h int32
 }
 
@@ -50,10 +50,10 @@ func (s *Surface) ImportBuffer(id uint64, b *Buffer) (err error) {
 		return ErrClosed
 	}
 	if _, ok := s.buffers[id]; ok {
-		return fmt.Errorf("neferclient: buffer %d already imported", id)
+		return fmt.Errorf("wayland: buffer %d already imported", id)
 	}
 	if b == nil || b.Width <= 0 || b.Height <= 0 || b.PlaneCount < 1 || b.PlaneCount > len(b.Planes) {
-		return errors.New("neferclient: invalid buffer description")
+		return errors.New("wayland: invalid buffer description")
 	}
 	dups := [4]int{-1, -1, -1, -1}
 	sent := 0
@@ -67,7 +67,7 @@ func (s *Surface) ImportBuffer(id uint64, b *Buffer) (err error) {
 	for i := range b.PlaneCount {
 		fd, err := unix.FcntlInt(uintptr(b.Planes[i].FD), unix.F_DUPFD_CLOEXEC, 0)
 		if err != nil {
-			return fmt.Errorf("neferclient: dup plane %d: %w", i, err)
+			return fmt.Errorf("wayland: dup plane %d: %w", i, err)
 		}
 		dups[i] = fd
 	}
@@ -97,7 +97,7 @@ func (s *Surface) ImportBuffer(id uint64, b *Buffer) (err error) {
 func (s *Surface) DestroyBuffer(id uint64) error {
 	buf, ok := s.buffers[id]
 	if !ok {
-		return fmt.Errorf("neferclient: unknown buffer %d", id)
+		return fmt.Errorf("wayland: unknown buffer %d", id)
 	}
 	delete(s.buffers, id)
 	return buf.buf.Destroy()
@@ -109,11 +109,11 @@ func (s *Surface) ImportTimeline(id uint64, fd int) error {
 		return ErrClosed
 	}
 	if _, ok := s.timelines[id]; ok {
-		return fmt.Errorf("neferclient: timeline %d already imported", id)
+		return fmt.Errorf("wayland: timeline %d already imported", id)
 	}
 	dup, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
-		return fmt.Errorf("neferclient: dup timeline: %w", err)
+		return fmt.Errorf("wayland: dup timeline: %w", err)
 	}
 	t, err := s.c.g.syncobj.ImportTimeline(dup)
 	if err != nil {
@@ -131,11 +131,11 @@ func (s *Surface) ImportTimeline(id uint64, fd int) error {
 func (s *Surface) DestroyTimeline(id uint64) error {
 	t, ok := s.timelines[id]
 	if !ok {
-		return fmt.Errorf("neferclient: unknown timeline %d", id)
+		return fmt.Errorf("wayland: unknown timeline %d", id)
 	}
 	delete(s.timelines, id)
 	if err := t.Destroy(); err != nil {
-		return fmt.Errorf("neferclient: destroy timeline %d: %w", id, err)
+		return fmt.Errorf("wayland: destroy timeline %d: %w", id, err)
 	}
 	return nil
 }
@@ -166,13 +166,13 @@ func (s *Surface) DestroyImports() error {
 	for id, b := range s.buffers {
 		delete(s.buffers, id)
 		if err := b.buf.Destroy(); err != nil {
-			errs = append(errs, fmt.Errorf("neferclient: destroy buffer %d: %w", id, err))
+			errs = append(errs, fmt.Errorf("wayland: destroy buffer %d: %w", id, err))
 		}
 	}
 	for id, t := range s.timelines {
 		delete(s.timelines, id)
 		if err := t.Destroy(); err != nil {
-			errs = append(errs, fmt.Errorf("neferclient: destroy timeline %d: %w", id, err))
+			errs = append(errs, fmt.Errorf("wayland: destroy timeline %d: %w", id, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -186,27 +186,27 @@ func (s *Surface) Present(p *Present) error {
 		return ErrClosed
 	}
 	if p == nil {
-		return errors.New("neferclient: nil present")
+		return errors.New("wayland: nil present")
 	}
 	if !s.configured {
-		return errors.New("neferclient: present before configure")
+		return errors.New("wayland: present before configure")
 	}
 	if !s.fbDone {
-		return errors.New("neferclient: dmabuf feedback incomplete")
+		return errors.New("wayland: dmabuf feedback incomplete")
 	}
 	if !s.frameReady {
-		return errors.New("neferclient: frame callback pending")
+		return errors.New("wayland: frame callback pending")
 	}
 	buf, ok := s.buffers[p.Buffer]
 	if !ok {
-		return fmt.Errorf("neferclient: unknown buffer %d", p.Buffer)
+		return fmt.Errorf("wayland: unknown buffer %d", p.Buffer)
 	}
 	if p.AcquireTimeline == p.ReleaseTimeline && p.AcquirePoint >= p.ReleasePoint {
-		return fmt.Errorf("neferclient: acquire point %d must precede release point %d on one timeline", p.AcquirePoint, p.ReleasePoint)
+		return fmt.Errorf("wayland: acquire point %d must precede release point %d on one timeline", p.AcquirePoint, p.ReleasePoint)
 	}
 	for _, id := range [...]uint64{p.AcquireTimeline, p.ReleaseTimeline} {
 		if _, ok := s.timelines[id]; !ok {
-			return fmt.Errorf("neferclient: unknown timeline %d", id)
+			return fmt.Errorf("wayland: unknown timeline %d", id)
 		}
 	}
 	pw, ph, err := s.PhysicalSize()
@@ -216,7 +216,7 @@ func (s *Surface) Present(p *Present) error {
 	// Without a viewport (and always on lock surfaces) the compositor
 	// requires the buffer to match the surface exactly.
 	if (s.viewport == nil || s.role == roleLock) && (buf.w != pw || buf.h != ph) {
-		return fmt.Errorf("neferclient: buffer %dx%d does not match surface %dx%d", buf.w, buf.h, pw, ph)
+		return fmt.Errorf("wayland: buffer %dx%d does not match surface %dx%d", buf.w, buf.h, pw, ph)
 	}
 	r := s.req
 	if s.viewport != nil {

@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 // Handler receives the events [Conn.Dispatch] drains. Every method is called
 // on the goroutine that called Dispatch, never on the reader goroutine, so an

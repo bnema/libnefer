@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
@@ -15,7 +15,7 @@ const (
 	captureOutputGlobal = 20
 )
 
-func newOutputCap(t *testing.T, w, h uint32) (*neferclient.Conn, *captureServer, *capture.OutputCapturer) {
+func newOutputCap(t *testing.T, w, h uint32) (*wayland.Conn, *captureServer, *capture.OutputCapturer) {
 	t.Helper()
 	c, srv := connectWire(t, []wireGlobal{{captureOutputGlobal, outputIface, 4}, {srcMgrGlobal, outputSrcIface, 1},
 		{copyMgrGlobal, copyMgrIface, 1}, {shmGlobal, shmIface, 2}},
@@ -102,7 +102,7 @@ func TestOutputCapturerMissingGlobal(t *testing.T) {
 	cp, err := capture.NewOutputCapturer(c, nil)
 	require.Nil(t, cp)
 	require.ErrorIs(t, err, capture.ErrUnsupported)
-	var ce *neferclient.CapabilityError
+	var ce *wayland.CapabilityError
 	require.ErrorAs(t, err, &ce)
 	require.Equal(t, outputSrcIface, ce.Name)
 }

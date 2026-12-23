@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import "testing"
 

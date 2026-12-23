@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/go-wayland-bindings/client/wlrlayershell"
 	"bnema.dev/go-wayland-bindings/client/xdgshell"
 	"bnema.dev/libnefer/wayland"
@@ -32,19 +32,19 @@ const (
 // capturer, and the two painted surfaces.
 type session struct {
 	comp *testheadless.Session
-	c    *neferclient.Conn
+	c    *wayland.Conn
 	l    *capture.Lister
 	cp   *capture.Capturer
 	win  *window
 	top  capture.Toplevel
 }
 
-func connect(t *testing.T, socket string) *neferclient.Conn {
+func connect(t *testing.T, socket string) *wayland.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	for {
-		c, err := neferclient.Connect(ctx, socket)
+		c, err := wayland.Connect(ctx, socket)
 		if err == nil {
 			t.Cleanup(func() { _ = c.Close() })
 			return c
@@ -54,17 +54,17 @@ func connect(t *testing.T, socket string) *neferclient.Conn {
 }
 
 // window is a plain wl_surface with an xdg-toplevel or layer-shell role. It
-// does not use neferclient.Surface: that one is built for explicit-sync
+// does not use wayland.Surface: that one is built for explicit-sync
 // DMA-BUF presentation and NeferWL refuses a plain shm buffer on it ("buffer
 // without acquire point"). The configure events arrive on the reader
 // goroutine, so they are handed over through a channel.
 type window struct {
-	surf       *wayland.Surface
+	surf       *wlproto.Surface
 	configured chan [2]int32
 	destroy    func() error
 }
 
-func bind[P wl.Proxy](t *testing.T, c *neferclient.Conn, iface string, v uint32, f func(*wl.Context) P) P {
+func bind[P wl.Proxy](t *testing.T, c *wayland.Conn, iface string, v uint32, f func(*wl.Context) P) P {
 	t.Helper()
 	p, _, err := c.Bind(iface, v, f)
 	require.NoError(t, err)
@@ -72,9 +72,9 @@ func bind[P wl.Proxy](t *testing.T, c *neferclient.Conn, iface string, v uint32,
 }
 
 // newToplevel creates the xdg-toplevel and waits for its first configure.
-func newToplevel(t *testing.T, c *neferclient.Conn, title string) *window {
+func newToplevel(t *testing.T, c *wayland.Conn, title string) *window {
 	t.Helper()
-	comp := bind(t, c, wayland.CompositorInterface, 4, wayland.NewCompositor)
+	comp := bind(t, c, wlproto.CompositorInterface, 4, wlproto.NewCompositor)
 	wm := bind(t, c, xdgshell.XdgWmBaseInterface, 1, xdgshell.NewXdgWmBase)
 	w := &window{configured: make(chan [2]int32, 8)}
 	var err error
@@ -109,9 +109,9 @@ func newToplevel(t *testing.T, c *neferclient.Conn, title string) *window {
 
 // newOverlay creates a layer-shell overlay anchored to all edges and waits
 // for the size the compositor gives it.
-func newOverlay(t *testing.T, c *neferclient.Conn) (*window, int32, int32) {
+func newOverlay(t *testing.T, c *wayland.Conn) (*window, int32, int32) {
 	t.Helper()
-	comp := bind(t, c, wayland.CompositorInterface, 4, wayland.NewCompositor)
+	comp := bind(t, c, wlproto.CompositorInterface, 4, wlproto.NewCompositor)
 	ls := bind(t, c, wlrlayershell.LayerShellInterface, 1, wlrlayershell.NewLayerShell)
 	w := &window{configured: make(chan [2]int32, 8)}
 	var err error
@@ -159,9 +159,9 @@ func waitConfigure(t *testing.T, w *window) [2]int32 {
 
 // paint attaches a width x height shm buffer filled with argb to w and
 // commits it.
-func paint(t *testing.T, c *neferclient.Conn, w *window, width, height int32, argb uint32) {
+func paint(t *testing.T, c *wayland.Conn, w *window, width, height int32, argb uint32) {
 	t.Helper()
-	shm := bind(t, c, wayland.ShmInterface, 1, wayland.NewShm)
+	shm := bind(t, c, wlproto.ShmInterface, 1, wlproto.NewShm)
 	size := int(width * height * 4)
 	fd, err := unix.MemfdCreate("capture-test", unix.MFD_CLOEXEC)
 	require.NoError(t, err)
@@ -174,7 +174,7 @@ func paint(t *testing.T, c *neferclient.Conn, w *window, width, height int32, ar
 	_ = unix.Munmap(mem)
 	pool, err := shm.CreatePool(fd, int32(size)) // closes fd once sent
 	require.NoError(t, err)
-	buf, err := pool.CreateBuffer(0, width, height, width*4, wayland.FORMAT_ARGB8888)
+	buf, err := pool.CreateBuffer(0, width, height, width*4, wlproto.FORMAT_ARGB8888)
 	require.NoError(t, err)
 	require.NoError(t, pool.Destroy())
 	require.NoError(t, w.surf.Attach(buf, 0, 0))
@@ -245,7 +245,7 @@ func TestHeadlessCaptureWithoutOverlay(t *testing.T) {
 		for x := range f.Width {
 			o := y*f.Stride + x*4
 			px := uint32(f.Pix[o]) | uint32(f.Pix[o+1])<<8 | uint32(f.Pix[o+2])<<16 | uint32(f.Pix[o+3])<<24
-			if f.Format == wayland.FORMAT_XRGB8888 {
+			if f.Format == wlproto.FORMAT_XRGB8888 {
 				px |= 0xff000000
 			}
 			if px != colorA {

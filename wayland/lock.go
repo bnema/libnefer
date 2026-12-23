@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"errors"
@@ -28,7 +28,7 @@ func (c *Conn) Lock() (*Lock, error) {
 		return nil, ErrClosed
 	}
 	if c.curLock != nil {
-		return nil, errors.New("neferclient: session lock already acquired")
+		return nil, errors.New("wayland: session lock already acquired")
 	}
 	if err := c.ensureCore(); err != nil {
 		return nil, err
@@ -71,15 +71,15 @@ func (l *Lock) NewSurface(output uint32) (*Surface, error) {
 		return nil, ErrClosed
 	}
 	if l.done || l.finished {
-		return nil, errors.New("neferclient: lock ended")
+		return nil, errors.New("wayland: lock ended")
 	}
 	e := c.entry(output)
 	if e == nil || !e.done {
-		return nil, fmt.Errorf("neferclient: lock output %d unavailable", output)
+		return nil, fmt.Errorf("wayland: lock output %d unavailable", output)
 	}
 	for _, other := range c.surfaces {
 		if other.lock == l && other.output == output {
-			return nil, fmt.Errorf("neferclient: output %d already has a lock surface", output)
+			return nil, fmt.Errorf("wayland: output %d already has a lock surface", output)
 		}
 	}
 	c.pause()
@@ -117,10 +117,10 @@ func (l *Lock) NewSurface(output uint32) (*Surface, error) {
 // The lock surfaces must be closed afterwards (or before: both are legal).
 func (l *Lock) Unlock() error {
 	if l.done {
-		return errors.New("neferclient: lock already destroyed")
+		return errors.New("wayland: lock already destroyed")
 	}
 	if !l.Locked() {
-		return errors.New("neferclient: unlock before the locked event")
+		return errors.New("wayland: unlock before the locked event")
 	}
 	if err := l.obj.UnlockAndDestroy(); err != nil {
 		return err
@@ -148,7 +148,7 @@ func (l *Lock) Close() error {
 		l.locked = l.locked || l.c.q.hasLocked(l.gen)
 	}
 	if l.locked && !l.finished {
-		return errors.New("neferclient: lock is locked: use Unlock")
+		return errors.New("wayland: lock is locked: use Unlock")
 	}
 	l.done = true
 	l.c.curLock = nil

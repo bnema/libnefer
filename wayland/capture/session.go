@@ -8,15 +8,15 @@ import (
 
 	"bnema.dev/go-wayland-bindings/client/extimagecapturesource"
 	"bnema.dev/go-wayland-bindings/client/extimagecopycapture"
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/libnefer/wayland"
 	"bnema.dev/wlturbo/wl"
 )
 
 // wl_shm formats a capture can use, in order of preference.
 const (
-	formatARGB8888 = wayland.FORMAT_ARGB8888
-	formatXRGB8888 = wayland.FORMAT_XRGB8888
+	formatARGB8888 = wlproto.FORMAT_ARGB8888
+	formatXRGB8888 = wlproto.FORMAT_XRGB8888
 )
 
 // capState is what the reader goroutine reports to Capture. It belongs to a
@@ -45,10 +45,10 @@ type capState struct {
 // copySession owns the reusable state for one capturer. The owner goroutine
 // runs requests and dispatch; the reader may update the active protocol state.
 type copySession struct {
-	c   *neferclient.Conn
-	h   neferclient.Handler
+	c   *wayland.Conn
+	h   wayland.Handler
 	mgr *extimagecopycapture.ExtImageCopyCaptureManager
-	shm *wayland.Shm
+	shm *wlproto.Shm
 	// shmVersion is the negotiated wl_shm version: release needs 2.
 	shmVersion uint32
 	buf        shmBuffer
@@ -89,7 +89,7 @@ func newSessState(cp *copySession) *sessState {
 	return s
 }
 
-func (cp *copySession) bind(c *neferclient.Conn, h neferclient.Handler) error {
+func (cp *copySession) bind(c *wayland.Conn, h wayland.Handler) error {
 	cp.c, cp.h = c, h
 	cp.signal = make(chan struct{}, 1)
 	cp.sess = [2]*sessState{newSessState(cp), newSessState(cp)}
@@ -98,19 +98,19 @@ func (cp *copySession) bind(c *neferclient.Conn, h neferclient.Handler) error {
 		extimagecopycapture.NewExtImageCopyCaptureManager); err != nil {
 		return err
 	}
-	if cp.shm, cp.shmVersion, err = bindRequired(c, wayland.ShmInterface, 2, wayland.NewShm); err != nil {
+	if cp.shm, cp.shmVersion, err = bindRequired(c, wlproto.ShmInterface, 2, wlproto.NewShm); err != nil {
 		_ = cp.mgr.Destroy()
 		return err
 	}
 	return nil
 }
 
-func bindRequired[P wl.Proxy](c *neferclient.Conn, iface string, version uint32, newProxy func(*wl.Context) P) (P, uint32, error) {
+func bindRequired[P wl.Proxy](c *wayland.Conn, iface string, version uint32, newProxy func(*wl.Context) P) (P, uint32, error) {
 	p, v, err := c.Bind(iface, version, newProxy)
 	if err != nil {
 		var zero P
-		if errors.Is(err, neferclient.ErrGlobalNotFound) {
-			return zero, 0, unsupported(&neferclient.CapabilityError{Name: iface, Cause: err})
+		if errors.Is(err, wayland.ErrGlobalNotFound) {
+			return zero, 0, unsupported(&wayland.CapabilityError{Name: iface, Cause: err})
 		}
 		return zero, 0, err
 	}

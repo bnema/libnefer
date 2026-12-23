@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"encoding/binary"
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/wayland"
-	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
+	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 const (
@@ -112,11 +112,11 @@ func (l *popupLog) op(obj uint32, op uint16) func(popupReq) bool {
 
 // popupEnv is a connection with a layer surface, a toplevel and the request log.
 type popupEnv struct {
-	c     *neferclient.Conn
+	c     *wayland.Conn
 	srv   *wireServer
 	log   *popupLog
-	layer *neferclient.Surface
-	top   *neferclient.Surface
+	layer *wayland.Surface
+	top   *wayland.Surface
 }
 
 func newPopupEnv(t *testing.T, globals []wireGlobal) *popupEnv {
@@ -129,8 +129,8 @@ func newPopupEnv(t *testing.T, globals []wireGlobal) *popupEnv {
 	hasLayer := slices.ContainsFunc(globals, func(g wireGlobal) bool { return g.iface == "zwlr_layer_shell_v1" })
 	e.top.MarkPresentable(64, 48) // stands in for the configure round: popups need a configured parent
 	if hasLayer {
-		e.layer, err = c.NewLayerSurface(neferclient.LayerConfig{Level: neferclient.LayerTop,
-			Anchors: neferclient.AnchorTop | neferclient.AnchorLeft, Width: 200, Height: 30})
+		e.layer, err = c.NewLayerSurface(wayland.LayerConfig{Level: wayland.LayerTop,
+			Anchors: wayland.AnchorTop | wayland.AnchorLeft, Width: 200, Height: 30})
 		require.NoError(t, err)
 		e.layer.MarkPresentable(200, 30)
 	}
@@ -163,7 +163,7 @@ func (e *popupEnv) xdgSurfaceOf(t *testing.T, surf uint32) uint32 {
 
 // configurePopup has the peer configure popup p and dispatches it, which
 // makes p a valid parent for further popups.
-func (e *popupEnv) configurePopup(t *testing.T, p *neferclient.Surface) {
+func (e *popupEnv) configurePopup(t *testing.T, p *wayland.Surface) {
 	t.Helper()
 	require.NoError(t, e.c.Roundtrip())
 	xdg := e.xdgSurfaceOf(t, p.SurfaceObjectID())
@@ -171,28 +171,28 @@ func (e *popupEnv) configurePopup(t *testing.T, p *neferclient.Surface) {
 	e.srv.write(frame(gp.u32(0), 0, appendU32(appendU32(appendU32(appendU32(nil, 0), 0), 60), 40)))
 	e.srv.write(frame(xdg, 0, appendU32(nil, 1)))
 	require.NoError(t, e.c.Roundtrip())
-	dispatchUntil(t, e.c, neferclient.NopHandler{}, func() bool { w, _, _ := p.Size(); return w == 60 })
+	dispatchUntil(t, e.c, wayland.NopHandler{}, func() bool { w, _, _ := p.Size(); return w == 60 })
 	require.NoError(t, e.c.Roundtrip()) // the ack_configure reached the peer
 }
 
 // popupID returns the xdg_popup object id of p.
-func (e *popupEnv) popupID(t *testing.T, p *neferclient.Surface) uint32 {
+func (e *popupEnv) popupID(t *testing.T, p *wayland.Surface) uint32 {
 	t.Helper()
 	_, gp := e.getPopup(t, e.xdgSurfaceOf(t, p.SurfaceObjectID()))
 	return gp.u32(0)
 }
 
-var place = neferclient.PopupPlacement{
-	Anchor: neferclient.Rect{X: 10, Y: 0, Width: 20, Height: 30},
-	Edge:   neferclient.EdgeBottom, Gravity: neferclient.EdgeBottomRight,
-	Adjust: neferclient.AdjustSlideX | neferclient.AdjustFlipY | neferclient.AdjustResizeY,
+var place = wayland.PopupPlacement{
+	Anchor: wayland.Rect{X: 10, Y: 0, Width: 20, Height: 30},
+	Edge:   wayland.EdgeBottom, Gravity: wayland.EdgeBottomRight,
+	Adjust: wayland.AdjustSlideX | wayland.AdjustFlipY | wayland.AdjustResizeY,
 	Offset: [2]int32{3, 4}, Width: 120, Height: 80,
 }
 
 func TestPopupOnLayerParentGrabsBeforeFirstCommit(t *testing.T) {
 	e := newPopupEnv(t, popupGlobals)
 	n := e.log.len()
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.layer, Place: place, Grab: true, Serial: 42})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.layer, Place: place, Grab: true, Serial: 42})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 
@@ -223,8 +223,8 @@ func TestPopupOnLayerParentGrabsBeforeFirstCommit(t *testing.T) {
 	}
 	require.Equal(t, []uint32{120, 80}, []uint32{pos(1).u32(0), pos(1).u32(1)})
 	require.Equal(t, []uint32{10, 0, 20, 30}, []uint32{pos(2).u32(0), pos(2).u32(1), pos(2).u32(2), pos(2).u32(3)})
-	require.Equal(t, uint32(neferclient.EdgeBottom), pos(3).u32(0))
-	require.Equal(t, uint32(neferclient.EdgeBottomRight), pos(4).u32(0))
+	require.Equal(t, uint32(wayland.EdgeBottom), pos(3).u32(0))
+	require.Equal(t, uint32(wayland.EdgeBottomRight), pos(4).u32(0))
 	require.Equal(t, uint32(1|8|32), pos(5).u32(0))
 	require.Equal(t, []uint32{3, 4}, []uint32{pos(6).u32(0), pos(6).u32(1)})
 	require.NotEmpty(t, e.log.all(e.log.op(positioner, 0)), "positioner destroyed")
@@ -233,7 +233,7 @@ func TestPopupOnLayerParentGrabsBeforeFirstCommit(t *testing.T) {
 func TestPopupOnToplevelParentUsesParentXdgSurface(t *testing.T) {
 	e := newPopupEnv(t, popupGlobals)
 	n := e.log.len()
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.top, Place: place})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.top, Place: place})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 	parentXdg := e.xdgSurfaceOf(t, e.top.SurfaceObjectID())
@@ -246,12 +246,12 @@ func TestPopupOnToplevelParentUsesParentXdgSurface(t *testing.T) {
 
 func TestPopupNestedOnPopup(t *testing.T) {
 	e := newPopupEnv(t, popupGlobals)
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.top, Place: place})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.top, Place: place})
 	require.NoError(t, err)
-	_, err = e.c.NewPopup(neferclient.PopupConfig{Parent: p, Place: place})
+	_, err = e.c.NewPopup(wayland.PopupConfig{Parent: p, Place: place})
 	require.ErrorContains(t, err, "not configured yet", "a popup parent is mapped only once configured")
 	e.configurePopup(t, p)
-	child, err := e.c.NewPopup(neferclient.PopupConfig{Parent: p, Place: place})
+	child, err := e.c.NewPopup(wayland.PopupConfig{Parent: p, Place: place})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 	_, gp := e.getPopup(t, e.xdgSurfaceOf(t, child.SurfaceObjectID()))
@@ -263,7 +263,7 @@ func TestPopupNestedOnPopup(t *testing.T) {
 
 func TestPopupConfigureAcksAndDone(t *testing.T) {
 	e := newPopupEnv(t, popupGlobals)
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.layer, Place: place})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.layer, Place: place})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 	xdg := e.xdgSurfaceOf(t, p.SurfaceObjectID())
@@ -272,9 +272,9 @@ func TestPopupConfigureAcksAndDone(t *testing.T) {
 
 	var w, h int32
 	var done bool
-	hd := neferclientmocks.NewMockHandler(t)
-	hd.EXPECT().Configure(p.ID(), mock.Anything, mock.Anything).Run(func(_ neferclient.SurfaceID, cw, ch int32) { w, h = cw, ch }).Return().Once()
-	hd.EXPECT().PopupDone(p.ID()).Run(func(neferclient.SurfaceID) { done = true }).Return().Once()
+	hd := waylandmocks.NewMockHandler(t)
+	hd.EXPECT().Configure(p.ID(), mock.Anything, mock.Anything).Run(func(_ wayland.SurfaceID, cw, ch int32) { w, h = cw, ch }).Return().Once()
+	hd.EXPECT().PopupDone(p.ID()).Run(func(wayland.SurfaceID) { done = true }).Return().Once()
 
 	cfg := appendU32(appendU32(appendU32(appendU32(nil, 5), 6), 120), 80)
 	e.srv.write(frame(popupID, 0, cfg))           // xdg_popup.configure(5,6,120,80)
@@ -300,7 +300,7 @@ func TestPopupConfigureAcksAndDone(t *testing.T) {
 
 func TestPopupReposition(t *testing.T) {
 	e := newPopupEnv(t, popupGlobals)
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.layer, Place: place})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.layer, Place: place})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 	xdg := e.xdgSurfaceOf(t, p.SurfaceObjectID())
@@ -337,11 +337,11 @@ func TestPopupRepositionNeedsXdgV3(t *testing.T) {
 	old[wmBaseGlobal-1].version = 2
 	require.Equal(t, "xdg_wm_base", old[wmBaseGlobal-1].iface)
 	e := newPopupEnv(t, old)
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.layer, Place: place})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.layer, Place: place})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 	n := e.log.len()
-	var ce *neferclient.CapabilityError
+	var ce *wayland.CapabilityError
 	require.ErrorAs(t, p.Reposition(place), &ce)
 	require.NoError(t, e.c.Roundtrip())
 	require.Equal(t, n, e.log.len(), "nothing sent")
@@ -366,32 +366,32 @@ func TestPopupInvalidConfigsSendNothing(t *testing.T) {
 	require.NoError(t, e.c.Roundtrip())
 	n := e.log.len()
 
-	with := func(f func(*neferclient.PopupConfig)) neferclient.PopupConfig {
-		cfg := neferclient.PopupConfig{Parent: e.top, Place: place}
+	with := func(f func(*wayland.PopupConfig)) wayland.PopupConfig {
+		cfg := wayland.PopupConfig{Parent: e.top, Place: place}
 		f(&cfg)
 		return cfg
 	}
-	var capErr *neferclient.CapabilityError
+	var capErr *wayland.CapabilityError
 	for name, tc := range map[string]struct {
-		cfg  neferclient.PopupConfig
+		cfg  wayland.PopupConfig
 		want func(error)
 	}{
-		"nil parent":      {with(func(c *neferclient.PopupConfig) { c.Parent = nil }), func(err error) { require.ErrorContains(t, err, "needs a parent surface") }},
-		"foreign parent":  {with(func(c *neferclient.PopupConfig) { c.Parent = foreign }), func(err error) { require.ErrorContains(t, err, "of this connection") }},
-		"closed parent":   {with(func(c *neferclient.PopupConfig) { c.Parent = closed }), func(err error) { require.ErrorIs(t, err, neferclient.ErrClosed) }},
-		"lock parent":     {with(func(c *neferclient.PopupConfig) { c.Parent = lockSurf }), func(err error) { require.ErrorContains(t, err, "must be a layer surface, a toplevel or a popup") }},
-		"unconfigured":    {with(func(c *neferclient.PopupConfig) { c.Parent = unconfigured }), func(err error) { require.ErrorContains(t, err, "not configured yet") }},
-		"zero width":      {with(func(c *neferclient.PopupConfig) { c.Place.Width = 0 }), func(err error) { require.ErrorContains(t, err, "invalid popup size") }},
-		"negative height": {with(func(c *neferclient.PopupConfig) { c.Place.Height = -1 }), func(err error) { require.ErrorContains(t, err, "invalid popup size") }},
-		"empty anchor":    {with(func(c *neferclient.PopupConfig) { c.Place.Anchor.Width = 0 }), func(err error) { require.ErrorContains(t, err, "anchor rectangle") }},
-		"anchor overflow": {with(func(c *neferclient.PopupConfig) {
-			c.Place.Anchor = neferclient.Rect{X: math.MaxInt32, Width: 10, Height: 5}
+		"nil parent":      {with(func(c *wayland.PopupConfig) { c.Parent = nil }), func(err error) { require.ErrorContains(t, err, "needs a parent surface") }},
+		"foreign parent":  {with(func(c *wayland.PopupConfig) { c.Parent = foreign }), func(err error) { require.ErrorContains(t, err, "of this connection") }},
+		"closed parent":   {with(func(c *wayland.PopupConfig) { c.Parent = closed }), func(err error) { require.ErrorIs(t, err, wayland.ErrClosed) }},
+		"lock parent":     {with(func(c *wayland.PopupConfig) { c.Parent = lockSurf }), func(err error) { require.ErrorContains(t, err, "must be a layer surface, a toplevel or a popup") }},
+		"unconfigured":    {with(func(c *wayland.PopupConfig) { c.Parent = unconfigured }), func(err error) { require.ErrorContains(t, err, "not configured yet") }},
+		"zero width":      {with(func(c *wayland.PopupConfig) { c.Place.Width = 0 }), func(err error) { require.ErrorContains(t, err, "invalid popup size") }},
+		"negative height": {with(func(c *wayland.PopupConfig) { c.Place.Height = -1 }), func(err error) { require.ErrorContains(t, err, "invalid popup size") }},
+		"empty anchor":    {with(func(c *wayland.PopupConfig) { c.Place.Anchor.Width = 0 }), func(err error) { require.ErrorContains(t, err, "anchor rectangle") }},
+		"anchor overflow": {with(func(c *wayland.PopupConfig) {
+			c.Place.Anchor = wayland.Rect{X: math.MaxInt32, Width: 10, Height: 5}
 		}), func(err error) { require.ErrorContains(t, err, "overflows") }},
-		"bad edge":       {with(func(c *neferclient.PopupConfig) { c.Place.Edge = 9 }), func(err error) { require.ErrorContains(t, err, "invalid popup edge") }},
-		"bad gravity":    {with(func(c *neferclient.PopupConfig) { c.Place.Gravity = 9 }), func(err error) { require.ErrorContains(t, err, "invalid popup edge") }},
-		"bad adjust":     {with(func(c *neferclient.PopupConfig) { c.Place.Adjust = 64 }), func(err error) { require.ErrorContains(t, err, "constraint adjustment") }},
-		"grab no serial": {with(func(c *neferclient.PopupConfig) { c.Grab = true }), func(err error) { require.ErrorContains(t, err, "serial") }},
-		"grab no seat":   {with(func(c *neferclient.PopupConfig) { c.Grab, c.Serial = true, 1 }), func(err error) { require.ErrorAs(t, err, &capErr) }},
+		"bad edge":       {with(func(c *wayland.PopupConfig) { c.Place.Edge = 9 }), func(err error) { require.ErrorContains(t, err, "invalid popup edge") }},
+		"bad gravity":    {with(func(c *wayland.PopupConfig) { c.Place.Gravity = 9 }), func(err error) { require.ErrorContains(t, err, "invalid popup edge") }},
+		"bad adjust":     {with(func(c *wayland.PopupConfig) { c.Place.Adjust = 64 }), func(err error) { require.ErrorContains(t, err, "constraint adjustment") }},
+		"grab no serial": {with(func(c *wayland.PopupConfig) { c.Grab = true }), func(err error) { require.ErrorContains(t, err, "serial") }},
+		"grab no seat":   {with(func(c *wayland.PopupConfig) { c.Grab, c.Serial = true, 1 }), func(err error) { require.ErrorAs(t, err, &capErr) }},
 	} {
 		_, err := e.c.NewPopup(tc.cfg)
 		require.Error(t, err, name)
@@ -407,8 +407,8 @@ func TestPopupGrabReportsSeatBindError(t *testing.T) {
 	e := newPopupEnv(t, surfaceGlobals)
 	bindErr := errors.New("bind refused")
 	e.c.SetSeatErr(bindErr)
-	_, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.top, Place: place, Grab: true, Serial: 1})
-	var ce *neferclient.CapabilityError
+	_, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.top, Place: place, Grab: true, Serial: 1})
+	var ce *wayland.CapabilityError
 	require.ErrorAs(t, err, &ce)
 	require.Equal(t, "wl_seat", ce.Name)
 	require.ErrorIs(t, err, bindErr)
@@ -418,10 +418,10 @@ func TestPopupGrabReportsSeatBindError(t *testing.T) {
 // its topmost popup can be the parent of the next grab. Refusals send nothing.
 func TestPopupGrabChain(t *testing.T) {
 	e := newPopupEnv(t, popupGlobals)
-	grab := func(parent *neferclient.Surface) (*neferclient.Surface, error) {
-		return e.c.NewPopup(neferclient.PopupConfig{Parent: parent, Place: place, Grab: true, Serial: 7})
+	grab := func(parent *wayland.Surface) (*wayland.Surface, error) {
+		return e.c.NewPopup(wayland.PopupConfig{Parent: parent, Place: place, Grab: true, Serial: 7})
 	}
-	refused := func(parent *neferclient.Surface, want string) {
+	refused := func(parent *wayland.Surface, want string) {
 		t.Helper()
 		require.NoError(t, e.c.Roundtrip()) // earlier requests are logged
 		n := e.log.len()
@@ -431,7 +431,7 @@ func TestPopupGrabChain(t *testing.T) {
 		require.Equal(t, n, e.log.len(), "no request was sent")
 	}
 
-	plain, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.layer, Place: place})
+	plain, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.layer, Place: place})
 	require.NoError(t, err)
 	e.configurePopup(t, plain)
 	refused(plain, "needs a grabbing parent popup")
@@ -461,11 +461,11 @@ func TestPopupGrabChain(t *testing.T) {
 	refused(e.top, "topmost grabbing popup")
 	e.srv.write(frame(e.popupID(t, a2), 1, nil))
 	require.NoError(t, e.c.Roundtrip())
-	var done []neferclient.SurfaceID
-	hd := neferclientmocks.NewMockHandler(t)
-	hd.EXPECT().PopupDone(mock.Anything).Run(func(id neferclient.SurfaceID) { done = append(done, id) }).Return().Once()
+	var done []wayland.SurfaceID
+	hd := waylandmocks.NewMockHandler(t)
+	hd.EXPECT().PopupDone(mock.Anything).Run(func(id wayland.SurfaceID) { done = append(done, id) }).Return().Once()
 	dispatchUntil(t, e.c, hd, func() bool { return len(done) > 0 })
-	require.Equal(t, []neferclient.SurfaceID{a2.ID()}, done)
+	require.Equal(t, []wayland.SurfaceID{a2.ID()}, done)
 	top, err := grab(e.top)
 	require.NoError(t, err, "the chain is closed after popup_done")
 	require.NoError(t, top.Close())

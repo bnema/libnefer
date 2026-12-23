@@ -1,4 +1,4 @@
-// Package neferclient is a Wayland client toolkit library for Go: connection,
+// Package wayland is a Wayland client toolkit library for Go: connection,
 // outputs, surface roles, seat and DMA-BUF presentation. It does not render
 // and holds no application policy.
 //
@@ -27,4 +27,4 @@
 // and timelines it received, so closing the old renderer at once is safe; what
 // the explicit-sync rule forbids is writing to or recycling storage before its
 // release point signals.
-package neferclient
+package wayland

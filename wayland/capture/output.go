@@ -16,9 +16,9 @@ type OutputCapturer struct {
 
 // NewOutputCapturer binds the output capture source manager, the copy capture
 // manager and wl_shm on c. A missing global yields an error matching
-// [ErrUnsupported] and carrying a [neferclient.CapabilityError]. h receives
+// [ErrUnsupported] and carrying a [wayland.CapabilityError]. h receives
 // notifications for connection events that Capture dispatches; nil discards them.
-func NewOutputCapturer(c *neferclient.Conn, h neferclient.Handler) (*OutputCapturer, error) {
+func NewOutputCapturer(c *wayland.Conn, h wayland.Handler) (*OutputCapturer, error) {
 	src, _, err := bindRequired(c, extimagecapturesource.ExtOutputImageCaptureSourceManagerInterface, 1,
 		extimagecapturesource.NewExtOutputImageCaptureSourceManager)
 	if err != nil {
@@ -33,7 +33,7 @@ func NewOutputCapturer(c *neferclient.Conn, h neferclient.Handler) (*OutputCaptu
 }
 
 // Capture copies one frame of the output identified by global (see
-// [neferclient.Output.Global]) into dst, growing dst.Pix only when it is too
+// [wayland.Output.Global]) into dst, growing dst.Pix only when it is too
 // small. The capture does not include the cursor. An unknown or not yet
 // described output returns [ErrGone] without sending a capture request.
 // Capture dispatches up to one batch of pending connection events before
@@ -47,7 +47,7 @@ func NewOutputCapturer(c *neferclient.Conn, h neferclient.Handler) (*OutputCaptu
 func (cp *OutputCapturer) Capture(ctx context.Context, global uint32, dst *Frame) error {
 	s := &cp.session
 	if s.closed {
-		return neferclient.ErrClosed
+		return wayland.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return err

@@ -2,7 +2,7 @@
 // github.com/vektra/mockery
 // template: testify
 
-package neferclient
+package wayland
 
 import (
 	mock "github.com/stretchr/testify/mock"

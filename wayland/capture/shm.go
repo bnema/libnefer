@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"golang.org/x/sys/unix"
 )
 
@@ -12,7 +12,7 @@ import (
 // geometry and format. Owner goroutine only.
 type shmBuffer struct {
 	data   []byte // the mapping; the compositor writes into it
-	buf    *wayland.Buffer
+	buf    *wlproto.Buffer
 	width  int
 	height int
 	format uint32
@@ -22,7 +22,7 @@ func (b *shmBuffer) stride() int { return b.width * 4 }
 
 // ensure makes b a buffer of width x height pixels in format. It does
 // nothing when the current buffer already matches.
-func (b *shmBuffer) ensure(shm *wayland.Shm, width, height int, format uint32) error {
+func (b *shmBuffer) ensure(shm *wlproto.Shm, width, height int, format uint32) error {
 	if b.buf != nil && b.width == width && b.height == height && b.format == format {
 		return nil
 	}
@@ -34,7 +34,7 @@ func (b *shmBuffer) ensure(shm *wayland.Shm, width, height int, format uint32) e
 		return fmt.Errorf("%w: buffer size %dx%d", ErrUnsupported, width, height)
 	}
 	size := width * height * 4
-	fd, err := unix.MemfdCreate("neferclient-capture", unix.MFD_CLOEXEC)
+	fd, err := unix.MemfdCreate("wayland-capture", unix.MFD_CLOEXEC)
 	if err != nil {
 		return fmt.Errorf("capture: memfd: %w", err)
 	}

@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"encoding/binary"
@@ -13,7 +13,7 @@ import (
 	"bnema.dev/go-wayland-bindings/client/linuxdmabuf"
 	"bnema.dev/go-wayland-bindings/client/linuxdrmsyncobj"
 	"bnema.dev/go-wayland-bindings/client/viewporter"
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/go-wayland-bindings/client/wlrlayershell"
 	"bnema.dev/go-wayland-bindings/client/xdgshell"
 	"bnema.dev/wlturbo/wl"
@@ -93,7 +93,7 @@ type Surface struct {
 	id   SurfaceID
 	role surfaceRole
 
-	surf     *wayland.Surface
+	surf     *wlproto.Surface
 	viewport *viewporter.WpViewport
 	frac     *fractionalscale.WpFractionalScale
 	sync     *linuxdrmsyncobj.WpLinuxDrmSyncobjSurface
@@ -177,7 +177,7 @@ func (s *Surface) ID() SurfaceID { return s.id }
 // Handlers of objects bound with [Conn.Bind] run on the reader goroutine. To
 // wait for their answer, keep calling [Conn.Dispatch] on [Conn.Wake]: the
 // reader stops reading while the event queue is full.
-func (s *Surface) WLSurface() *wayland.Surface {
+func (s *Surface) WLSurface() *wlproto.Surface {
 	if s.closed {
 		return nil
 	}
@@ -203,7 +203,7 @@ func (s *Surface) Feedback() *Feedback {
 // and scale.
 func (s *Surface) PhysicalSize() (int32, int32, error) {
 	if s.scale <= 0 || s.width <= 0 || s.height <= 0 {
-		return 0, 0, errors.New("neferclient: invalid surface geometry")
+		return 0, 0, errors.New("wayland: invalid surface geometry")
 	}
 	if s.scale != math.Trunc(s.scale) && s.viewport == nil {
 		return 0, 0, &CapabilityError{Name: viewporter.WpViewporterInterface, Cause: fmt.Errorf("fractional scale %g requires viewporter", s.scale)}
@@ -211,7 +211,7 @@ func (s *Surface) PhysicalSize() (int32, int32, error) {
 	// Ignore sub-nanopixel floating noise at exact integer boundaries.
 	x, y := math.Ceil(float64(s.width)*s.scale-1e-9), math.Ceil(float64(s.height)*s.scale-1e-9)
 	if x > math.MaxInt32 || y > math.MaxInt32 {
-		return 0, 0, errors.New("neferclient: buffer dimensions overflow")
+		return 0, 0, errors.New("wayland: buffer dimensions overflow")
 	}
 	return int32(x), int32(y), nil
 }
@@ -219,21 +219,21 @@ func (s *Surface) PhysicalSize() (int32, int32, error) {
 func validateLayer(o *LayerConfig) error {
 	switch {
 	case o.Level < LayerBackground || o.Level > LayerOverlay:
-		return fmt.Errorf("neferclient: invalid layer level %d", o.Level)
+		return fmt.Errorf("wayland: invalid layer level %d", o.Level)
 	case o.Anchors&^anchorAll != 0:
-		return fmt.Errorf("neferclient: invalid layer anchors %#x", uint8(o.Anchors))
+		return fmt.Errorf("wayland: invalid layer anchors %#x", uint8(o.Anchors))
 	case o.Keyboard > KeyboardOnDemand:
-		return fmt.Errorf("neferclient: invalid keyboard mode %d", o.Keyboard)
+		return fmt.Errorf("wayland: invalid keyboard mode %d", o.Keyboard)
 	case o.ExclusiveZone < -1:
-		return fmt.Errorf("neferclient: invalid exclusive zone %d", o.ExclusiveZone)
+		return fmt.Errorf("wayland: invalid exclusive zone %d", o.ExclusiveZone)
 	case strings.ContainsRune(o.Namespace, 0), strings.ContainsRune(o.Output, 0):
-		return errors.New("neferclient: layer namespace or output contains NUL")
+		return errors.New("wayland: layer namespace or output contains NUL")
 	case o.Width < 0 || o.Height < 0:
-		return errors.New("neferclient: negative layer size")
+		return errors.New("wayland: negative layer size")
 	}
 	if o.Anchors&(AnchorLeft|AnchorRight) != AnchorLeft|AnchorRight && o.Width == 0 ||
 		o.Anchors&(AnchorTop|AnchorBottom) != AnchorTop|AnchorBottom && o.Height == 0 {
-		return errors.New("neferclient: layer size required on axes not anchored to both edges")
+		return errors.New("wayland: layer size required on axes not anchored to both edges")
 	}
 	return validateRects(o.InputRects)
 }
@@ -241,10 +241,10 @@ func validateLayer(o *LayerConfig) error {
 func validateRects(rects []Rect) error {
 	for i, r := range rects {
 		if r.Width <= 0 || r.Height <= 0 {
-			return fmt.Errorf("neferclient: input rect %d has non-positive size %dx%d", i, r.Width, r.Height)
+			return fmt.Errorf("wayland: input rect %d has non-positive size %dx%d", i, r.Width, r.Height)
 		}
 		if int64(r.X)+int64(r.Width) > math.MaxInt32 || int64(r.Y)+int64(r.Height) > math.MaxInt32 {
-			return fmt.Errorf("neferclient: input rect %d overflows", i)
+			return fmt.Errorf("wayland: input rect %d overflows", i)
 		}
 	}
 	return nil
@@ -367,10 +367,10 @@ const (
 )
 
 var badEventErrors = [...]string{
-	badFeedbackFD: "neferclient: dmabuf format table descriptor unavailable",
-	badMainDevice: "neferclient: invalid dmabuf main_device length",
-	badTranche:    "neferclient: odd dmabuf tranche format list",
-	badConfigure:  "neferclient: configure size out of range",
+	badFeedbackFD: "wayland: dmabuf format table descriptor unavailable",
+	badMainDevice: "wayland: invalid dmabuf main_device length",
+	badTranche:    "wayland: odd dmabuf tranche format list",
+	badConfigure:  "wayland: configure size out of range",
 }
 
 // configureEvent builds a layer or lock configure event, or a badConfigure
@@ -397,7 +397,7 @@ func (c *Conn) NewLayerSurface(cfg LayerConfig) (*Surface, error) {
 	if cfg.Keyboard == KeyboardOnDemand && c.g.layerVersion < 4 {
 		return nil, &CapabilityError{Name: wlrlayershell.LayerShellInterface, Cause: fmt.Errorf("on-demand keyboard requires version 4, negotiated %d", c.g.layerVersion)}
 	}
-	var out *wayland.Output
+	var out *wlproto.Output
 	if cfg.Output != "" {
 		for _, o := range c.outputs {
 			if o.done && o.pub.Name == cfg.Output {
@@ -406,7 +406,7 @@ func (c *Conn) NewLayerSurface(cfg LayerConfig) (*Surface, error) {
 			}
 		}
 		if out == nil {
-			return nil, &CapabilityError{Name: wayland.OutputInterface, Cause: fmt.Errorf("output %q not found", cfg.Output)}
+			return nil, &CapabilityError{Name: wlproto.OutputInterface, Cause: fmt.Errorf("output %q not found", cfg.Output)}
 		}
 	}
 	c.pause()
@@ -487,7 +487,7 @@ func (c *Conn) NewToplevel(title string, w, h int32) (*Surface, error) {
 		return nil, ErrClosed
 	}
 	if w <= 0 || h <= 0 {
-		return nil, fmt.Errorf("neferclient: invalid logical size %dx%d", w, h)
+		return nil, fmt.Errorf("wayland: invalid logical size %dx%d", w, h)
 	}
 	if err := c.ensureXdg(); err != nil {
 		return nil, err
@@ -597,7 +597,7 @@ func (c *Conn) applySurface(ev *event, h Handler) {
 		h.Frame(id)
 	case evPreferredScale:
 		if ev.a <= 0 {
-			h.Error(errors.New("neferclient: invalid fractional scale zero"))
+			h.Error(errors.New("wayland: invalid fractional scale zero"))
 			return
 		}
 		s.setScale(float64(ev.a)/120, h)
@@ -618,7 +618,7 @@ func (c *Conn) applySurface(ev *event, h Handler) {
 		for i := 0; i+1 < len(b); i += 2 {
 			idx := int(binary.NativeEndian.Uint16(b[i:]))
 			if idx >= len(s.table) {
-				h.Error(fmt.Errorf("neferclient: dmabuf format table index %d out of range", idx))
+				h.Error(fmt.Errorf("wayland: dmabuf format table index %d out of range", idx))
 				continue
 			}
 			s.pending.Formats = append(s.pending.Formats, s.table[idx])
@@ -654,7 +654,7 @@ func (s *Surface) setScale(v float64, h Handler) {
 func (s *Surface) readTable(fd int, size uint32) error {
 	defer unix.Close(fd)
 	if size%16 != 0 || size > 16<<20 {
-		return fmt.Errorf("neferclient: invalid dmabuf format table size %d", size)
+		return fmt.Errorf("wayland: invalid dmabuf format table size %d", size)
 	}
 	c := s.c
 	c.tableBuf = slices.Grow(c.tableBuf[:0], int(size))[:size]
@@ -665,10 +665,10 @@ func (s *Surface) readTable(fd int, size uint32) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("neferclient: read dmabuf format table: %w", err)
+			return fmt.Errorf("wayland: read dmabuf format table: %w", err)
 		}
 		if n == 0 {
-			return errors.New("neferclient: truncated dmabuf format table")
+			return errors.New("wayland: truncated dmabuf format table")
 		}
 		off += n
 	}
@@ -691,7 +691,7 @@ func (s *Surface) SetInputRegion(rects []Rect) error {
 		return ErrClosed
 	}
 	if s.role == roleLock {
-		return errors.New("neferclient: lock surfaces take all input")
+		return errors.New("wayland: lock surfaces take all input")
 	}
 	changed, err := s.stageInputRects(rects)
 	if err != nil || !changed || !s.presented {
@@ -751,7 +751,7 @@ func (s *Surface) Close() error {
 		return nil
 	}
 	if s.children > 0 {
-		return fmt.Errorf("neferclient: surface %d still has %d open popup(s): close them first", s.id, s.children)
+		return fmt.Errorf("wayland: surface %d still has %d open popup(s): close them first", s.id, s.children)
 	}
 	return s.destroy()
 }

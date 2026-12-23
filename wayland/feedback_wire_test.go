@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"encoding/binary"
@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"bnema.dev/libnefer/wayland"
-	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
+	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 const (
@@ -83,7 +83,7 @@ func (p *feedbackPeer) stats() (created, destroyed, live int, violations []strin
 
 // round sends one complete feedback round: the format table, the main device
 // and one tranche listing the given table indices.
-func (p *feedbackPeer) round(table []neferclient.Format, device uint64, indices ...uint16) {
+func (p *feedbackPeer) round(table []wayland.Format, device uint64, indices ...uint16) {
 	p.t.Helper()
 	p.mu.Lock()
 	fb := p.feedback
@@ -120,7 +120,7 @@ func (p *feedbackPeer) round(table []neferclient.Format, device uint64, indices 
 	p.srv.write(frame(fb, 0, nil)) // done
 }
 
-func connectFeedbackSurface(t *testing.T) (*neferclient.Conn, *neferclient.Surface, *feedbackPeer) {
+func connectFeedbackSurface(t *testing.T) (*wayland.Conn, *wayland.Surface, *feedbackPeer) {
 	t.Helper()
 	c, srv := connectWire(t, surfaceGlobals, surfaceOutputs)
 	peer := newFeedbackPeer(t, srv)
@@ -138,18 +138,18 @@ func TestFeedbackChangeAfterStartup(t *testing.T) {
 	require.Nil(t, s.Feedback())
 
 	var done int
-	h := neferclientmocks.NewMockHandler(t)
-	h.EXPECT().FeedbackDone(s.ID()).Run(func(neferclient.SurfaceID) { done++ }).Return()
+	h := waylandmocks.NewMockHandler(t)
+	h.EXPECT().FeedbackDone(s.ID()).Run(func(wayland.SurfaceID) { done++ }).Return()
 	wait := func(n int) {
 		t.Helper()
 		dispatchUntil(t, c, h, func() bool { return done >= n })
 	}
-	table := []neferclient.Format{{FourCC: 0x34325258}, {FourCC: 0x34325241, Modifier: 7}, {FourCC: 0x34325258, Modifier: 1 << 40}}
+	table := []wayland.Format{{FourCC: 0x34325258}, {FourCC: 0x34325241, Modifier: 7}, {FourCC: 0x34325258, Modifier: 1 << 40}}
 
 	peer.round(table, 0xe280, 0, 1)
 	wait(1)
 	inUse := s.Feedback().Clone() // what the first renderer was built from
-	require.Equal(t, &neferclient.Feedback{MainDevice: 0xe280, Formats: table[:2]}, inUse)
+	require.Equal(t, &wayland.Feedback{MainDevice: 0xe280, Formats: table[:2]}, inUse)
 	require.True(t, s.Feedback().Equal(inUse))
 
 	peer.round(table, 0xe280, 0, 1) // the compositor repeats its preference
@@ -178,7 +178,7 @@ func TestFeedbackChangeAfterStartup(t *testing.T) {
 	require.Equal(t, table, changed.Formats, "the clone does not alias library storage")
 	require.Equal(t, table[:2], inUse.Formats)
 
-	var none *neferclient.Feedback
+	var none *wayland.Feedback
 	require.True(t, none.Equal(nil))
 	require.False(t, none.Equal(inUse))
 	require.False(t, inUse.Equal(nil))
@@ -215,8 +215,8 @@ func TestDestroyImportsWithPendingFrame(t *testing.T) {
 	memfd, err := unix.MemfdCreate("imports", unix.MFD_CLOEXEC)
 	require.NoError(t, err)
 	defer unix.Close(memfd)
-	buf := &neferclient.Buffer{Width: 64, Height: 48, FourCC: 0x34325258, PlaneCount: 1,
-		Planes: [4]neferclient.Plane{{FD: memfd, Stride: 256}}}
+	buf := &wayland.Buffer{Width: 64, Height: 48, FourCC: 0x34325258, PlaneCount: 1,
+		Planes: [4]wayland.Plane{{FD: memfd, Stride: 256}}}
 	imports := func() {
 		t.Helper()
 		require.NoError(t, s.ImportBuffer(1, buf))
@@ -225,7 +225,7 @@ func TestDestroyImportsWithPendingFrame(t *testing.T) {
 		require.NoError(t, s.ImportTimeline(2, memfd))
 	}
 	imports()
-	p := &neferclient.Present{Buffer: 1, AcquireTimeline: 1, ReleaseTimeline: 2, AcquirePoint: 1, ReleasePoint: 2}
+	p := &wayland.Present{Buffer: 1, AcquireTimeline: 1, ReleaseTimeline: 2, AcquirePoint: 1, ReleasePoint: 2}
 	require.NoError(t, s.Present(p))
 	require.NoError(t, c.Roundtrip())
 	cbMu.Lock()
@@ -252,9 +252,9 @@ func TestDestroyImportsWithPendingFrame(t *testing.T) {
 	require.ErrorContains(t, s.DestroyTimeline(1), "unknown timeline 1")
 
 	// The frame fires; the surface is still presentable with re-imported ids.
-	h := neferclientmocks.NewMockHandler(t)
+	h := waylandmocks.NewMockHandler(t)
 	var framed bool
-	h.EXPECT().Frame(s.ID()).Run(func(neferclient.SurfaceID) { framed = true }).Return()
+	h.EXPECT().Frame(s.ID()).Run(func(wayland.SurfaceID) { framed = true }).Return()
 	peer.srv.write(frame(uint32(cb), 0, appendU32(nil, 1)))
 	peer.srv.write(frame(1, 1, appendU32(nil, uint32(cb))))
 	dispatchUntil(t, c, h, func() bool { return framed })
@@ -268,7 +268,7 @@ func TestDestroyImportsWithPendingFrame(t *testing.T) {
 
 	// Close destroys what is imported now, and only that.
 	require.NoError(t, s.Close())
-	require.ErrorIs(t, s.DestroyImports(), neferclient.ErrClosed)
+	require.ErrorIs(t, s.DestroyImports(), wayland.ErrClosed)
 	require.NoError(t, c.Roundtrip())
 	created, destroyed, live, bad = peer.stats()
 	require.Equal(t, [3]int{8, 8, 0}, [3]int{created, destroyed, live}, "Close destroys the new objects once")

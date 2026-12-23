@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"bnema.dev/libnefer/wayland"
-	neferclientmocks "bnema.dev/libnefer/wayland/mocks"
+	waylandmocks "bnema.dev/libnefer/wayland/mocks"
 )
 
 // pasteResult records the deliveries of one ReadClipboardText.
@@ -27,19 +27,19 @@ func (r *pasteResult) deliver(b []byte, err error) {
 
 // selectOffer makes id, with mimes, the selection and waits until the seat
 // holds it.
-func (p *dataPeer) selectOffer(c *neferclient.Conn, id uint32, mimes ...string) {
+func (p *dataPeer) selectOffer(c *wayland.Conn, id uint32, mimes ...string) {
 	p.t.Helper()
 	p.offer(id, mimes...)
 	p.selection(id)
 	require.NoError(p.t, c.Roundtrip())
-	dispatchUntil(p.t, c, neferclient.NopHandler{}, func() bool {
+	dispatchUntil(p.t, c, wayland.NopHandler{}, func() bool {
 		return c.Seat().ClipboardState().Sel == id
 	})
 }
 
 // received waits for wl_data_offer.receive on offer and returns the mime and
 // the write end.
-func (p *dataPeer) received(c *neferclient.Conn, offer uint32) (string, int) {
+func (p *dataPeer) received(c *wayland.Conn, offer uint32) (string, int) {
 	p.t.Helper()
 	require.NoError(p.t, c.Roundtrip())
 	reqs := p.requests(offer, 1)
@@ -48,7 +48,7 @@ func (p *dataPeer) received(c *neferclient.Conn, offer uint32) (string, int) {
 	return string(reqs[0][4 : 4+n-1]), p.srv.takeFD()
 }
 
-func requireWoken(t *testing.T, c *neferclient.Conn) {
+func requireWoken(t *testing.T, c *wayland.Conn) {
 	t.Helper()
 	select {
 	case <-c.Wake():
@@ -91,7 +91,7 @@ func TestClipboardReadNothing(t *testing.T) {
 				require.NoError(t, c.Roundtrip())
 				require.Empty(t, p.requests(offer, 1), "no receive")
 			}
-			dispatchUntil(t, c, neferclientmocks.NewMockHandler(t), func() bool { return r.n > 0 })
+			dispatchUntil(t, c, waylandmocks.NewMockHandler(t), func() bool { return r.n > 0 })
 			require.Equal(t, pasteResult{n: 1}, r)
 		})
 	}
@@ -110,7 +110,7 @@ func TestClipboardReadBestMime(t *testing.T) {
 	_, err = unix.Write(w, []byte("héllo"))
 	require.NoError(t, err)
 	require.NoError(t, unix.Close(w))
-	dispatchUntil(t, c, neferclientmocks.NewMockHandler(t), func() bool { return r.n > 0 })
+	dispatchUntil(t, c, waylandmocks.NewMockHandler(t), func() bool { return r.n > 0 })
 	require.Equal(t, pasteResult{n: 1, data: []byte("héllo")}, r)
 }
 
@@ -123,7 +123,7 @@ func TestClipboardReadLimit(t *testing.T) {
 	defer unix.Close(w)
 	_, err := unix.Write(w, []byte("abcdefgh"))
 	require.NoError(t, err)
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return r.n > 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return r.n > 0 })
 	require.Equal(t, pasteResult{n: 1, data: []byte("abcde")}, r)
 }
 
@@ -136,12 +136,12 @@ func TestClipboardReadCancelled(t *testing.T) {
 	_, w := p.received(c, 0xff000014)
 	defer unix.Close(w)
 	cancel()
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return r.n > 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return r.n > 0 })
 	require.ErrorIs(t, r.err, context.Canceled)
 	_, err := unix.Write(w, []byte("late"))
 	require.ErrorIs(t, err, unix.EPIPE, "read end closed")
 	require.NoError(t, c.Roundtrip())
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, 1, r.n)
 }
 
@@ -153,7 +153,7 @@ func TestClipboardReadContextDone(t *testing.T) {
 	var r pasteResult
 	require.NoError(t, c.Seat().ReadClipboardText(ctx, 4, r.deliver))
 	require.Zero(t, r.n)
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, 1, r.n)
 	require.ErrorIs(t, r.err, context.Canceled)
 }
@@ -167,7 +167,7 @@ func TestClipboardReadClosed(t *testing.T) {
 	defer unix.Close(w)
 	require.NoError(t, c.Close())
 	require.Equal(t, 1, r.n)
-	require.ErrorIs(t, r.err, neferclient.ErrClosed)
+	require.ErrorIs(t, r.err, wayland.ErrClosed)
 	require.NoError(t, c.Close())
 	require.Equal(t, 1, r.n)
 }
@@ -178,8 +178,8 @@ func TestClipboardReadBounded(t *testing.T) {
 	for range 4 {
 		require.NoError(t, c.Seat().ReadClipboardText(context.Background(), 4, r.deliver))
 	}
-	require.ErrorIs(t, c.Seat().ReadClipboardText(context.Background(), 4, r.deliver), neferclient.ErrClipboardBusy)
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.ErrorIs(t, c.Seat().ReadClipboardText(context.Background(), 4, r.deliver), wayland.ErrClipboardBusy)
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, 4, r.n)
 	require.NoError(t, c.Seat().ReadClipboardText(context.Background(), 4, r.deliver))
 }
@@ -190,7 +190,7 @@ func TestClipboardReadSyncErrors(t *testing.T) {
 	require.Error(t, c.Seat().ReadClipboardText(context.Background(), -1, nop))
 	require.Error(t, c.Seat().ReadClipboardText(context.Background(), 1, nil))
 	c2, _, _, _ := seatSetup(t)
-	require.ErrorIs(t, c2.Seat().ReadClipboardText(context.Background(), 1, nop), neferclient.ErrNoClipboard)
+	require.ErrorIs(t, c2.Seat().ReadClipboardText(context.Background(), 1, nop), wayland.ErrNoClipboard)
 }
 
 // TestClipboardSelfRoundTrip copies, then pastes our own selection: the
@@ -206,7 +206,7 @@ func TestClipboardSelfRoundTrip(t *testing.T) {
 	_, _, err := p.srv.conn.WriteMsgUnix(frame(src, 1, appendStr(nil, mime)), unix.UnixRights(w), nil)
 	require.NoError(t, err)
 	require.NoError(t, unix.Close(w))
-	dispatchUntil(t, c, neferclientmocks.NewMockHandler(t), func() bool { return r.n > 0 })
+	dispatchUntil(t, c, waylandmocks.NewMockHandler(t), func() bool { return r.n > 0 })
 	require.NoError(t, r.err)
 	require.True(t, bytes.Equal(text, r.data), "got %d bytes", len(r.data))
 	require.Zero(t, c.Seat().ClipboardTransfers())
@@ -221,9 +221,9 @@ func TestClipboardReadSeatRemoved(t *testing.T) {
 	defer unix.Close(w)
 	srv.remove(seatGlobal)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return r.n > 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return r.n > 0 })
 	require.Equal(t, 1, r.n)
-	require.ErrorIs(t, r.err, neferclient.ErrClosed)
+	require.ErrorIs(t, r.err, wayland.ErrClosed)
 	_, err := unix.Write(w, []byte("x"))
 	require.ErrorIs(t, err, unix.EPIPE)
 }
@@ -238,16 +238,16 @@ func TestClipboardReadCancelAndEOF(t *testing.T) {
 	var r pasteResult
 	require.NoError(t, c.Seat().ReadClipboardText(ctx, 4, r.deliver))
 	_, w := p.received(c, 0xff000031)
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Zero(t, c.QueueLen())
 	_, err := unix.Write(w, []byte("ok"))
 	require.NoError(t, err)
 	require.NoError(t, unix.Close(w))
 	cancel()
 	eventually(t, func() bool { return c.QueueLen() >= 2 }, "EOF and cancel queued")
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, 1, r.n)
-	require.NoError(t, c.Dispatch(neferclient.NopHandler{}))
+	require.NoError(t, c.Dispatch(wayland.NopHandler{}))
 	require.Equal(t, 1, r.n)
 }
 
@@ -261,7 +261,7 @@ func TestClipboardReadOfferReplaced(t *testing.T) {
 	_, err := unix.Write(w, []byte("kept"))
 	require.NoError(t, err)
 	require.NoError(t, unix.Close(w))
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return r.n > 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return r.n > 0 })
 	require.Equal(t, pasteResult{n: 1, data: []byte("kept")}, r)
 }
 
@@ -291,9 +291,9 @@ func TestClipboardReuseDuringRelease(t *testing.T) {
 	defer unix.Close(w)
 	srv.remove(seatGlobal)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return n > 0 })
-	require.ErrorIs(t, setErr, neferclient.ErrNoClipboard)
-	require.ErrorIs(t, readErr, neferclient.ErrNoClipboard)
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return n > 0 })
+	require.ErrorIs(t, setErr, wayland.ErrNoClipboard)
+	require.ErrorIs(t, readErr, wayland.ErrNoClipboard)
 }
 
 // TestClipboardOfferIDReused reads a selection whose offer id belonged to a
@@ -304,7 +304,7 @@ func TestClipboardOfferIDReused(t *testing.T) {
 	p.selectOffer(c, id, "text/plain")
 	p.selection(0)
 	require.NoError(t, c.Roundtrip())
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return c.Seat().ClipboardState().Sel == 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return c.Seat().ClipboardState().Sel == 0 })
 	p.waitDestroyed(t, id)
 
 	p.selectOffer(c, id, "UTF8_STRING")
@@ -316,6 +316,6 @@ func TestClipboardOfferIDReused(t *testing.T) {
 	_, err := unix.Write(w, []byte("again"))
 	require.NoError(t, err)
 	require.NoError(t, unix.Close(w))
-	dispatchUntil(t, c, neferclient.NopHandler{}, func() bool { return r.n > 0 })
+	dispatchUntil(t, c, wayland.NopHandler{}, func() bool { return r.n > 0 })
 	require.Equal(t, pasteResult{n: 1, data: []byte("again")}, r)
 }

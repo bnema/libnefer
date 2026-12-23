@@ -38,7 +38,7 @@ Everything runs on the connection's owner goroutine, like the rest of the module
 Toplevel `Capture` also calls `Lister.Dispatch`, which replaces the slice `Lister.Toplevels()` returned. Keep the `Toplevel` values you need (they are copies), not the slice: do not range over an old `Toplevels()` result across a `Capture` call.
 
 ```go
-conn, err := neferclient.Connect(ctx, "")
+conn, err := wayland.Connect(ctx, "")
 if err != nil {
 	return fmt.Errorf("connect: %w", err)
 }
@@ -112,11 +112,11 @@ use(frame.Pix, frame.Width, frame.Height, frame.Stride, frame.Format)
 
 | Error | Meaning |
 |---|---|
-| `ErrUnsupported` | A required global is missing (also matches `*neferclient.CapabilityError`), or the compositor offers no `argb8888`/`xrgb8888` shm format. |
+| `ErrUnsupported` | A required global is missing (also matches `*wayland.CapabilityError`), or the compositor offers no `argb8888`/`xrgb8888` shm format. |
 | `ErrDenied` | The compositor refused: the session was stopped before constraints while the source is available, or the frame failed for an unknown reason, or after two `buffer_constraints` failures. |
 | `ErrGone` | The toplevel or output is unavailable, including when removal stops a session or frame. No capture request is sent for an unknown source. |
 | `ErrStopped` | The capture session was stopped while the source is still available. |
-| `neferclient.ErrClosed` | The capturer is closed. |
+| `wayland.ErrClosed` | The capturer is closed. |
 | `ctx.Err()` | `ctx` ended first. The source, session and frame are destroyed. |
 
 Transport and binding errors are wrapped with the failing step (`capture: create session: ...`) and keep their cause for `errors.Is` and `errors.As`; always match the sentinels with `errors.Is`.

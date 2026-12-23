@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"errors"
@@ -154,12 +154,12 @@ func (k *keyboard) close() {
 func (k *keyboard) replaceFD(fd, size int) error {
 	f := os.NewFile(uintptr(fd), "keymap")
 	if f == nil {
-		return errors.New("neferclient: invalid keymap descriptor")
+		return errors.New("wayland: invalid keymap descriptor")
 	}
 	defer f.Close()
 	km, err := k.ctx.NewKeymapFD(fd, size)
 	if err != nil {
-		return fmt.Errorf("neferclient: compile keymap: %w", err)
+		return fmt.Errorf("wayland: compile keymap: %w", err)
 	}
 	return k.replace(km)
 }
@@ -168,7 +168,7 @@ func (k *keyboard) replace(km *xkb.Keymap) error {
 	s, err := km.NewState()
 	if err != nil {
 		_ = km.Close()
-		return fmt.Errorf("neferclient: xkb state: %w", err)
+		return fmt.Errorf("wayland: xkb state: %w", err)
 	}
 	k.reset()
 	if k.state != nil {
@@ -203,7 +203,7 @@ func (k *keyboard) setMask(depressed, latched, locked, group uint32) error {
 	}
 	changed, err := k.state.UpdateMask(depressed, latched, locked, 0, 0, group)
 	if err != nil {
-		return fmt.Errorf("neferclient: update xkb mask: %w", err)
+		return fmt.Errorf("wayland: update xkb mask: %w", err)
 	}
 	if changed != 0 {
 		k.refresh()
@@ -279,7 +279,7 @@ func (k *keyboard) disarm() {
 
 func (k *keyboard) setTimer(spec *unix.ItimerSpec) {
 	if err := unix.TimerfdSettime(k.tfd, 0, spec, nil); err != nil && k.timerErr == nil {
-		k.timerErr = fmt.Errorf("neferclient: repeat timer: %w", err)
+		k.timerErr = fmt.Errorf("wayland: repeat timer: %w", err)
 	}
 }
 
@@ -341,11 +341,11 @@ func (k *keyboard) press(evdev uint32, ev *KeyEvent) (bool, error) {
 	}
 	sym, err := k.state.KeySym(xkb.WaylandKeycode(evdev))
 	if err != nil {
-		return false, fmt.Errorf("neferclient: key symbol: %w", err)
+		return false, fmt.Errorf("wayland: key symbol: %w", err)
 	}
 	kind, err := k.translate(evdev, sym, false, ev)
 	if err != nil {
-		return false, fmt.Errorf("neferclient: key text: %w", err)
+		return false, fmt.Errorf("wayland: key text: %w", err)
 	}
 	if ev.Secret {
 		k.held = append(k.held, heldKey{evdev: evdev, hidden: true})
@@ -401,7 +401,7 @@ func (k *keyboard) repeat(ev *KeyEvent) (bool, error) {
 	sym, err := k.state.KeySym(xkb.WaylandKeycode(evdev))
 	if err != nil {
 		_, _ = stop()
-		return false, fmt.Errorf("neferclient: key symbol: %w", err)
+		return false, fmt.Errorf("wayland: key symbol: %w", err)
 	}
 	if k.secret == nil && !repeatable(sym) {
 		return stop()
@@ -409,7 +409,7 @@ func (k *keyboard) repeat(ev *KeyEvent) (bool, error) {
 	kind, err := k.translate(evdev, sym, true, ev)
 	if err != nil {
 		_, _ = stop()
-		return false, fmt.Errorf("neferclient: key text: %w", err)
+		return false, fmt.Errorf("wayland: key text: %w", err)
 	}
 	if k.secret != nil && kind != kindBackspace && !(kind == kindText && repeatable(sym)) {
 		return stop()

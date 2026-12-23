@@ -1,11 +1,11 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/wayland"
@@ -16,10 +16,10 @@ func TestHeadlessConnect(t *testing.T) {
 	socket := testheadless.Start(t).Socket
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	var c *neferclient.Conn
+	var c *wayland.Conn
 	var err error
 	for { // the socket file exists before listen(); a refused dial is transient
-		if c, err = neferclient.Connect(ctx, socket); err == nil || ctx.Err() != nil {
+		if c, err = wayland.Connect(ctx, socket); err == nil || ctx.Err() != nil {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -46,7 +46,7 @@ func TestHeadlessConnect(t *testing.T) {
 	}
 	require.NoError(t, c.Roundtrip())
 
-	comp, v, err := c.Bind[*wayland.Compositor](wayland.CompositorInterface, 4, wayland.NewCompositor)
+	comp, v, err := c.Bind[*wlproto.Compositor](wlproto.CompositorInterface, 4, wlproto.NewCompositor)
 	require.NoError(t, err)
 	require.NotZero(t, v)
 	surface, err := comp.CreateSurface()

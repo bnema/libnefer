@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"errors"
@@ -67,15 +67,15 @@ type PopupConfig struct {
 func validatePlacement(p *PopupPlacement) error {
 	switch {
 	case p.Anchor.Width <= 0 || p.Anchor.Height <= 0:
-		return fmt.Errorf("neferclient: popup anchor rectangle %dx%d must be positive", p.Anchor.Width, p.Anchor.Height)
+		return fmt.Errorf("wayland: popup anchor rectangle %dx%d must be positive", p.Anchor.Width, p.Anchor.Height)
 	case p.Width <= 0 || p.Height <= 0:
-		return fmt.Errorf("neferclient: invalid popup size %dx%d", p.Width, p.Height)
+		return fmt.Errorf("wayland: invalid popup size %dx%d", p.Width, p.Height)
 	case p.Edge > EdgeBottomRight || p.Gravity > EdgeBottomRight:
-		return fmt.Errorf("neferclient: invalid popup edge %d or gravity %d", p.Edge, p.Gravity)
+		return fmt.Errorf("wayland: invalid popup edge %d or gravity %d", p.Edge, p.Gravity)
 	case p.Adjust&^adjustAll != 0:
-		return fmt.Errorf("neferclient: invalid popup constraint adjustment %#x", uint8(p.Adjust))
+		return fmt.Errorf("wayland: invalid popup constraint adjustment %#x", uint8(p.Adjust))
 	case int64(p.Anchor.X)+int64(p.Anchor.Width) > math.MaxInt32 || int64(p.Anchor.Y)+int64(p.Anchor.Height) > math.MaxInt32:
-		return errors.New("neferclient: popup anchor rectangle overflows")
+		return errors.New("wayland: popup anchor rectangle overflows")
 	}
 	return nil
 }
@@ -126,20 +126,20 @@ func (c *Conn) NewPopup(cfg PopupConfig) (*Surface, error) {
 	parent := cfg.Parent
 	switch {
 	case parent == nil || parent.c != c:
-		return nil, errors.New("neferclient: popup needs a parent surface of this connection")
+		return nil, errors.New("wayland: popup needs a parent surface of this connection")
 	case parent.closed:
-		return nil, fmt.Errorf("neferclient: popup parent: %w", ErrClosed)
+		return nil, fmt.Errorf("wayland: popup parent: %w", ErrClosed)
 	case parent.role != roleLayer && parent.role != roleToplevel && parent.role != rolePopup:
-		return nil, errors.New("neferclient: popup parent must be a layer surface, a toplevel or a popup")
+		return nil, errors.New("wayland: popup parent must be a layer surface, a toplevel or a popup")
 	case !parent.configured:
-		return nil, errors.New("neferclient: popup parent is not configured yet: wait for its first Handler.Configure")
+		return nil, errors.New("wayland: popup parent is not configured yet: wait for its first Handler.Configure")
 	}
 	if err := validatePlacement(&cfg.Place); err != nil {
 		return nil, err
 	}
 	if cfg.Grab {
 		if cfg.Serial == 0 {
-			return nil, errors.New("neferclient: popup grab needs the serial of the triggering input event")
+			return nil, errors.New("wayland: popup grab needs the serial of the triggering input event")
 		}
 		c.ensureSeat()
 		if c.seat == nil || c.seat.proxy == nil {
@@ -150,10 +150,10 @@ func (c *Conn) NewPopup(cfg PopupConfig) (*Surface, error) {
 			return nil, &CapabilityError{Name: "wl_seat", Cause: cause}
 		}
 		if parent.role == rolePopup && !parent.grabbed {
-			return nil, errors.New("neferclient: popup grab needs a grabbing parent popup")
+			return nil, errors.New("wayland: popup grab needs a grabbing parent popup")
 		}
 		if c.grabTop != nil && parent != c.grabTop {
-			return nil, errors.New("neferclient: popup grab needs the topmost grabbing popup as parent while a grab is open")
+			return nil, errors.New("wayland: popup grab needs the topmost grabbing popup as parent while a grab is open")
 		}
 	}
 	if err := c.ensureXdg(); err != nil {
@@ -233,7 +233,7 @@ func (s *Surface) Reposition(p PopupPlacement) error {
 	case s.closed || s.c.closed:
 		return ErrClosed
 	case s.role != rolePopup:
-		return errors.New("neferclient: Reposition needs a popup")
+		return errors.New("wayland: Reposition needs a popup")
 	case s.c.g.xdgVersion < 3:
 		return &CapabilityError{Name: xdgshell.XdgWmBaseInterface, Cause: fmt.Errorf("reposition requires version 3, negotiated %d", s.c.g.xdgVersion)}
 	}

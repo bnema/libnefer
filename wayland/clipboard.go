@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/wlturbo/wl"
 )
 
@@ -33,7 +33,7 @@ func textMime(m string) uint32 {
 
 // clipOffer is a wl_data_offer owned by the owner goroutine.
 type clipOffer struct {
-	proxy *wayland.DataOffer // nil: no offer
+	proxy *wlproto.DataOffer // nil: no offer
 	mimes uint32             // textMimes bits
 }
 
@@ -52,19 +52,19 @@ func (o *clipOffer) destroy() {
 // state the reader touches, so it is the only state behind mu. Every other
 // field belongs to the owner.
 type clipState struct {
-	mgr    *wayland.DataDeviceManager
-	device *wayland.DataDevice
+	mgr    *wlproto.DataDeviceManager
+	device *wlproto.DataDevice
 	ver    uint32
 	gen    uint32 // generation of device; bumped on create and release
 
 	mu sync.Mutex
-	in map[uint32]*wayland.DataOffer // reader to owner handoff
+	in map[uint32]*wlproto.DataOffer // reader to owner handoff
 
 	fresh map[uint32]clipOffer // announced, not yet a selection or drag offer
 	sel   clipOffer            // current selection
 	dnd   clipOffer            // current drag-and-drop offer, never used
 
-	src    *wayland.DataSource // our current selection source, nil if none
+	src    *wlproto.DataSource // our current selection source, nil if none
 	srcGen uint32              // generation of src; bumped on every new source
 	text   []byte              // immutable copy offered by src; transfers share it
 	xfers  [maxTransfers]transfer
@@ -96,12 +96,12 @@ type transfer struct {
 var (
 	// ErrNoClipboard reports that the compositor offers no
 	// wl_data_device_manager global or that the connection has no seat.
-	ErrNoClipboard = errors.New("neferclient: clipboard unavailable")
+	ErrNoClipboard = errors.New("wayland: clipboard unavailable")
 	// ErrNoInputSerial reports a copy before any key press or pointer button
 	// on this connection's surfaces.
-	ErrNoInputSerial = errors.New("neferclient: no input serial for the clipboard yet")
+	ErrNoInputSerial = errors.New("wayland: no input serial for the clipboard yet")
 	// ErrClipboardBusy reports that 4 clipboard reads are already pending.
-	ErrClipboardBusy = errors.New("neferclient: too many clipboard reads")
+	ErrClipboardBusy = errors.New("wayland: too many clipboard reads")
 )
 
 // SetClipboardText copies text (the caller may reuse its slice) and offers it
@@ -125,12 +125,12 @@ func (s *Seat) SetClipboardText(text []byte) error {
 	}
 	src, err := cs.mgr.CreateDataSource()
 	if err != nil {
-		return fmt.Errorf("neferclient: create wl_data_source: %w", err)
+		return fmt.Errorf("wayland: create wl_data_source: %w", err)
 	}
 	for _, m := range textMimes {
 		if err := src.Offer(m); err != nil {
 			_ = src.Destroy()
-			return fmt.Errorf("neferclient: offer %s: %w", m, err)
+			return fmt.Errorf("wayland: offer %s: %w", m, err)
 		}
 	}
 	gen, q := cs.srcGen+1, s.c.q
@@ -144,7 +144,7 @@ func (s *Seat) SetClipboardText(text []byte) error {
 	src.OnCancelled(func() { q.post(&event{kind: evSourceCancelled, version: gen}) })
 	if err := cs.device.SetSelection(src, s.inputSerial); err != nil {
 		_ = src.Destroy()
-		return fmt.Errorf("neferclient: set selection: %w", err)
+		return fmt.Errorf("wayland: set selection: %w", err)
 	}
 	if cs.src != nil {
 		_ = cs.src.Destroy()
@@ -158,23 +158,23 @@ func (s *Seat) SetClipboardText(text []byte) error {
 // missed. Without the global the clipboard stays unavailable.
 func (s *Seat) bindDataDevice() error {
 	c := s.c
-	m, v, err := c.Bind(wayland.DataDeviceManagerInterface, maxDataDeviceVersion, wayland.NewDataDeviceManager)
+	m, v, err := c.Bind(wlproto.DataDeviceManagerInterface, maxDataDeviceVersion, wlproto.NewDataDeviceManager)
 	if err != nil {
 		if errors.Is(err, ErrGlobalNotFound) {
 			return nil
 		}
-		return fmt.Errorf("neferclient: bind wl_data_device_manager: %w", err)
+		return fmt.Errorf("wayland: bind wl_data_device_manager: %w", err)
 	}
 	cs := &s.clip
 	cs.mgr, cs.ver = m, v
-	cs.in = make(map[uint32]*wayland.DataOffer)
+	cs.in = make(map[uint32]*wlproto.DataOffer)
 	cs.epfd, cs.q = c.epfd, c.q
 	cs.fresh = make(map[uint32]clipOffer)
 	c.pause() // handlers go on before any device event is read
 	defer c.resume()
 	d, err := m.GetDataDevice(s.proxy)
 	if err != nil {
-		return fmt.Errorf("neferclient: get wl_data_device: %w", err)
+		return fmt.Errorf("wayland: get wl_data_device: %w", err)
 	}
 	cs.device = d
 	cs.gen++
@@ -183,7 +183,7 @@ func (s *Seat) bindDataDevice() error {
 		e.version = gen
 		q.post(e)
 	}
-	d.OnDataOffer(func(o *wayland.DataOffer) {
+	d.OnDataOffer(func(o *wlproto.DataOffer) {
 		id := o.ID()
 		o.OnOffer(func(mime string) {
 			if f := textMime(mime); f != 0 {
@@ -203,7 +203,7 @@ func (s *Seat) bindDataDevice() error {
 }
 
 // takeIn removes the offer the reader parked under id.
-func (cs *clipState) takeIn(id uint32) *wayland.DataOffer {
+func (cs *clipState) takeIn(id uint32) *wlproto.DataOffer {
 	cs.mu.Lock()
 	o := cs.in[id]
 	delete(cs.in, id)
@@ -333,7 +333,7 @@ func (c *Conn) startTransfer(fd int, data []byte, h Handler) {
 	cs := &c.seat.clip
 	if err := unix.SetNonblock(fd, true); err != nil {
 		_ = unix.Close(fd)
-		h.Error(fmt.Errorf("neferclient: clipboard transfer: %w", err))
+		h.Error(fmt.Errorf("wayland: clipboard transfer: %w", err))
 		return
 	}
 	slot := &cs.xfers[0]
@@ -404,14 +404,14 @@ func (c *Conn) pump(t *transfer, h Handler) {
 			}
 			if err := c.armFDTag(t.fd, op, unix.EPOLLOUT, t.tag); err != nil {
 				cs.finish(t)
-				h.Error(fmt.Errorf("neferclient: clipboard transfer: %w", err))
+				h.Error(fmt.Errorf("wayland: clipboard transfer: %w", err))
 				return
 			}
 			t.armed = true
 			return
 		case errors.Is(err, unix.EPIPE):
 		default:
-			h.Error(fmt.Errorf("neferclient: clipboard transfer: %w", err))
+			h.Error(fmt.Errorf("wayland: clipboard transfer: %w", err))
 		}
 		break
 	}

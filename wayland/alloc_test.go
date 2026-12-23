@@ -1,11 +1,11 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"encoding/binary"
 	"runtime"
 	"testing"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/go-wayland-bindings/client/xdgoutput"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
@@ -16,25 +16,25 @@ import (
 // countingHandler is the measured system's input, not a double of a port: it
 // only counts, so the test sees the cost of the library alone.
 type countingHandler struct {
-	neferclient.NopHandler
+	wayland.NopHandler
 	fdReady, errs, frames int
 	keys, pointers        int
 	configures, popupDone int
 	lastText              string // set only by the allocation-free comparison below
 }
 
-func (h *countingHandler) FDReady(uint64)              { h.fdReady++ }
-func (h *countingHandler) Error(error)                 { h.errs++ }
-func (h *countingHandler) Frame(neferclient.SurfaceID) { h.frames++ }
+func (h *countingHandler) FDReady(uint64)          { h.fdReady++ }
+func (h *countingHandler) Error(error)             { h.errs++ }
+func (h *countingHandler) Frame(wayland.SurfaceID) { h.frames++ }
 
-func (h *countingHandler) Configure(neferclient.SurfaceID, int32, int32) { h.configures++ }
-func (h *countingHandler) PopupDone(neferclient.SurfaceID)               { h.popupDone++ }
+func (h *countingHandler) Configure(wayland.SurfaceID, int32, int32) { h.configures++ }
+func (h *countingHandler) PopupDone(wayland.SurfaceID)               { h.popupDone++ }
 
-func (h *countingHandler) Pointer(*neferclient.PointerEvent) { h.pointers++ }
+func (h *countingHandler) Pointer(*wayland.PointerEvent) { h.pointers++ }
 
 // Key records the text through a comparison that does not allocate: the
 // string is only built the first time a different text shows up.
-func (h *countingHandler) Key(ev *neferclient.KeyEvent) {
+func (h *countingHandler) Key(ev *wayland.KeyEvent) {
 	h.keys++
 	if string(ev.Text) != h.lastText && ev.Pressed {
 		h.lastText = string(ev.Text)
@@ -111,7 +111,7 @@ func TestAllocDispatch(t *testing.T) {
 // The peer parses and discards everything else.
 func TestAllocPresent(t *testing.T) {
 	skipUnderRace(t)
-	globals := []wireGlobal{{1, wayland.CompositorInterface, 6}, {2, "zwp_linux_dmabuf_v1", 4},
+	globals := []wireGlobal{{1, wlproto.CompositorInterface, 6}, {2, "zwp_linux_dmabuf_v1", 4},
 		{3, "wp_linux_drm_syncobj_manager_v1", 1}, {4, "wp_viewporter", 1}, {5, "xdg_wm_base", 6}}
 	c, srv := connectWire(t, globals, nil)
 	s, err := c.NewToplevel("alloc", 64, 48)
@@ -131,16 +131,16 @@ func TestAllocPresent(t *testing.T) {
 	memfd, err := unix.MemfdCreate("alloc", unix.MFD_CLOEXEC)
 	require.NoError(t, err)
 	defer unix.Close(memfd)
-	require.NoError(t, s.ImportBuffer(1, &neferclient.Buffer{Width: 64, Height: 48, FourCC: 0x34325258,
-		Planes: [4]neferclient.Plane{{FD: memfd, Stride: 256}}, PlaneCount: 1}))
+	require.NoError(t, s.ImportBuffer(1, &wayland.Buffer{Width: 64, Height: 48, FourCC: 0x34325258,
+		Planes: [4]wayland.Plane{{FD: memfd, Stride: 256}}, PlaneCount: 1}))
 	require.NoError(t, s.ImportTimeline(1, memfd))
 	require.NoError(t, s.ImportTimeline(2, memfd))
 
 	var point uint64
-	damage := []neferclient.Rect{{X: 0, Y: 0, Width: 16, Height: 16}}
+	damage := []wayland.Rect{{X: 0, Y: 0, Width: 16, Height: 16}}
 	present := func() {
 		point++
-		if err := s.Present(&neferclient.Present{Buffer: 1, AcquireTimeline: 1, ReleaseTimeline: 2,
+		if err := s.Present(&wayland.Present{Buffer: 1, AcquireTimeline: 1, ReleaseTimeline: 2,
 			AcquirePoint: point, ReleasePoint: point, Damage: damage, Opaque: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +190,7 @@ func TestAllocPresent(t *testing.T) {
 func TestAllocPopupEvents(t *testing.T) {
 	skipUnderRace(t)
 	e := newPopupEnv(t, popupGlobals)
-	p, err := e.c.NewPopup(neferclient.PopupConfig{Parent: e.layer, Place: place, Grab: true, Serial: 3})
+	p, err := e.c.NewPopup(wayland.PopupConfig{Parent: e.layer, Place: place, Grab: true, Serial: 3})
 	require.NoError(t, err)
 	require.NoError(t, e.c.Roundtrip())
 	xdg := e.xdgSurfaceOf(t, p.SurfaceObjectID())

@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"context"
@@ -55,9 +55,9 @@ func (s *Seat) ReadClipboardText(ctx context.Context, limit int, deliver func([]
 	case cs.device == nil:
 		return ErrNoClipboard
 	case limit < 0:
-		return fmt.Errorf("neferclient: read clipboard: negative limit %d", limit)
+		return fmt.Errorf("wayland: read clipboard: negative limit %d", limit)
 	case deliver == nil:
-		return errors.New("neferclient: read clipboard: nil deliver")
+		return errors.New("wayland: read clipboard: nil deliver")
 	}
 	r := cs.freeRead()
 	if r == nil {
@@ -76,7 +76,7 @@ func (s *Seat) ReadClipboardText(ctx context.Context, limit int, deliver func([]
 	}
 	fd, err := s.c.openReceive(mime, tag)
 	if err != nil {
-		cs.settle(r, nil, fmt.Errorf("neferclient: read clipboard: %w", err))
+		cs.settle(r, nil, fmt.Errorf("wayland: read clipboard: %w", err))
 		return nil
 	}
 	r.fd = fd
@@ -241,7 +241,7 @@ func (c *Conn) pull(r *clipRead) {
 			}
 			return
 		default:
-			cs.end(r, nil, fmt.Errorf("neferclient: read clipboard: %w", err))
+			cs.end(r, nil, fmt.Errorf("wayland: read clipboard: %w", err))
 			return
 		}
 	}

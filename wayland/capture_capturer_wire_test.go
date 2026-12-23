@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
@@ -236,7 +236,7 @@ func (cs *captureServer) handle(obj uint32, op uint16, body []byte) {
 }
 
 type capEnv struct {
-	c  *neferclient.Conn
+	c  *wayland.Conn
 	cs *captureServer
 	l  *capture.Lister
 	cp *capture.Capturer
@@ -314,7 +314,7 @@ func TestCapturerMissingGlobals(t *testing.T) {
 	cp, err := capture.NewCapturer(c, l, nil)
 	require.Nil(t, cp)
 	require.ErrorIs(t, err, capture.ErrUnsupported)
-	var ce *neferclient.CapabilityError
+	var ce *wayland.CapabilityError
 	require.ErrorAs(t, err, &ce)
 	require.Equal(t, srcMgrIface, ce.Name)
 }

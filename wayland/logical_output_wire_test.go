@@ -1,4 +1,4 @@
-package neferclient_test
+package wayland_test
 
 import (
 	"context"
@@ -64,7 +64,7 @@ func TestLogicalOutputSize(t *testing.T) {
 			}
 			srv.mu.Unlock()
 			ctx := capCtx(t)
-			c, err := neferclient.ConnectConn(ctx, client)
+			c, err := wayland.ConnectConn(ctx, client)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = c.Close() })
 			checkSize := func(i int, w, h int32) {

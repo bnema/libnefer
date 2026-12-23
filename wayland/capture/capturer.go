@@ -18,10 +18,10 @@ type Capturer struct {
 
 // NewCapturer binds the toplevel capture source manager, the copy capture
 // manager and wl_shm on c. A missing global yields an error matching both
-// [ErrUnsupported] and [neferclient.CapabilityError]. l resolves the toplevels
+// [ErrUnsupported] and [wayland.CapabilityError]. l resolves the toplevels
 // to capture. h receives the notifications of the connection events that
 // Capture dispatches while it waits; nil discards them.
-func NewCapturer(c *neferclient.Conn, l *Lister, h neferclient.Handler) (*Capturer, error) {
+func NewCapturer(c *wayland.Conn, l *Lister, h wayland.Handler) (*Capturer, error) {
 	cp := &Capturer{l: l}
 	var err error
 	if cp.src, _, err = bindRequired(c, extimagecapturesource.ExtForeignToplevelImageCaptureSourceManagerInterface, 1,
@@ -55,7 +55,7 @@ func (cp *Capturer) Close() error {
 // is a copy) before calling Capture and do not read the old slice afterwards.
 func (cp *Capturer) Capture(ctx context.Context, t Toplevel, dst *Frame) error {
 	if cp.session.closed {
-		return neferclient.ErrClosed
+		return wayland.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return err

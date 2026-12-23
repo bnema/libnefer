@@ -1,4 +1,4 @@
-package neferclient
+package wayland
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 	"bnema.dev/go-wayland-bindings/client/xdgoutput"
 	"bnema.dev/wlturbo"
 	"bnema.dev/wlturbo/wl"
@@ -27,7 +27,7 @@ const maxXdgOutputVersion = 3
 
 var (
 	// ErrClosed is returned by calls on a closed Conn.
-	ErrClosed = errors.New("neferclient: connection closed")
+	ErrClosed = errors.New("wayland: connection closed")
 	// ErrGlobalNotFound is returned by [Conn.Bind] when the compositor does
 	// not announce the interface. Test it with errors.Is.
 	ErrGlobalNotFound = wlturbo.ErrGlobalNotFound
@@ -51,7 +51,7 @@ type Output struct {
 // outputEntry holds the owner-side state of one bound wl_output. Properties
 // accumulate in the pending fields and become visible at wl_output.done.
 type outputEntry struct {
-	proxy *wayland.Output
+	proxy *wlproto.Output
 	xdg   *xdgoutput.ZxdgOutput
 	done  bool // first wl_output.done applied; the output is public
 	pub   Output
@@ -110,7 +110,7 @@ type Conn struct {
 // "wayland-0". Cancelling ctx abandons setup; afterwards ctx is not used.
 func Connect(ctx context.Context, display string) (*Conn, error) {
 	if ctx == nil {
-		return nil, errors.New("neferclient: nil context")
+		return nil, errors.New("wayland: nil context")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func Connect(ctx context.Context, display string) (*Conn, error) {
 	}
 	sock, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, "unix", path)
 	if err != nil {
-		return nil, fmt.Errorf("neferclient: connect %s: %w", path, err)
+		return nil, fmt.Errorf("wayland: connect %s: %w", path, err)
 	}
 	return connectConn(ctx, sock)
 }
@@ -138,7 +138,7 @@ func socketPath(name string) (string, error) {
 	}
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
-		return "", errors.New("neferclient: XDG_RUNTIME_DIR not set")
+		return "", errors.New("wayland: XDG_RUNTIME_DIR not set")
 	}
 	return filepath.Join(dir, name), nil
 }
@@ -149,7 +149,7 @@ func connectConn(ctx context.Context, sock net.Conn) (res *Conn, err error) {
 	display, err := wlturbo.ConnectFromConn(sock)
 	if err != nil {
 		_ = sock.Close()
-		return nil, fmt.Errorf("neferclient: %w", err)
+		return nil, fmt.Errorf("wayland: %w", err)
 	}
 	c := &Conn{
 		sock:    sock,
@@ -176,18 +176,18 @@ func connectConn(ctx context.Context, sock net.Conn) (res *Conn, err error) {
 		}
 	}()
 	if c.epfd, err = unix.EpollCreate1(unix.EPOLL_CLOEXEC); err != nil {
-		return nil, fmt.Errorf("neferclient: epoll: %w", err)
+		return nil, fmt.Errorf("wayland: epoll: %w", err)
 	}
 	if c.efd, err = unix.Eventfd(0, unix.EFD_CLOEXEC|unix.EFD_NONBLOCK); err != nil {
-		return nil, fmt.Errorf("neferclient: eventfd: %w", err)
+		return nil, fmt.Errorf("wayland: eventfd: %w", err)
 	}
 	ev := unix.EpollEvent{Events: unix.EPOLLIN, Fd: int32(c.efd)}
 	if err = unix.EpollCtl(c.epfd, unix.EPOLL_CTL_ADD, c.efd, &ev); err != nil {
-		return nil, fmt.Errorf("neferclient: epoll: %w", err)
+		return nil, fmt.Errorf("wayland: epoll: %w", err)
 	}
 
 	reg := display.Registry()
-	reg.AddHandler(wayland.OutputInterface, func(_ *wl.Registry, name, version uint32) {
+	reg.AddHandler(wlproto.OutputInterface, func(_ *wl.Registry, name, version uint32) {
 		e := event{kind: evGlobal, global: name, version: version}
 		c.q.post(&e)
 	})
@@ -200,13 +200,13 @@ func connectConn(ctx context.Context, sock net.Conn) (res *Conn, err error) {
 	// With no reader running, the owner's own roundtrips park every event in
 	// the queue's held list, in order; applying it here is the startup drain.
 	if err = display.Roundtrip(); err != nil {
-		return nil, fmt.Errorf("neferclient: registry roundtrip: %w", err)
+		return nil, fmt.Errorf("wayland: registry roundtrip: %w", err)
 	}
 	if err = c.applyHeld(); err != nil {
 		return nil, err
 	}
 	if err = display.Roundtrip(); err != nil { // wl_output properties follow the binds
-		return nil, fmt.Errorf("neferclient: output roundtrip: %w", err)
+		return nil, fmt.Errorf("wayland: output roundtrip: %w", err)
 	}
 	if err = c.applyHeld(); err != nil {
 		return nil, err
@@ -269,7 +269,7 @@ func (c *Conn) readLoop() {
 			continue // a pause request interrupted the read
 		}
 		if !c.q.isStopped() {
-			c.q.setFatal(fmt.Errorf("neferclient: read: %w", err))
+			c.q.setFatal(fmt.Errorf("wayland: read: %w", err))
 		}
 		return
 	}
@@ -286,7 +286,7 @@ func (c *Conn) epollLoop() {
 			if errors.Is(err, unix.EINTR) {
 				continue
 			}
-			c.q.setFatal(fmt.Errorf("neferclient: epoll wait: %w", err))
+			c.q.setFatal(fmt.Errorf("wayland: epoll wait: %w", err))
 			return
 		}
 		for i := range n {
@@ -350,7 +350,7 @@ func (c *Conn) Dispatch(h Handler) error {
 		return ErrClosed
 	}
 	if c.dispatching {
-		return errors.New("neferclient: Dispatch called from a Handler")
+		return errors.New("wayland: Dispatch called from a Handler")
 	}
 	if h == nil {
 		h = NopHandler{}
@@ -468,7 +468,7 @@ func (c *Conn) bindOutput(global, version uint32) error {
 		return nil
 	}
 	o := &outputEntry{pub: Output{Global: global, Scale: 1}, scale: 1}
-	out := wayland.NewOutput(c.wlctx)
+	out := wlproto.NewOutput(c.wlctx)
 	q := c.q
 	// Handlers go on before the bind request is sent, so no early event of the
 	// new object is lost. They run on the reader goroutine and only queue.
@@ -489,9 +489,9 @@ func (c *Conn) bindOutput(global, version uint32) error {
 		e := event{kind: evOutputDone, global: global}
 		q.post(&e)
 	})
-	if err := c.display.Registry().Bind(global, wayland.OutputInterface, min(version, maxOutputVersion), out); err != nil {
+	if err := c.display.Registry().Bind(global, wlproto.OutputInterface, min(version, maxOutputVersion), out); err != nil {
 		c.wlctx.Unregister(out)
-		return fmt.Errorf("neferclient: bind wl_output %d: %w", global, err)
+		return fmt.Errorf("wayland: bind wl_output %d: %w", global, err)
 	}
 	o.proxy = out
 	i := len(c.outputs)
@@ -509,7 +509,7 @@ func (c *Conn) bindXdgOutputManager(global, version uint32) error {
 	mgr := xdgoutput.NewZxdgOutputManager(c.wlctx)
 	if err := c.display.Registry().Bind(global, xdgoutput.ZxdgOutputManagerInterface, maxXdgOutputVersion, mgr); err != nil {
 		c.wlctx.Unregister(mgr)
-		return fmt.Errorf("neferclient: bind zxdg_output_manager_v1: %w", err)
+		return fmt.Errorf("wayland: bind zxdg_output_manager_v1: %w", err)
 	}
 	c.xdgOutputManager, c.xdgOutputGlobal = mgr, global
 	var first error
@@ -531,7 +531,7 @@ func (c *Conn) bindXdgOutput(o *outputEntry) error {
 	defer c.resume()
 	xdg, err := c.xdgOutputManager.GetXdgOutput(o.proxy)
 	if err != nil {
-		return fmt.Errorf("neferclient: get xdg output %d: %w", o.pub.Global, err)
+		return fmt.Errorf("wayland: get xdg output %d: %w", o.pub.Global, err)
 	}
 	q, global := c.q, o.pub.Global
 	xdg.OnLogicalSize(func(w, h int32) {
@@ -566,7 +566,7 @@ func (c *Conn) destroyXdgOutputManager() error {
 	c.xdgOutputManager, c.xdgOutputGlobal = nil, 0
 	if err := mgr.Destroy(); err != nil {
 		c.wlctx.Unregister(mgr)
-		return fmt.Errorf("neferclient: destroy xdg output manager: %w", err)
+		return fmt.Errorf("wayland: destroy xdg output manager: %w", err)
 	}
 	return nil
 }
@@ -579,7 +579,7 @@ func (c *Conn) destroyXdgOutput(o *outputEntry) error {
 	o.xdg = nil
 	if err := xdg.Destroy(); err != nil {
 		c.wlctx.Unregister(xdg)
-		return fmt.Errorf("neferclient: destroy xdg output %d: %w", o.pub.Global, err)
+		return fmt.Errorf("wayland: destroy xdg output %d: %w", o.pub.Global, err)
 	}
 	return nil
 }
@@ -619,7 +619,7 @@ func (c *Conn) Outputs() []Output {
 // the output is unknown or its first wl_output.done has not been applied.
 // Call on the owner goroutine only. Do not release the proxy or use it after
 // the output is removed or the connection is closed.
-func (c *Conn) OutputProxy(global uint32) *wayland.Output {
+func (c *Conn) OutputProxy(global uint32) *wlproto.Output {
 	if o := c.entry(global); o != nil && o.done && !c.closed {
 		return o.proxy
 	}
@@ -637,7 +637,7 @@ func (c *Conn) Roundtrip() error {
 	c.pause()
 	defer c.resume()
 	if err := c.display.Roundtrip(); err != nil {
-		return fmt.Errorf("neferclient: roundtrip: %w", err)
+		return fmt.Errorf("wayland: roundtrip: %w", err)
 	}
 	return nil
 }
@@ -672,7 +672,7 @@ func (c *Conn) WatchFD(fd int, id uint64) error {
 		return ErrClosed
 	}
 	if _, ok := c.watched[int32(fd)]; ok {
-		return fmt.Errorf("neferclient: fd %d already watched", fd)
+		return fmt.Errorf("wayland: fd %d already watched", fd)
 	}
 	if err := c.armFD(fd, unix.EPOLL_CTL_ADD, unix.EPOLLIN); err != nil {
 		return err
@@ -687,11 +687,11 @@ func (c *Conn) UnwatchFD(fd int) error {
 		return ErrClosed
 	}
 	if _, ok := c.watched[int32(fd)]; !ok {
-		return fmt.Errorf("neferclient: fd %d not watched", fd)
+		return fmt.Errorf("wayland: fd %d not watched", fd)
 	}
 	delete(c.watched, int32(fd))
 	if err := unix.EpollCtl(c.epfd, unix.EPOLL_CTL_DEL, fd, nil); err != nil {
-		return fmt.Errorf("neferclient: unwatch fd %d: %w", fd, err)
+		return fmt.Errorf("wayland: unwatch fd %d: %w", fd, err)
 	}
 	return nil
 }
@@ -705,7 +705,7 @@ func (c *Conn) armFD(fd, op int, events uint32) error { return c.armFDTag(fd, op
 func (c *Conn) armFDTag(fd, op int, events, tag uint32) error {
 	ev := unix.EpollEvent{Events: events | unix.EPOLLONESHOT, Fd: int32(fd), Pad: int32(tag)}
 	if err := unix.EpollCtl(c.epfd, op, fd, &ev); err != nil {
-		return fmt.Errorf("neferclient: watch fd %d: %w", fd, err)
+		return fmt.Errorf("wayland: watch fd %d: %w", fd, err)
 	}
 	return nil
 }

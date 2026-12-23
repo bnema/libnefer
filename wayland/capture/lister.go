@@ -56,8 +56,8 @@ type Lister struct {
 }
 
 // NewLister binds ext_foreign_toplevel_list_v1 on c. A missing global yields
-// an error matching both [ErrUnsupported] and [neferclient.CapabilityError].
-func NewLister(c *neferclient.Conn) (*Lister, error) {
+// an error matching both [ErrUnsupported] and [wayland.CapabilityError].
+func NewLister(c *wayland.Conn) (*Lister, error) {
 	l := newLister(nil)
 	list, _, err := c.Bind(extforeigntoplevellist.ExtForeignToplevelListInterface, 1,
 		func(ctx *wl.Context) *extforeigntoplevellist.ExtForeignToplevelList {
@@ -66,8 +66,8 @@ func NewLister(c *neferclient.Conn) (*Lister, error) {
 			return list
 		})
 	if err != nil {
-		if errors.Is(err, neferclient.ErrGlobalNotFound) {
-			return nil, unsupported(&neferclient.CapabilityError{
+		if errors.Is(err, wayland.ErrGlobalNotFound) {
+			return nil, unsupported(&wayland.CapabilityError{
 				Name: extforeigntoplevellist.ExtForeignToplevelListInterface, Cause: err})
 		}
 		return nil, err

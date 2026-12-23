@@ -9,13 +9,13 @@ import (
 )
 
 func TestUnsupportedWrapsCapabilityError(t *testing.T) {
-	cause := &neferclient.CapabilityError{Name: "ext_foreign_toplevel_list_v1", Cause: errors.New("global absent")}
+	cause := &wayland.CapabilityError{Name: "ext_foreign_toplevel_list_v1", Cause: errors.New("global absent")}
 	err := fmt.Errorf("bind: %w", unsupported(cause))
 
 	if !errors.Is(err, ErrUnsupported) {
 		t.Fatal("errors.Is(err, ErrUnsupported) = false")
 	}
-	var ce *neferclient.CapabilityError
+	var ce *wayland.CapabilityError
 	if !errors.As(err, &ce) || ce != cause {
 		t.Fatalf("errors.As CapabilityError = %v", ce)
 	}

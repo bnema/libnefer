@@ -16,5 +16,5 @@ func TestOutputCapturerClose(t *testing.T) {
 	require.NoError(t, cp.Close())
 	require.NoError(t, cp.Close())
 	var dst Frame
-	require.ErrorIs(t, cp.Capture(context.Background(), 1, &dst), neferclient.ErrClosed)
+	require.ErrorIs(t, cp.Capture(context.Background(), 1, &dst), wayland.ErrClosed)
 }

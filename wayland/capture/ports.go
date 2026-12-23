@@ -2,7 +2,7 @@ package capture
 
 import (
 	"bnema.dev/go-wayland-bindings/client/extimagecapturesource"
-	"bnema.dev/go-wayland-bindings/client/wayland"
+	wlproto "bnema.dev/go-wayland-bindings/client/wayland"
 )
 
 // toplevelList is the part of ext_foreign_toplevel_list_v1 the Lister sends
@@ -14,6 +14,6 @@ type toplevelList interface {
 
 // outputSourceManager is the output source request surface used by capture.
 type outputSourceManager interface {
-	CreateSource(*wayland.Output) (*extimagecapturesource.ExtImageCaptureSource, error)
+	CreateSource(*wlproto.Output) (*extimagecapturesource.ExtImageCaptureSource, error)
 	Destroy() error
 }
