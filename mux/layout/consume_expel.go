@@ -12,7 +12,7 @@ var (
 // ConsumeOrExpelPane moves target horizontally between canonical root columns.
 // A singleton column is consumed into its immediate neighbor; a member of a
 // vertical or stack column is expelled into a new singleton column.
-func (t *Tree) ConsumeOrExpelPane(target PaneID, dir Direction, area Rect) (bool, error) {
+func (t *Tree) ConsumeOrExpelPane(target PaneID, dir Direction, area Rect, m Metrics) (bool, error) {
 	if dir != Left && dir != Right {
 		return false, ErrInvalidDirection
 	}
@@ -24,6 +24,9 @@ func (t *Tree) ConsumeOrExpelPane(target PaneID, dir Direction, area Rect) (bool
 	columnIndex, _, found := findColumnMember(columns, target)
 	if !found {
 		return false, ErrNotFound
+	}
+	if !m.Valid() {
+		return false, ErrTooSmall
 	}
 
 	if columns[columnIndex].Kind == Leaf {
@@ -37,24 +40,24 @@ func (t *Tree) ConsumeOrExpelPane(target PaneID, dir Direction, area Rect) (bool
 	}
 
 	candidate := t.clone()
-	if _, solved := Solve(candidate.Root, area); !solved {
+	if _, solved := Solve(candidate.Root, area, m); !solved {
 		return false, ErrTooSmall
 	}
 
 	columns = canonicalColumns(candidate.Root)
 	columnIndex, memberIndex, _ := findColumnMember(columns, target)
 	if candidate.Root.Kind == Split && candidate.Root.Dir == Horizontal {
-		normalizeChildWeightsFromArea(candidate.Root, area)
+		normalizeChildWeightsFromArea(candidate.Root, area, m)
 	}
 
 	if columns[columnIndex].Kind == Leaf {
-		consumeSingletonColumn(candidate, columnIndex, dir, area)
+		consumeSingletonColumn(candidate, columnIndex, dir, area, m)
 	} else {
 		expelColumnMember(candidate, columnIndex, memberIndex, dir)
 	}
 	candidate.Focus = target
 
-	if _, solved := Solve(candidate.Root, area); !solved {
+	if _, solved := Solve(candidate.Root, area, m); !solved {
 		return false, ErrTooSmall
 	}
 	*t = *candidate
@@ -173,14 +176,14 @@ func fairShareWeight(siblings []*Node) float64 {
 	return total / float64(len(siblings))
 }
 
-func consumeSingletonColumn(t *Tree, sourceIndex int, dir Direction, area Rect) {
+func consumeSingletonColumn(t *Tree, sourceIndex int, dir Direction, area Rect, m Metrics) {
 	root := t.Root
 	destinationIndex := sourceIndex - 1
 	if dir == Right {
 		destinationIndex = sourceIndex + 1
 	}
 
-	columnAreas, _ := splitChildRects(root, area)
+	columnAreas, _ := splitChildRects(root, area, m)
 	moved := root.Children[sourceIndex]
 	moved.Weight = 0
 	destination := root.Children[destinationIndex]
@@ -196,7 +199,7 @@ func consumeSingletonColumn(t *Tree, sourceIndex int, dir Direction, area Rect) 
 			Weight:   weight,
 		}
 	case Split:
-		normalizeChildWeightsFromArea(destination, columnAreas[destinationIndex])
+		normalizeChildWeightsFromArea(destination, columnAreas[destinationIndex], m)
 		moved.Weight = fairShareWeight(destination.Children)
 		destination.Children = append(destination.Children, moved)
 	case Stack:

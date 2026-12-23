@@ -15,8 +15,8 @@ var (
 )
 
 // ResizeFocus changes the focused pane subtree's share in the nearest split on
-// axis. It commits only after the candidate layout solves successfully.
-func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect) error {
+// axis by delta, in the unit of area. It commits only after the candidate layout solves successfully.
+func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect, m Metrics) error {
 	candidate := t.clone()
 	if candidate == nil || candidate.Root == nil {
 		return ErrNotInSplit
@@ -25,15 +25,15 @@ func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect) error {
 	if !ok || !hasMatchingSplit(candidate.Root, candidate.Focus, dir) {
 		return ErrNotInSplit
 	}
-	if _, solved := Solve(candidate.Root, area); !solved {
+	if _, solved := Solve(candidate.Root, area, m); !solved {
 		return ErrTooSmall
 	}
 
-	splitNode, splitArea, targetIndex, found := nearestMatchingSplit(candidate.Root, candidate.Focus, dir, area)
+	splitNode, splitArea, targetIndex, found := nearestMatchingSplit(candidate.Root, candidate.Focus, dir, area, m)
 	if !found {
 		return ErrTooSmall
 	}
-	rects, solved := splitChildRects(splitNode, splitArea)
+	rects, solved := splitChildRects(splitNode, splitArea, m)
 	if !solved {
 		return ErrTooSmall
 	}
@@ -44,7 +44,7 @@ func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect) error {
 		if dir == Vertical {
 			extents[i] = rect.Height
 		}
-		minimum, valid := minimumExtent(splitNode.Children[i], dir)
+		minimum, valid := minimumExtent(splitNode.Children[i], dir, m)
 		if !valid {
 			return ErrTooSmall
 		}
@@ -97,7 +97,7 @@ func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect) error {
 	}
 	splitNode.Children[targetIndex].Weight = float64(extents[targetIndex])
 	splitNode.Children[neighbor].Weight = float64(extents[neighbor])
-	if _, solved := Solve(candidate.Root, area); !solved {
+	if _, solved := Solve(candidate.Root, area, m); !solved {
 		return ErrTooSmall
 	}
 	*t = *candidate
@@ -106,13 +106,13 @@ func (t *Tree) ResizeFocus(axis Axis, delta int, area Rect) error {
 
 // Equalize resets every split's direct child shares to their defaults. The
 // candidate must remain solvable before it is committed.
-func (t *Tree) Equalize(area Rect) error {
+func (t *Tree) Equalize(area Rect, m Metrics) error {
 	candidate := t.clone()
 	if candidate == nil || candidate.Root == nil {
 		return ErrTooSmall
 	}
 	clearSplitChildWeights(candidate.Root)
-	if _, ok := Solve(candidate.Root, area); !ok {
+	if _, ok := Solve(candidate.Root, area, m); !ok {
 		return ErrTooSmall
 	}
 	*t = *candidate
@@ -150,11 +150,11 @@ func hasMatchingSplit(n *Node, focus PaneID, dir SplitDir) bool {
 	return n.Kind == Split && n.Dir == dir
 }
 
-func nearestMatchingSplit(n *Node, focus PaneID, dir SplitDir, area Rect) (*Node, Rect, int, bool) {
+func nearestMatchingSplit(n *Node, focus PaneID, dir SplitDir, area Rect, m Metrics) (*Node, Rect, int, bool) {
 	if n == nil || !containsLeaf(n, focus) {
 		return nil, Rect{}, 0, false
 	}
-	childAreas := nodeChildAreas(n, area)
+	childAreas := nodeChildAreas(n, area, m)
 	for i, child := range n.Children {
 		if !containsLeaf(child, focus) {
 			continue
@@ -163,7 +163,7 @@ func nearestMatchingSplit(n *Node, focus PaneID, dir SplitDir, area Rect) (*Node
 		if i < len(childAreas) {
 			childArea = childAreas[i]
 		}
-		if match, matchArea, index, ok := nearestMatchingSplit(child, focus, dir, childArea); ok {
+		if match, matchArea, index, ok := nearestMatchingSplit(child, focus, dir, childArea, m); ok {
 			return match, matchArea, index, true
 		}
 		if n.Kind == Split && n.Dir == dir {
@@ -199,36 +199,36 @@ func clearSplitChildWeights(n *Node) {
 
 // Split adds newID next to target. The after flag controls whether the new pane
 // is placed after target on the chosen axis.
-func (t *Tree) Split(target PaneID, dir Direction, after bool, newID PaneID, area Rect) error {
+func (t *Tree) Split(target PaneID, dir Direction, after bool, newID PaneID, area Rect, m Metrics) error {
 	candidate := t.clone()
-	if candidate == nil || candidate.Root == nil || !insertSplit(candidate.Root, target, axisFor(dir), after, newID, area) {
+	if candidate == nil || candidate.Root == nil || !insertSplit(candidate.Root, target, axisFor(dir), after, newID, area, m) {
 		return ErrNotFound
 	}
 	candidate.Focus = newID
-	if _, ok := Solve(candidate.Root, area); !ok {
+	if _, ok := Solve(candidate.Root, area, m); !ok {
 		return ErrTooSmall
 	}
 	*t = *candidate
 	return nil
 }
 
-func insertSplit(n *Node, target PaneID, axis SplitDir, after bool, newID PaneID, area Rect) bool {
+func insertSplit(n *Node, target PaneID, axis SplitDir, after bool, newID PaneID, area Rect, m Metrics) bool {
 	if n == nil {
 		return false
 	}
-	childAreas := nodeChildAreas(n, area)
+	childAreas := nodeChildAreas(n, area, m)
 	for i, child := range n.Children {
 		if child.Kind == Leaf && child.Leaf == target {
 			newLeaf := NewLeaf(newID)
 			if n.Kind == Split && n.Dir == axis {
-				normalizeChildWeightsFromArea(n, area)
+				normalizeChildWeightsFromArea(n, area, m)
 				targetExtent := childAreas[i].Width
 				if axis == Vertical {
 					targetExtent = childAreas[i].Height
 				}
-				firstExtent := (targetExtent - 1) / 2
+				firstExtent := (targetExtent - m.Gap) / 2
 				child.Weight = float64(firstExtent)
-				newLeaf.Weight = float64(targetExtent - 1 - firstExtent)
+				newLeaf.Weight = float64(targetExtent - m.Gap - firstExtent)
 				at := i
 				if after {
 					at++
@@ -263,7 +263,7 @@ func insertSplit(n *Node, target PaneID, axis SplitDir, after bool, newID PaneID
 		if i < len(childAreas) {
 			childArea = childAreas[i]
 		}
-		if insertSplit(child, target, axis, after, newID, childArea) {
+		if insertSplit(child, target, axis, after, newID, childArea, m) {
 			return true
 		}
 	}
@@ -281,9 +281,9 @@ func insertSplit(n *Node, target PaneID, axis SplitDir, after bool, newID PaneID
 	return false
 }
 
-func nodeChildAreas(n *Node, area Rect) []Rect {
+func nodeChildAreas(n *Node, area Rect, m Metrics) []Rect {
 	if n.Kind == Split {
-		rects, ok := splitChildRects(n, area)
+		rects, ok := splitChildRects(n, area, m)
 		if ok {
 			return rects
 		}
@@ -295,8 +295,8 @@ func nodeChildAreas(n *Node, area Rect) []Rect {
 	return areas
 }
 
-func normalizeChildWeightsFromArea(n *Node, area Rect) {
-	rects, ok := splitChildRects(n, area)
+func normalizeChildWeightsFromArea(n *Node, area Rect, m Metrics) {
+	rects, ok := splitChildRects(n, area, m)
 	if !ok || len(rects) == 0 {
 		return
 	}
@@ -316,13 +316,13 @@ func clearChildWeights(n *Node) {
 }
 
 // StackNew puts newID in target's stack, creating one if target is not stacked.
-func (t *Tree) StackNew(target, newID PaneID, area Rect) error {
+func (t *Tree) StackNew(target, newID PaneID, area Rect, m Metrics) error {
 	candidate := t.clone()
 	if candidate == nil || !stackNew(candidate.Root, target, newID) {
 		return ErrNotFound
 	}
 	candidate.Focus = newID
-	if _, ok := Solve(candidate.Root, area); !ok {
+	if _, ok := Solve(candidate.Root, area, m); !ok {
 		return ErrTooSmall
 	}
 	*t = *candidate
@@ -364,7 +364,7 @@ func stackNew(n *Node, target, newID PaneID) bool {
 
 // ToggleStack converts a stack back to a vertical split. For an unstacked leaf in
 // a two-child split, it converts that split to a stack.
-func (t *Tree) ToggleStack(target PaneID, area Rect) error {
+func (t *Tree) ToggleStack(target PaneID, area Rect, m Metrics) error {
 	candidate := t.clone()
 	result := toggleStack(candidate.Root, target)
 	switch result {
@@ -373,7 +373,7 @@ func (t *Tree) ToggleStack(target PaneID, area Rect) error {
 	case toggleNotToggleable:
 		return ErrNotToggleable
 	}
-	if _, ok := Solve(candidate.Root, area); !ok {
+	if _, ok := Solve(candidate.Root, area, m); !ok {
 		return ErrTooSmall
 	}
 	*t = *candidate
@@ -631,11 +631,11 @@ func leafIDs(n *Node) []PaneID {
 }
 
 // FocusSpan returns the solved focus rectangle of the focused pane.
-func (t *Tree) FocusSpan(area Rect) (Rect, error) {
+func (t *Tree) FocusSpan(area Rect, m Metrics) (Rect, error) {
 	if t == nil || t.Root == nil {
 		return Rect{}, ErrNotFound
 	}
-	placements, ok := Solve(t.Root, area)
+	placements, ok := Solve(t.Root, area, m)
 	if !ok {
 		return Rect{}, ErrTooSmall
 	}
@@ -649,11 +649,11 @@ func (t *Tree) FocusSpan(area Rect) (Rect, error) {
 
 // EntryPane returns the pane on the facing edge that best preserves span on
 // the perpendicular axis. It does not mutate the tree.
-func (t *Tree) EntryPane(dir Direction, span, area Rect) (PaneID, error) {
+func (t *Tree) EntryPane(dir Direction, span, area Rect, m Metrics) (PaneID, error) {
 	if t == nil || t.Root == nil {
 		return "", ErrNotFound
 	}
-	placements, ok := Solve(t.Root, area)
+	placements, ok := Solve(t.Root, area, m)
 	if !ok {
 		return "", ErrTooSmall
 	}
@@ -677,8 +677,8 @@ func (t *Tree) EntryPane(dir Direction, span, area Rect) (PaneID, error) {
 
 // FocusEnter focuses the best pane on the facing edge and expands it when it
 // is a collapsed stack member.
-func (t *Tree) FocusEnter(dir Direction, span, area Rect) error {
-	id, err := t.EntryPane(dir, span, area)
+func (t *Tree) FocusEnter(dir Direction, span, area Rect, m Metrics) error {
+	id, err := t.EntryPane(dir, span, area, m)
 	if err != nil {
 		return err
 	}
@@ -689,14 +689,17 @@ func (t *Tree) FocusEnter(dir Direction, span, area Rect) error {
 
 // FocusDir moves focus in dir. Vertical movement within a stack walks stack
 // members before falling back to geometric focus.
-func (t *Tree) FocusDir(dir Direction, area Rect) error {
+func (t *Tree) FocusDir(dir Direction, area Rect, m Metrics) error {
 	if t.Root == nil {
 		return ErrNotFound
+	}
+	if !m.Valid() {
+		return ErrTooSmall
 	}
 	if (dir == Up || dir == Down) && focusStackLocal(t.Root, t.Focus, dir, &t.Focus) {
 		return nil
 	}
-	placements, ok := Solve(t.Root, area)
+	placements, ok := Solve(t.Root, area, m)
 	if !ok {
 		return ErrTooSmall
 	}

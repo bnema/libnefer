@@ -49,7 +49,7 @@ func TestWeightedSplitAllocation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			placements, ok := Solve(tt.root, tt.area)
+			placements, ok := Solve(tt.root, tt.area, cells)
 			require.True(t, ok)
 			for id, want := range tt.want {
 				require.Equal(t, want, contents(placements)[id].Width)
@@ -76,7 +76,7 @@ func TestWeightedSplitNestedMinimumRedistributesWithFreshDenominator(t *testing.
 		weightedLeaf("d", 6),
 	)
 
-	rects, ok := splitChildRects(root, Rect{Width: 132, Height: 2})
+	rects, ok := splitChildRects(root, Rect{Width: 132, Height: 2}, cells)
 	require.True(t, ok)
 	require.Equal(t, []int{41, 22, 67}, []int{rects[0].Width, rects[1].Width, rects[2].Width})
 }
@@ -145,7 +145,7 @@ func TestWeightedSplitRecursiveMinima(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			placements, ok := Solve(tt.root, tt.area)
+			placements, ok := Solve(tt.root, tt.area, cells)
 			require.Equal(t, tt.wantOK, ok)
 			if !tt.wantOK {
 				require.Nil(t, placements)
@@ -163,12 +163,12 @@ func TestWeightSameAxisSplitHalvesTargetSolvedExtent(t *testing.T) {
 
 	tr := &Tree{Root: split(Horizontal, weightedLeaf("a", 2), weightedLeaf("b", 1)), Focus: "a"}
 	area := Rect{Width: 82, Height: 2}
-	require.NoError(t, tr.Split("b", Right, true, "c", area))
+	require.NoError(t, tr.Split("b", Right, true, "c", area, cells))
 
 	require.Equal(t, 54.0, tr.Root.Children[0].Weight)
 	require.Equal(t, 13.0, tr.Root.Children[1].Weight)
 	require.Equal(t, 13.0, tr.Root.Children[2].Weight)
-	placements, ok := Solve(tr.Root, area)
+	placements, ok := Solve(tr.Root, area, cells)
 	require.True(t, ok)
 	require.Equal(t, map[PaneID]int{"a": 40, "b": 20, "c": 20}, placementWidths(placements))
 }
@@ -177,14 +177,14 @@ func TestWeightCrossAxisSplitTransfersParentShareAndClearsMembers(t *testing.T) 
 	t.Parallel()
 
 	tr := &Tree{Root: split(Horizontal, weightedLeaf("a", 3), weightedLeaf("b", 1)), Focus: "a"}
-	require.NoError(t, tr.Split("a", Down, true, "c", Rect{Width: 81, Height: 5}))
+	require.NoError(t, tr.Split("a", Down, true, "c", Rect{Width: 81, Height: 5}, cells))
 
 	wrapper := tr.Root.Children[0]
 	require.Equal(t, Vertical, wrapper.Dir)
 	require.Equal(t, 3.0, wrapper.Weight)
 	require.Zero(t, wrapper.Children[0].Weight)
 	require.Zero(t, wrapper.Children[1].Weight)
-	placements, ok := Solve(tr.Root, Rect{Width: 81, Height: 5})
+	placements, ok := Solve(tr.Root, Rect{Width: 81, Height: 5}, cells)
 	require.True(t, ok)
 	require.Equal(t, 60, contents(placements)["a"].Width)
 	require.Equal(t, 20, contents(placements)["b"].Width)
@@ -194,14 +194,14 @@ func TestWeightStackNewTransfersParentShareAndClearsMembers(t *testing.T) {
 	t.Parallel()
 
 	tr := &Tree{Root: split(Horizontal, weightedLeaf("a", 3), weightedLeaf("b", 1)), Focus: "a"}
-	require.NoError(t, tr.StackNew("a", "c", Rect{Width: 81, Height: 3}))
+	require.NoError(t, tr.StackNew("a", "c", Rect{Width: 81, Height: 3}, cells))
 
 	stackNode := tr.Root.Children[0]
 	require.Equal(t, Stack, stackNode.Kind)
 	require.Equal(t, 3.0, stackNode.Weight)
 	require.Zero(t, stackNode.Children[0].Weight)
 	require.Zero(t, stackNode.Children[1].Weight)
-	placements, ok := Solve(tr.Root, Rect{Width: 81, Height: 3})
+	placements, ok := Solve(tr.Root, Rect{Width: 81, Height: 3}, cells)
 	require.True(t, ok)
 	require.Equal(t, 60, contents(placements)["c"].Width)
 	require.Equal(t, 20, contents(placements)["b"].Width)
@@ -211,7 +211,7 @@ func TestWeightStackNewClearsExistingStackMemberWeights(t *testing.T) {
 	t.Parallel()
 
 	tr := &Tree{Root: &Node{Kind: Stack, Children: []*Node{weightedLeaf("a", 3), weightedLeaf("b", 1)}, Expanded: "a", Weight: 4}, Focus: "a"}
-	require.NoError(t, tr.StackNew("a", "c", Rect{Width: 20, Height: 4}))
+	require.NoError(t, tr.StackNew("a", "c", Rect{Width: 20, Height: 4}, cells))
 
 	require.Equal(t, 4.0, tr.Root.Weight)
 	for _, child := range tr.Root.Children {
@@ -247,14 +247,14 @@ func TestWeightToggleStackClearsMemberWeights(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := &Tree{Root: split(Horizontal, tt.root, weightedLeaf("c", 1)), Focus: "a"}
 			area := Rect{Width: 81, Height: 5}
-			require.NoError(t, tr.ToggleStack("a", area))
+			require.NoError(t, tr.ToggleStack("a", area, cells))
 			container := tr.Root.Children[0]
 			require.Equal(t, tt.wantKind, container.Kind)
 			require.Equal(t, 3.0, container.Weight)
 			for _, child := range container.Children {
 				require.Zero(t, child.Weight)
 			}
-			placements, ok := Solve(tr.Root, area)
+			placements, ok := Solve(tr.Root, area, cells)
 			require.True(t, ok)
 			require.Equal(t, 60, contents(placements)["a"].Width)
 			require.Equal(t, 20, contents(placements)["c"].Width)
@@ -291,14 +291,14 @@ func TestWeightClosePromotionTransfersContainerShare(t *testing.T) {
 				weightedLeaf("c", 1),
 			), Focus: "a"}
 			area := Rect{Width: 81, Height: 5}
-			before, ok := Solve(tr.Root, area)
+			before, ok := Solve(tr.Root, area, cells)
 			require.True(t, ok)
 			require.Equal(t, 60, contents(before)["a"].Width)
 
 			require.NoError(t, tr.Close("a"))
 			require.Equal(t, PaneID("b"), tr.Root.Children[0].Leaf)
 			require.Equal(t, 3.0, tr.Root.Children[0].Weight)
-			after, ok := Solve(tr.Root, area)
+			after, ok := Solve(tr.Root, area, cells)
 			require.True(t, ok)
 			require.Equal(t, 60, contents(after)["b"].Width)
 			require.Equal(t, 20, contents(after)["c"].Width)
@@ -312,7 +312,7 @@ func TestWeightSplitStackWrapperTransfersShare(t *testing.T) {
 	tr := &Tree{Root: &Node{Kind: Stack, Weight: 4, Children: []*Node{
 		weightedLeaf("a", 2), weightedLeaf("b", 1),
 	}, Expanded: "a"}, Focus: "a"}
-	require.NoError(t, tr.Split("a", Right, true, "c", Rect{Width: 41, Height: 3}))
+	require.NoError(t, tr.Split("a", Right, true, "c", Rect{Width: 41, Height: 3}, cells))
 
 	require.Equal(t, 4.0, tr.Root.Weight)
 	require.Zero(t, tr.Root.Children[0].Weight)
@@ -466,10 +466,10 @@ func TestWeightConsumeOrExpelPaneSemantics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			beforeIDs := LeafIDs(tt.tree.Root)
 			requireUniquePaneIDs(t, beforeIDs)
-			before, solved := Solve(tt.tree.Root, tt.area)
+			before, solved := Solve(tt.tree.Root, tt.area, cells)
 			require.True(t, solved, "weight fixture must solve before surgery")
 
-			changed, err := tt.tree.ConsumeOrExpelPane(tt.target, tt.dir, tt.area)
+			changed, err := tt.tree.ConsumeOrExpelPane(tt.target, tt.dir, tt.area, cells)
 			require.NoError(t, err)
 			require.True(t, changed)
 			require.Equal(t, tt.target, tt.tree.Focus)
@@ -478,7 +478,7 @@ func TestWeightConsumeOrExpelPaneSemantics(t *testing.T) {
 			require.ElementsMatch(t, beforeIDs, afterIDs)
 			require.Len(t, afterIDs, len(beforeIDs))
 			requireUniquePaneIDs(t, afterIDs)
-			after, solved := Solve(tt.tree.Root, tt.area)
+			after, solved := Solve(tt.tree.Root, tt.area, cells)
 			require.True(t, solved, "weighted result must solve")
 			tt.check(t, tt.tree, before, after)
 		})

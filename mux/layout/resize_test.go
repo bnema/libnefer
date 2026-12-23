@@ -61,8 +61,8 @@ func TestResizeFocusTransfersSolvedExtent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := &Tree{Root: tt.root, Focus: tt.focus}
-			require.NoError(t, tr.ResizeFocus(tt.axis, tt.delta, tt.area))
-			placements, ok := Solve(tr.Root, tt.area)
+			require.NoError(t, tr.ResizeFocus(tt.axis, tt.delta, tt.area, cells))
+			placements, ok := Solve(tr.Root, tt.area, cells)
 			require.True(t, ok)
 			require.Equal(t, tt.want, contents(placements))
 		})
@@ -76,11 +76,11 @@ func TestResizeFocusSelectsNearestTargetAndAdjacentSibling(t *testing.T) {
 		inner := split(Horizontal, NewLeaf("a"), NewLeaf("b"))
 		tr := &Tree{Root: split(Horizontal, weightedNode(inner, 2), weightedLeaf("c", 1)), Focus: "a"}
 		area := Rect{Width: 122, Height: 2}
-		before, ok := Solve(tr.Root, area)
+		before, ok := Solve(tr.Root, area, cells)
 		require.True(t, ok)
 
-		require.NoError(t, tr.ResizeFocus(Width, 5, area))
-		after, ok := Solve(tr.Root, area)
+		require.NoError(t, tr.ResizeFocus(Width, 5, area, cells))
+		after, ok := Solve(tr.Root, area, cells)
 		require.True(t, ok)
 		require.Equal(t, contents(before)["c"], contents(after)["c"])
 		require.Equal(t, contents(before)["a"].Width+5, contents(after)["a"].Width)
@@ -91,8 +91,8 @@ func TestResizeFocusSelectsNearestTargetAndAdjacentSibling(t *testing.T) {
 		subtree := split(Vertical, NewLeaf("a"), NewLeaf("d"))
 		tr := &Tree{Root: split(Horizontal, subtree, NewLeaf("b")), Focus: "a"}
 		area := Rect{Width: 51, Height: 5}
-		require.NoError(t, tr.ResizeFocus(Width, 5, area))
-		placements, ok := Solve(tr.Root, area)
+		require.NoError(t, tr.ResizeFocus(Width, 5, area, cells))
+		placements, ok := Solve(tr.Root, area, cells)
 		require.True(t, ok)
 		require.Equal(t, 30, contents(placements)["a"].Width)
 		require.Equal(t, 30, contents(placements)["d"].Width)
@@ -103,8 +103,8 @@ func TestResizeFocusSelectsNearestTargetAndAdjacentSibling(t *testing.T) {
 		stackNode := &Node{Kind: Stack, Children: []*Node{NewLeaf("a"), NewLeaf("d")}, Expanded: "a"}
 		tr := &Tree{Root: split(Horizontal, stackNode, NewLeaf("b")), Focus: "d"}
 		area := Rect{Width: 51, Height: 3}
-		require.NoError(t, tr.ResizeFocus(Width, 5, area))
-		placements, ok := Solve(tr.Root, area)
+		require.NoError(t, tr.ResizeFocus(Width, 5, area, cells))
+		placements, ok := Solve(tr.Root, area, cells)
 		require.True(t, ok)
 		require.Equal(t, 30, contents(placements)["a"].Width)
 		var collapsedTitleWidth int
@@ -122,8 +122,8 @@ func TestResizeFocusSelectsNearestTargetAndAdjacentSibling(t *testing.T) {
 			weightedLeaf("a", 40), weightedLeaf("b", 20), weightedLeaf("c", 20),
 		), Focus: "b"}
 		area := Rect{Width: 82, Height: 2}
-		require.NoError(t, tr.ResizeFocus(Width, 5, area))
-		placements, ok := Solve(tr.Root, area)
+		require.NoError(t, tr.ResizeFocus(Width, 5, area, cells))
+		placements, ok := Solve(tr.Root, area, cells)
 		require.True(t, ok)
 		require.Equal(t, map[PaneID]int{"a": 35, "b": 25, "c": 20}, placementWidths(placements))
 	})
@@ -131,8 +131,8 @@ func TestResizeFocusSelectsNearestTargetAndAdjacentSibling(t *testing.T) {
 	t.Run("last target falls back to left neighbor", func(t *testing.T) {
 		tr := &Tree{Root: split(Horizontal, weightedLeaf("a", 30), weightedLeaf("b", 20)), Focus: "b"}
 		area := Rect{Width: 51, Height: 2}
-		require.NoError(t, tr.ResizeFocus(Width, 5, area))
-		placements, ok := Solve(tr.Root, area)
+		require.NoError(t, tr.ResizeFocus(Width, 5, area, cells))
+		placements, ok := Solve(tr.Root, area, cells)
 		require.True(t, ok)
 		require.Equal(t, map[PaneID]int{"a": 25, "b": 25}, placementWidths(placements))
 	})
@@ -223,14 +223,14 @@ func TestResizeFocusMinimumAndTransactionalFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			before := tt.tree.Clone()
-			err := tt.tree.ResizeFocus(tt.axis, tt.delta, tt.area)
+			err := tt.tree.ResizeFocus(tt.axis, tt.delta, tt.area, cells)
 			if tt.err != nil {
 				require.ErrorIs(t, err, tt.err)
 				require.Equal(t, before, tt.tree, "failed resize must not mutate the tree")
 				return
 			}
 			require.NoError(t, err)
-			placements, ok := Solve(tt.tree.Root, tt.area)
+			placements, ok := Solve(tt.tree.Root, tt.area, cells)
 			require.True(t, ok)
 			require.Equal(t, tt.want, placementWidths(placements))
 		})
@@ -242,12 +242,12 @@ func TestResizeFocusRetainsProportionsAcrossTerminalSizes(t *testing.T) {
 
 	tr := &Tree{Root: split(Horizontal, NewLeaf("a"), NewLeaf("b")), Focus: "a"}
 	small := Rect{Width: 81, Height: 2}
-	require.NoError(t, tr.ResizeFocus(Width, 10, small))
+	require.NoError(t, tr.ResizeFocus(Width, 10, small, cells))
 
-	placements, ok := Solve(tr.Root, Rect{Width: 161, Height: 2})
+	placements, ok := Solve(tr.Root, Rect{Width: 161, Height: 2}, cells)
 	require.True(t, ok)
 	require.Equal(t, map[PaneID]int{"a": 100, "b": 60}, placementWidths(placements))
-	placements, ok = Solve(tr.Root, small)
+	placements, ok = Solve(tr.Root, small, cells)
 	require.True(t, ok)
 	require.Equal(t, map[PaneID]int{"a": 50, "b": 30}, placementWidths(placements))
 }
@@ -280,8 +280,8 @@ func TestEqualize(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.NoError(t, tt.tree.Equalize(tt.area))
-			placements, ok := Solve(tt.tree.Root, tt.area)
+			require.NoError(t, tt.tree.Equalize(tt.area, cells))
+			placements, ok := Solve(tt.tree.Root, tt.area, cells)
 			require.True(t, ok)
 			require.Equal(t, tt.want, placementWidths(placements))
 		})
@@ -293,7 +293,7 @@ func TestEqualizeFailureIsTransactional(t *testing.T) {
 
 	tr := &Tree{Root: split(Horizontal, weightedLeaf("a", 3), weightedLeaf("b", 1)), Focus: "a"}
 	before := tr.Clone()
-	require.ErrorIs(t, tr.Equalize(Rect{Width: 20, Height: 2}), ErrTooSmall)
+	require.ErrorIs(t, tr.Equalize(Rect{Width: 20, Height: 2}, cells), ErrTooSmall)
 	require.Equal(t, before, tr)
 }
 

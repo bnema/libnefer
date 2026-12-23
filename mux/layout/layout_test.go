@@ -32,7 +32,7 @@ func TestSolveSplitGeometry(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := Solve(tt.root, tt.area)
+			got, ok := Solve(tt.root, tt.area, cells)
 			require.True(t, ok)
 			require.Len(t, got, len(tt.want))
 			for _, p := range got {
@@ -85,13 +85,13 @@ func TestRepeatedSplitHalvesFocusedPane(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := NewTree("a")
-			require.NoError(t, tr.Split("a", tt.dir, true, "b", tt.area))
-			first, ok := Solve(tr.Root, tt.area)
+			require.NoError(t, tr.Split("a", tt.dir, true, "b", tt.area, cells))
+			first, ok := Solve(tr.Root, tt.area, cells)
 			require.True(t, ok)
 			require.Equal(t, tt.first, contents(first))
 
-			require.NoError(t, tr.Split("b", tt.dir, true, "c", tt.area))
-			second, ok := Solve(tr.Root, tt.area)
+			require.NoError(t, tr.Split("b", tt.dir, true, "c", tt.area, cells))
+			second, ok := Solve(tr.Root, tt.area, cells)
 			require.True(t, ok)
 			require.Equal(t, tt.second, contents(second))
 		})
@@ -104,7 +104,7 @@ func TestSolveNestedTrees(t *testing.T) {
 		NewLeaf("left"),
 		{Kind: Split, Dir: Vertical, Children: []*Node{NewLeaf("top"), NewLeaf("bottom")}},
 	}}
-	got, ok := Solve(root, Rect{Width: 61, Height: 5})
+	got, ok := Solve(root, Rect{Width: 61, Height: 5}, cells)
 	require.True(t, ok)
 	require.Equal(t, map[PaneID]Rect{
 		"left":   {Width: 30, Height: 5},
@@ -116,7 +116,7 @@ func TestSolveNestedTrees(t *testing.T) {
 func TestSolveStackFitAndOverflow(t *testing.T) {
 	t.Parallel()
 	stack := &Node{Kind: Stack, Children: []*Node{NewLeaf("a"), NewLeaf("b"), NewLeaf("c")}, Expanded: "b"}
-	got, ok := Solve(stack, Rect{Width: 20, Height: 4})
+	got, ok := Solve(stack, Rect{Width: 20, Height: 4}, cells)
 	require.True(t, ok)
 	require.Equal(t, []Placement{
 		{ID: "a", TitleBar: Rect{Width: 20, Height: 1}, Collapsed: true, InStack: true},
@@ -124,7 +124,7 @@ func TestSolveStackFitAndOverflow(t *testing.T) {
 		{ID: "c", TitleBar: Rect{Y: 3, Width: 20, Height: 1}, Collapsed: true, InStack: true},
 	}, got)
 
-	_, ok = Solve(stack, Rect{Width: 20, Height: 3})
+	_, ok = Solve(stack, Rect{Width: 20, Height: 3}, cells)
 	require.False(t, ok)
 }
 
@@ -167,7 +167,7 @@ func TestSolveStackExpandedMemberHasNoTitleBar(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stack := &Node{Kind: Stack, Children: []*Node{NewLeaf("a"), NewLeaf("b"), NewLeaf("c")}, Expanded: tt.expanded}
-			got, ok := Solve(stack, area)
+			got, ok := Solve(stack, area, cells)
 			require.True(t, ok)
 			require.Equal(t, tt.want, got)
 
@@ -208,8 +208,8 @@ func TestSplitStackedLeafSplitsWholeStack(t *testing.T) {
 	}
 	area := Rect{Width: 41, Height: 4}
 
-	require.NoError(t, tr.Split("two", Right, true, "three", area))
-	placements, ok := Solve(tr.Root, area)
+	require.NoError(t, tr.Split("two", Right, true, "three", area, cells))
+	placements, ok := Solve(tr.Root, area, cells)
 	require.True(t, ok)
 	require.Equal(t, PaneID("three"), tr.Focus)
 	require.Equal(t, Rect{Y: 1, Width: 20, Height: 3}, contents(placements)["two"], "existing stack should remain visible on the left")
@@ -219,7 +219,7 @@ func TestSplitStackedLeafSplitsWholeStack(t *testing.T) {
 func TestStackNewEmptyTreeReturnsError(t *testing.T) {
 	t.Parallel()
 	tr := &Tree{}
-	require.ErrorIs(t, tr.StackNew("missing", "new", Rect{Width: 20, Height: 2}), ErrNotFound)
+	require.ErrorIs(t, tr.StackNew("missing", "new", Rect{Width: 20, Height: 2}, cells), ErrNotFound)
 	require.Nil(t, tr.Root)
 	require.Empty(t, tr.Focus)
 }
@@ -227,7 +227,7 @@ func TestStackNewEmptyTreeReturnsError(t *testing.T) {
 func TestSplitEmptyTreeReturnsError(t *testing.T) {
 	t.Parallel()
 	tr := &Tree{}
-	require.ErrorIs(t, tr.Split("missing", Right, true, "new", Rect{Width: 41, Height: 2}), ErrNotFound)
+	require.ErrorIs(t, tr.Split("missing", Right, true, "new", Rect{Width: 41, Height: 2}, cells), ErrNotFound)
 	require.Nil(t, tr.Root)
 	require.Empty(t, tr.Focus)
 }
@@ -271,14 +271,14 @@ func TestTooSmallRefusalsDoNotMutate(t *testing.T) {
 		{
 			name: "split refuses below min width",
 			op: func(tr *Tree) error {
-				return tr.Split("a", Right, true, "b", Rect{Width: 40, Height: 2})
+				return tr.Split("a", Right, true, "b", Rect{Width: 40, Height: 2}, cells)
 			},
 		},
 		{
 			name: "stack refuses overflow",
 			op: func(tr *Tree) error {
-				require.NoError(t, tr.StackNew("a", "b", Rect{Width: 20, Height: 3}))
-				return tr.StackNew("b", "c", Rect{Width: 20, Height: 3})
+				require.NoError(t, tr.StackNew("a", "b", Rect{Width: 20, Height: 3}, cells))
+				return tr.StackNew("b", "c", Rect{Width: 20, Height: 3}, cells)
 			},
 		},
 	}
@@ -304,7 +304,7 @@ func TestTreeSurgeryShapes(t *testing.T) {
 
 	t.Run("split preserves and dissolves containers", func(t *testing.T) {
 		tr := NewTree("a")
-		require.NoError(t, tr.Split("a", Right, true, "b", Rect{Width: 41, Height: 2}))
+		require.NoError(t, tr.Split("a", Right, true, "b", Rect{Width: 41, Height: 2}, cells))
 		require.Equal(t, Split, tr.Root.Kind)
 		require.Equal(t, Horizontal, tr.Root.Dir)
 		require.Equal(t, []PaneID{"a", "b"}, leafIDs(tr.Root))
@@ -315,11 +315,11 @@ func TestTreeSurgeryShapes(t *testing.T) {
 
 	t.Run("nested split inserts on matching axis", func(t *testing.T) {
 		tr := NewTree("a")
-		require.NoError(t, tr.Split("a", Right, true, "b", Rect{Width: 41, Height: 4}))
-		require.NoError(t, tr.Split("b", Right, true, "c", Rect{Width: 62, Height: 4}))
+		require.NoError(t, tr.Split("a", Right, true, "b", Rect{Width: 41, Height: 4}, cells))
+		require.NoError(t, tr.Split("b", Right, true, "c", Rect{Width: 62, Height: 4}, cells))
 		require.Len(t, tr.Root.Children, 3)
 		require.Equal(t, []PaneID{"a", "b", "c"}, leafIDs(tr.Root))
-		require.NoError(t, tr.Split("b", Down, true, "d", Rect{Width: 62, Height: 5}))
+		require.NoError(t, tr.Split("b", Down, true, "d", Rect{Width: 62, Height: 5}, cells))
 		require.Equal(t, Vertical, tr.Root.Children[1].Dir)
 		require.Equal(t, []PaneID{"a", "b", "d", "c"}, leafIDs(tr.Root))
 	})
@@ -379,7 +379,7 @@ func TestToggleStackNestedShapes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := &Tree{Root: tt.root, Focus: tt.target}
-			err := tr.ToggleStack(tt.target, area)
+			err := tr.ToggleStack(tt.target, area, cells)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				require.NotErrorIs(t, err, ErrTooSmall)
@@ -420,7 +420,7 @@ func TestCloseNotFoundDoesNotMutate(t *testing.T) {
 
 func TestSolveRejectsStackWithMissingExpanded(t *testing.T) {
 	t.Parallel()
-	_, ok := Solve(&Node{Kind: Stack, Children: []*Node{NewLeaf("a"), NewLeaf("b")}, Expanded: "missing"}, Rect{Width: 20, Height: 4})
+	_, ok := Solve(&Node{Kind: Stack, Children: []*Node{NewLeaf("a"), NewLeaf("b")}, Expanded: "missing"}, Rect{Width: 20, Height: 4}, cells)
 	require.False(t, ok)
 }
 
@@ -477,24 +477,24 @@ func TestFocusDir(t *testing.T) {
 				NewLeaf("a"),
 				{Kind: Split, Dir: Vertical, Children: []*Node{NewLeaf("b"), NewLeaf("c")}},
 			}}}
-			require.NoError(t, tr.FocusDir(tt.dir, area))
+			require.NoError(t, tr.FocusDir(tt.dir, area, cells))
 			require.Equal(t, tt.want, tr.Focus)
 		})
 	}
 
 	t.Run("stack local vertical focus expands member", func(t *testing.T) {
 		tr := &Tree{Focus: "b", Root: &Node{Kind: Stack, Children: []*Node{NewLeaf("a"), NewLeaf("b"), NewLeaf("c")}, Expanded: "b"}}
-		require.NoError(t, tr.FocusDir(Down, Rect{Width: 20, Height: 4}))
+		require.NoError(t, tr.FocusDir(Down, Rect{Width: 20, Height: 4}, cells))
 		require.Equal(t, PaneID("c"), tr.Focus)
 		require.Equal(t, PaneID("c"), tr.Root.Expanded)
-		require.NoError(t, tr.FocusDir(Up, Rect{Width: 20, Height: 4}))
+		require.NoError(t, tr.FocusDir(Up, Rect{Width: 20, Height: 4}, cells))
 		require.Equal(t, PaneID("b"), tr.Focus)
 		require.Equal(t, PaneID("b"), tr.Root.Expanded)
 	})
 
 	t.Run("no pane in direction", func(t *testing.T) {
 		tr := NewTree("a")
-		err := tr.FocusDir(Left, Rect{Width: 20, Height: 2})
+		err := tr.FocusDir(Left, Rect{Width: 20, Height: 2}, cells)
 		require.True(t, errors.Is(err, ErrNoPane))
 	})
 }
@@ -560,7 +560,7 @@ func TestFocusDirEnteringStackExpandsMember(t *testing.T) {
 			var stack *Node
 			findStack(tr.Root, &stack)
 			require.NotEqual(t, tt.want, stack.Expanded)
-			require.NoError(t, tr.FocusDir(tt.dir, tt.area))
+			require.NoError(t, tr.FocusDir(tt.dir, tt.area, cells))
 			require.Equal(t, tt.want, tr.Focus)
 			require.Equal(t, tt.want, stack.Expanded)
 		})
@@ -578,7 +578,7 @@ func TestFocusDirStackLocalSkipsNonLeafChildren(t *testing.T) {
 		Focus: "a",
 	}
 
-	require.NoError(t, tr.FocusDir(Down, Rect{Width: 80, Height: 6}))
+	require.NoError(t, tr.FocusDir(Down, Rect{Width: 80, Height: 6}, cells))
 	require.Equal(t, PaneID("b"), tr.Focus)
 	require.Equal(t, PaneID("b"), tr.Root.Expanded)
 }

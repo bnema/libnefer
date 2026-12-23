@@ -6,23 +6,23 @@ import (
 )
 
 // Solve returns deterministic pane placements for root inside area.
-func Solve(root *Node, area Rect) ([]Placement, bool) {
-	placements, _, ok := solveArea(root, area, false)
+func Solve(root *Node, area Rect, m Metrics) ([]Placement, bool) {
+	placements, _, ok := solveArea(root, area, m, false)
 	return placements, ok
 }
 
 // solveArea is the single geometry traversal behind Solve and
 // SolveWithDividers. Divider gaps are collected only when withDividers is set,
 // so both callers share one weight- and minimum-aware pass and cannot drift.
-func solveArea(root *Node, area Rect, withDividers bool) ([]Placement, []Divider, bool) {
-	if root == nil || area.Width <= 0 || area.Height <= 0 {
+func solveArea(root *Node, area Rect, m Metrics, withDividers bool) ([]Placement, []Divider, bool) {
+	if !m.Valid() || root == nil || area.Width <= 0 || area.Height <= 0 {
 		return nil, nil, false
 	}
-	minWidth, ok := minimumExtent(root, Horizontal)
+	minWidth, ok := minimumExtent(root, Horizontal, m)
 	if !ok || area.Width < minWidth {
 		return nil, nil, false
 	}
-	minHeight, ok := minimumExtent(root, Vertical)
+	minHeight, ok := minimumExtent(root, Vertical, m)
 	if !ok || area.Height < minHeight {
 		return nil, nil, false
 	}
@@ -31,7 +31,7 @@ func solveArea(root *Node, area Rect, withDividers bool) ([]Placement, []Divider
 	if withDividers {
 		dividers = new([]Divider)
 	}
-	if !solve(root, area, &out, dividers) {
+	if !solve(root, area, m, &out, dividers) {
 		return nil, nil, false
 	}
 	if dividers == nil {
@@ -42,40 +42,40 @@ func solveArea(root *Node, area Rect, withDividers bool) ([]Placement, []Divider
 
 // solve appends the placements for n inside r. divs is nil when the caller does
 // not need divider geometry.
-func solve(n *Node, r Rect, out *[]Placement, divs *[]Divider) bool {
+func solve(n *Node, r Rect, m Metrics, out *[]Placement, divs *[]Divider) bool {
 	switch n.Kind {
 	case Leaf:
-		if r.Width < MinPaneCols || r.Height < MinPaneRows {
+		if r.Width < m.MinWidth || r.Height < m.MinHeight {
 			return false
 		}
 		*out = append(*out, Placement{ID: n.Leaf, Content: r})
 		return true
 	case Split:
-		return solveSplit(n, r, out, divs)
+		return solveSplit(n, r, m, out, divs)
 	case Stack:
-		return solveStack(n, r, out)
+		return solveStack(n, r, m, out)
 	default:
 		return false
 	}
 }
 
-func solveSplit(n *Node, r Rect, out *[]Placement, divs *[]Divider) bool {
-	rects, ok := splitChildRects(n, r)
+func solveSplit(n *Node, r Rect, m Metrics, out *[]Placement, divs *[]Divider) bool {
+	rects, ok := splitChildRects(n, r, m)
 	if !ok {
 		return false
 	}
 	for i, child := range n.Children {
-		if i > 0 && divs != nil {
-			*divs = append(*divs, dividerBetween(n.Dir, r, rects[i-1]))
+		if i > 0 && divs != nil && m.Gap > 0 {
+			*divs = append(*divs, dividerBetween(n.Dir, r, rects[i-1], m.Gap))
 		}
-		if !solve(child, rects[i], out, divs) {
+		if !solve(child, rects[i], m, out, divs) {
 			return false
 		}
 	}
 	return true
 }
 
-func splitChildRects(n *Node, r Rect) ([]Rect, bool) {
+func splitChildRects(n *Node, r Rect, m Metrics) ([]Rect, bool) {
 	count := len(n.Children)
 	if count == 0 {
 		return nil, false
@@ -88,11 +88,11 @@ func splitChildRects(n *Node, r Rect) ([]Rect, bool) {
 	if n.Dir == Vertical {
 		total = r.Height
 	}
-	usable := total - (count - 1)
+	usable := total - (count-1)*m.Gap
 	minimums := make([]int, count)
 	weights := make([]float64, count)
 	for i, child := range n.Children {
-		minimum, ok := minimumExtent(child, n.Dir)
+		minimum, ok := minimumExtent(child, n.Dir, m)
 		if !ok {
 			return nil, false
 		}
@@ -109,11 +109,11 @@ func splitChildRects(n *Node, r Rect) ([]Rect, bool) {
 	for i, extent := range extents {
 		if n.Dir == Horizontal {
 			rects[i] = Rect{X: x, Y: r.Y, Width: extent, Height: r.Height}
-			x += extent + 1
+			x += extent + m.Gap
 			continue
 		}
 		rects[i] = Rect{X: r.X, Y: y, Width: r.Width, Height: extent}
-		y += extent + 1
+		y += extent + m.Gap
 	}
 	return rects, true
 }
@@ -125,16 +125,16 @@ func effectiveWeight(weight float64) float64 {
 	return weight
 }
 
-func minimumExtent(n *Node, axis SplitDir) (int, bool) {
+func minimumExtent(n *Node, axis SplitDir, m Metrics) (int, bool) {
 	if n == nil {
 		return 0, false
 	}
 	switch n.Kind {
 	case Leaf:
 		if axis == Horizontal {
-			return MinPaneCols, true
+			return m.MinWidth, true
 		}
-		return MinPaneRows, true
+		return m.MinHeight, true
 	case Stack:
 		if len(n.Children) == 0 {
 			return 0, false
@@ -145,17 +145,17 @@ func minimumExtent(n *Node, axis SplitDir) (int, bool) {
 			}
 		}
 		if axis == Horizontal {
-			return MinPaneCols, true
+			return m.MinWidth, true
 		}
-		return len(n.Children) + 1, true
+		return stackMinHeight(len(n.Children), m), true
 	case Split:
 		if len(n.Children) == 0 {
 			return 0, false
 		}
 		if n.Dir == axis {
-			total := len(n.Children) - 1
+			total := (len(n.Children) - 1) * m.Gap
 			for _, child := range n.Children {
-				minimum, ok := minimumExtent(child, axis)
+				minimum, ok := minimumExtent(child, axis, m)
 				if !ok {
 					return 0, false
 				}
@@ -165,7 +165,7 @@ func minimumExtent(n *Node, axis SplitDir) (int, bool) {
 		}
 		largest := 0
 		for _, child := range n.Children {
-			minimum, ok := minimumExtent(child, axis)
+			minimum, ok := minimumExtent(child, axis, m)
 			if !ok {
 				return 0, false
 			}
@@ -177,7 +177,12 @@ func minimumExtent(n *Node, axis SplitDir) (int, bool) {
 	}
 }
 
-// distribute allocates total integer cells proportionally while respecting each
+// stackMinHeight is the height of count-1 title bars plus the smallest pane.
+func stackMinHeight(count int, m Metrics) int {
+	return (count-1)*m.TitleHeight + m.MinHeight
+}
+
+// distribute allocates total integer units proportionally while respecting each
 // child's minimum. It uses stable largest-remainder rounding after all
 // constrained children have been pinned.
 func distribute(total int, minimums []int, weights []float64) ([]int, bool) {
@@ -244,7 +249,7 @@ func distribute(total int, minimums []int, weights []float64) ([]int, bool) {
 	sort.SliceStable(remainders, func(i, j int) bool {
 		return remainders[i].fraction > remainders[j].fraction
 	})
-	for cells, i := total-allocated, 0; cells > 0; cells, i = cells-1, i+1 {
+	for units, i := total-allocated, 0; units > 0; units, i = units-1, i+1 {
 		allocations[remainders[i%len(remainders)].index]++
 	}
 	return allocations, true
@@ -266,9 +271,9 @@ func activeWeightScale(weights []float64, active []bool) (float64, float64) {
 	return largest, sum
 }
 
-func solveStack(n *Node, r Rect, out *[]Placement) bool {
+func solveStack(n *Node, r Rect, m Metrics, out *[]Placement) bool {
 	count := len(n.Children)
-	if count == 0 || r.Width < MinPaneCols || r.Height < count+1 {
+	if count == 0 || r.Width < m.MinWidth || r.Height < stackMinHeight(count, m) {
 		return false
 	}
 	idx := -1
@@ -283,23 +288,23 @@ func solveStack(n *Node, r Rect, out *[]Placement) bool {
 	if idx < 0 {
 		return false
 	}
-	contentRows := r.Height - (count - 1)
+	contentHeight := r.Height - (count-1)*m.TitleHeight
 	for i, child := range n.Children {
 		if i < idx {
-			titleY := r.Y + i
-			*out = append(*out, Placement{ID: child.Leaf, TitleBar: Rect{X: r.X, Y: titleY, Width: r.Width, Height: 1}, Collapsed: true, InStack: true})
+			titleY := r.Y + i*m.TitleHeight
+			*out = append(*out, Placement{ID: child.Leaf, TitleBar: Rect{X: r.X, Y: titleY, Width: r.Width, Height: m.TitleHeight}, Collapsed: true, InStack: true})
 			continue
 		}
 		if i == idx {
 			*out = append(*out, Placement{
 				ID:      child.Leaf,
-				Content: Rect{X: r.X, Y: r.Y + idx, Width: r.Width, Height: contentRows},
+				Content: Rect{X: r.X, Y: r.Y + idx*m.TitleHeight, Width: r.Width, Height: contentHeight},
 				InStack: true,
 			})
 			continue
 		}
-		titleY := r.Y + idx + contentRows + (i - idx - 1)
-		*out = append(*out, Placement{ID: child.Leaf, TitleBar: Rect{X: r.X, Y: titleY, Width: r.Width, Height: 1}, Collapsed: true, InStack: true})
+		titleY := r.Y + idx*m.TitleHeight + contentHeight + (i-idx-1)*m.TitleHeight
+		*out = append(*out, Placement{ID: child.Leaf, TitleBar: Rect{X: r.X, Y: titleY, Width: r.Width, Height: m.TitleHeight}, Collapsed: true, InStack: true})
 	}
 	return true
 }

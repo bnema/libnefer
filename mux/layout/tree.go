@@ -37,10 +37,17 @@ const (
 	Vertical                   // children are laid out top-to-bottom
 )
 
-const (
-	MinPaneCols = 20
-	MinPaneRows = 2
-)
+// Metrics are the sizes a layout is solved with, in the same unit as the area.
+type Metrics struct {
+	MinWidth, MinHeight int // smallest pane, > 0
+	Gap                 int // between split siblings, >= 0
+	TitleHeight         int // collapsed stack member, > 0
+}
+
+// Valid reports whether every size is within its allowed range.
+func (m Metrics) Valid() bool {
+	return m.MinWidth > 0 && m.MinHeight > 0 && m.Gap >= 0 && m.TitleHeight > 0
+}
 
 // Axis identifies the dimension changed by a resize operation.
 type Axis int

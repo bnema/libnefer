@@ -26,7 +26,7 @@ func TestFocusSpan(t *testing.T) {
 		{
 			name:    "layout too small",
 			tree:    NewTree("a"),
-			area:    Rect{Width: MinPaneCols - 1, Height: MinPaneRows},
+			area:    Rect{Width: cells.MinWidth - 1, Height: cells.MinHeight},
 			wantErr: ErrTooSmall,
 		},
 		{
@@ -48,7 +48,7 @@ func TestFocusSpan(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := tt.tree.FocusSpan(tt.area)
+			got, err := tt.tree.FocusSpan(tt.area, cells)
 			require.ErrorIs(t, err, tt.wantErr)
 			require.Equal(t, tt.want, got)
 		})
@@ -79,7 +79,7 @@ func TestEntryPane(t *testing.T) {
 			name:    "layout too small",
 			tree:    NewTree("a"),
 			dir:     Right,
-			area:    Rect{Width: MinPaneCols - 1, Height: MinPaneRows},
+			area:    Rect{Width: cells.MinWidth - 1, Height: cells.MinHeight},
 			wantErr: ErrTooSmall,
 		},
 		{
@@ -153,7 +153,7 @@ func TestEntryPane(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			before := tt.tree.Clone()
-			got, err := tt.tree.EntryPane(tt.dir, tt.span, tt.area)
+			got, err := tt.tree.EntryPane(tt.dir, tt.span, tt.area, cells)
 			require.ErrorIs(t, err, tt.wantErr)
 			require.Equal(t, tt.want, got)
 			require.Equal(t, before, tt.tree, "EntryPane must be pure")
@@ -170,7 +170,7 @@ func TestFocusEnterExpandsCollapsedStackMember(t *testing.T) {
 		Focus: "expanded",
 	}
 
-	err := tr.FocusEnter(Right, Rect{Y: 3, Width: 20, Height: 1}, area)
+	err := tr.FocusEnter(Right, Rect{Y: 3, Width: 20, Height: 1}, area, cells)
 	require.NoError(t, err)
 	require.Equal(t, PaneID("collapsed"), tr.Focus)
 	require.Equal(t, PaneID("collapsed"), tr.Root.Expanded)

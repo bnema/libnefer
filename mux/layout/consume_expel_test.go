@@ -194,7 +194,7 @@ func TestConsumeOrExpelPaneTransitions(t *testing.T) {
 			beforeIDs := LeafIDs(tt.tree.Root)
 			requireUniquePaneIDs(t, beforeIDs)
 
-			changed, err := tt.tree.ConsumeOrExpelPane(tt.target, tt.dir, area)
+			changed, err := tt.tree.ConsumeOrExpelPane(tt.target, tt.dir, area, cells)
 			require.NoError(t, err)
 			require.Equal(t, tt.wantChange, changed)
 			require.Equal(t, tt.want, tt.tree)
@@ -206,7 +206,7 @@ func TestConsumeOrExpelPaneTransitions(t *testing.T) {
 			require.ElementsMatch(t, beforeIDs, afterIDs)
 			require.Len(t, afterIDs, len(beforeIDs), "tree surgery must neither create nor lose pane IDs")
 			requireUniquePaneIDs(t, afterIDs)
-			_, solved := Solve(tt.tree.Root, area)
+			_, solved := Solve(tt.tree.Root, area, cells)
 			require.True(t, solved, "every successful result must solve")
 		})
 	}
@@ -250,7 +250,7 @@ func TestConsumeOrExpelPaneRejectsMalformedOrUnsolvableLayoutsAtomically(t *test
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			before := tt.tree.Clone()
-			changed, err := tt.tree.ConsumeOrExpelPane(tt.target, tt.dir, tt.area)
+			changed, err := tt.tree.ConsumeOrExpelPane(tt.target, tt.dir, tt.area, cells)
 			require.False(t, changed)
 			require.ErrorIs(t, err, tt.want)
 			require.Equal(t, before, tt.tree, "every refusal must preserve the exact original tree")

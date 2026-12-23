@@ -101,8 +101,8 @@ func TestDividersMatchSolvedGaps(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			solved, solveOK := Solve(tt.root, tt.area)
-			placements, dividers, dividersOK := SolveWithDividers(tt.root, tt.area)
+			solved, solveOK := Solve(tt.root, tt.area, cells)
+			placements, dividers, dividersOK := SolveWithDividers(tt.root, tt.area, cells)
 			require.Equal(t, solveOK, dividersOK, "SolveWithDividers must succeed/fail exactly when Solve does")
 			require.True(t, solveOK)
 			require.Equal(t, solved, placements, "collecting dividers must not change the solved placements")
@@ -126,19 +126,19 @@ func TestDividersFailsLikeSolve(t *testing.T) {
 		{Kind: Leaf, Leaf: "a", Weight: 1},
 		{Kind: Leaf, Leaf: "b", Weight: 1},
 	}}
-	area := Rect{Width: MinPaneCols, Height: MinPaneRows}
+	area := Rect{Width: cells.MinWidth, Height: cells.MinHeight}
 
-	_, solveOK := Solve(root, area)
+	_, solveOK := Solve(root, area, cells)
 	require.False(t, solveOK)
 
-	_, _, dividersOK := SolveWithDividers(root, area)
+	_, _, dividersOK := SolveWithDividers(root, area, cells)
 	require.False(t, dividersOK)
 }
 
 func TestDividersNilRoot(t *testing.T) {
 	t.Parallel()
 
-	placements, dividers, ok := SolveWithDividers(nil, Rect{Width: 40, Height: 10})
+	placements, dividers, ok := SolveWithDividers(nil, Rect{Width: 40, Height: 10}, cells)
 	require.False(t, ok)
 	require.Nil(t, placements)
 	require.Nil(t, dividers)
