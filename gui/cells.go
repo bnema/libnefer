@@ -30,11 +30,13 @@ const (
 	CellStrikethrough = layout.CellStrikethrough
 )
 
-// CellCursor is a cursor painted over the cells of a CellGrid.
+// CellCursor is a cursor painted over the cells of a CellGrid. Set Width to 2 on
+// a wide character, so that an underline or outline covers both of its cells; 0
+// means 1.
 type CellCursor = ui.CellCursor
 
 // CellCursorShape is the shape of a CellCursor. For a block cursor, swap the
-// colors of its cell instead.
+// colors of its cell instead, or of both cells of a wide character.
 type CellCursorShape = ui.CellCursorShape
 
 // Cell cursor shapes.

@@ -43,7 +43,7 @@ r.Released(buffer) // when out.ReleaseFD becomes readable
 
 ## Hosting on a Wayland surface
 
-`bnema.dev/libnefer/gui/host` (package name `host`) hosts a `Renderer` on a `wayland` surface: it builds the renderer from dmabuf feedback, presents on frame callbacks, releases buffers and forwards input, the cursor and the input region. It is the only package here that imports `wayland`; programs that do not import it build without any Wayland code. The loop runs on one owner goroutine:
+`bnema.dev/libnefer/gui/host` (package name `host`) hosts a `Renderer` on a `wayland` surface: it builds the renderer from dmabuf feedback, presents on frame callbacks, releases buffers and forwards input, the cursor and the input region. Apart from the `mocks` package, it is the only package here that imports `wayland`; programs that do not import it build without any Wayland code. The loop runs on one owner goroutine:
 
 ```go
 conn, err := wayland.Connect(ctx, "")
