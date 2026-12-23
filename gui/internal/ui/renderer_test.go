@@ -375,7 +375,7 @@ func settledRenderer[T any](t *testing.T, model *T, view func(*Frame, *T)) (*Ren
 }
 
 func TestModifierBits(t *testing.T) {
-	// The values match neferclient's, so applications copy the bits as is.
+	// The values match libnefer/wayland's, so applications copy the bits as is.
 	if ModShift != 1 || ModCtrl != 2 || ModAlt != 4 || ModSuper != 8 || ModCapsLock != 16 || ModNumLock != 32 {
 		t.Fatal("modifier bit values changed")
 	}

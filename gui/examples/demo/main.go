@@ -2,8 +2,8 @@
 // a resizable split between the text editor and the properties pane, a
 // sortable 10 000-row files table, light and dark themes) in a Wayland window.
 //
-// NeferGUI draws and neferclient owns the Wayland window. NeferGUI imports no
-// Wayland library; bnema.dev/neferclient/gui hosts the renderer on the
+// NeferGUI draws and libnefer/wayland owns the Wayland window. NeferGUI imports
+// no Wayland library; bnema.dev/libnefer/gui/host hosts the renderer on the
 // window: gui.Surface builds it, presents frames and forwards input, and
 // gui.Router sends each event to it and the rest to this program.
 //
@@ -21,9 +21,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"bnema.dev/neferclient"
-	"bnema.dev/neferclient/gui"
 	"bnema.dev/libnefer/gui"
+	gui "bnema.dev/libnefer/gui/host"
+	"bnema.dev/libnefer/wayland"
 )
 
 //go:embed app.css
@@ -32,7 +32,7 @@ var stylesheet []byte
 // demo handles the events the window's Surface does not take, plus the
 // frame count.
 type demo struct {
-	neferclient.NopHandler // methods this program does not need
+	wayland.NopHandler // methods this program does not need
 
 	s             *gui.Surface[Model]
 	frames, shown int // -frames limit and frames acknowledged so far
@@ -58,7 +58,7 @@ func run(ctx context.Context, frames int) (err error) {
 	}
 	defer func() { _ = os.Remove(styles) }() // a temporary file
 
-	conn, err := neferclient.Connect(ctx, "") // WAYLAND_DISPLAY
+	conn, err := wayland.Connect(ctx, "") // WAYLAND_DISPLAY
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
@@ -124,7 +124,7 @@ func writeStyles() (string, error) {
 
 // Frame runs after the window's Surface saw the frame callback: with -frames
 // it asks for the next frame until the limit.
-func (d *demo) Frame(neferclient.SurfaceID) {
+func (d *demo) Frame(wayland.SurfaceID) {
 	d.shown++
 	if d.frames > 0 {
 		if d.shown >= d.frames {
@@ -135,7 +135,7 @@ func (d *demo) Frame(neferclient.SurfaceID) {
 	}
 }
 
-func (d *demo) Closed(neferclient.SurfaceID) { d.done = true }
+func (d *demo) Closed(wayland.SurfaceID) { d.done = true }
 
 func (d *demo) Error(err error) {
 	if d.err == nil {

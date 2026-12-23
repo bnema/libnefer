@@ -1,7 +1,7 @@
 // Package nefergui is a pure-Go immediate-mode GUI renderer styled with a
 // bounded CSS dialect (see docs/css.md). It draws with Vulkan into DMA-BUF
 // buffers and imports no Wayland library: the application owns the Wayland
-// client (for example with bnema.dev/neferclient) and feeds events to a
+// client (for example with bnema.dev/libnefer/wayland) and feeds events to a
 // Renderer.
 //
 // A view function builds each frame from a Frame; Frame and its Node handles

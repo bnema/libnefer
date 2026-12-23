@@ -22,6 +22,23 @@ packages:
       filename: '{{.InterfaceName}}_mock_test.go'
     interfaces:
       LazySource:
+  # Seams of the Wayland host: same-package mocks in test files.
+  bnema.dev/libnefer/gui/host:
+    config:
+      dir: host
+      pkgname: gui
+      filename: '{{.InterfaceName | snakecase}}_mock_test.go'
+    interfaces:
+      wlSurface:
+      fdWatcher:
+      cursorSetter:
+      clipboardSeat:
+      renderer:
+      Hosted:
+        config:
+          dir: mocks
+          pkgname: guimocks
+          filename: hosted_mock.go
   # Editor ports: same-package mocks in test files.
   bnema.dev/libnefer/gui/internal/edit:
     config:

@@ -9,7 +9,7 @@ import (
 
 // ExampleRenderer shows the shape of a client loop. The Wayland side (display
 // connection, linux-dmabuf feedback, buffer import, event dispatch) belongs to
-// the application, for instance through bnema.dev/neferclient; it is
+// the application, for instance through bnema.dev/libnefer/wayland; it is
 // elided here. The example needs a GPU and a compositor, so it is compiled but
 // not run by go test.
 func ExampleRenderer() {

@@ -6,13 +6,12 @@ go 1.27
 replace bnema.dev/libnefer/gui => ../
 
 require (
-	bnema.dev/libnefer/gui v0.18.5
-	bnema.dev/neferclient v0.9.0
+	bnema.dev/libnefer/gui v0.0.0-00010101000000-000000000000
+	bnema.dev/libnefer/wayland v0.11.0
 )
 
 require (
 	bnema.dev/go-wayland-bindings v0.2.0 // indirect
-	bnema.dev/nefergui v0.18.5 // indirect
 	bnema.dev/purego v0.13.0-bnema.4 // indirect
 	bnema.dev/purego-vulkan v0.8.0 // indirect
 	bnema.dev/purego-xkbcommon v0.3.0 // indirect
