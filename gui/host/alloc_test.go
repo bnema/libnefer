@@ -74,7 +74,7 @@ func heapByStack() map[string]int64 {
 // throughMock reports a stack that passes through testify or a generated mock.
 func throughMock(stack string) bool {
 	return strings.Contains(stack, "github.com/stretchr/testify") ||
-		strings.Contains(stack, "gui/host.(*mock") ||
+		strings.Contains(stack, "libnefer/gui/host.(*mock") ||
 		strings.Contains(stack, "bnema.dev/libnefer/wayland/mocks") ||
 		strings.Contains(stack, "bnema.dev/libnefer/gui/mocks")
 }

@@ -145,7 +145,7 @@ func TestAllocRouter(t *testing.T) {
 	pev := &wayland.PointerEvent{Surface: 2, Kind: wayland.PointerMotion}
 	other := &wayland.PointerEvent{Surface: 9, Kind: wayland.PointerMotion}
 	kev := &wayland.KeyEvent{Surface: 2, Keysym: 0x61}
-	assertNoAllocs(t, "router events", "gui.(*Router)", func() {
+	assertNoAllocs(t, "router events", "libnefer/gui/host.(*Router)", func() {
 		r.Frame(2)
 		r.Pointer(pev)
 		r.Pointer(other)

@@ -521,7 +521,7 @@ func TestAllocSurface(t *testing.T) {
 			func() { h.s.FDReady(watch) }},
 	}
 	for _, c := range cases {
-		assertNoAllocs(t, c.name, "gui.(*Surface[", c.run)
+		assertNoAllocs(t, c.name, "libnefer/gui/host.(*Surface[", c.run)
 	}
 	require.NoError(t, h.s.Draw())
 }
