@@ -334,7 +334,7 @@ The port mocks in `internal/mocks` are generated with mockery:
 
 ```sh
 make mocks
-make check   # vet, staticcheck, tests, mock and fake checks
+make check   # format, vet, staticcheck, tests, fake, mock and allocation checks
 make race
 ```
 

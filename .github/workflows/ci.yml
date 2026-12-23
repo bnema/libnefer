@@ -13,18 +13,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Select the modules to check
+        run: |
+          # GITHUB_BASE_REF is only set on merge requests; a push checks everything.
+          modules=$(scripts/affected-modules.sh ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"})
+          echo "modules to check: ${modules:-none}"
+          echo "CI_MODULES=$modules" >> "$GITHUB_ENV"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: env.CI_MODULES != ''
         with:
           go-version-file: go.mod
-      - run: |
+      - if: env.CI_MODULES != ''
+        run: |
           go install github.com/vektra/mockery/v3@v3.9.2
           go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - run: make check
-      - run: make race
-      - run: make cross
-      - name: go.mod and go.sum must be tidy
+      - if: env.CI_MODULES != ''
+        run: make check MODULES="$CI_MODULES"
+      - if: env.CI_MODULES != ''
+        run: make race MODULES="$CI_MODULES"
+      - name: Cross-build mux
+        if: env.CI_MODULES != ''
         run: |
-          for m in . ai mux; do
+          case " $CI_MODULES " in
+            *" mux "*) make cross ;;
+          esac
+      - name: go.mod and go.sum must be tidy
+        if: env.CI_MODULES != ''
+        run: |
+          for m in $CI_MODULES; do
             (cd "$m" && go mod tidy -diff) || exit 1
           done

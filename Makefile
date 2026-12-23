@@ -1,8 +1,10 @@
-.PHONY: test race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check e2e
+.PHONY: test race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check e2e print-modules
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
 MODULES ?= . ai mux
+# The e2e-tagged files are in the root module.
+ROOT := $(filter .,$(MODULES))
 
 test:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test ./...) || exit 1; done
@@ -12,7 +14,7 @@ race:
 
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
-	go vet -tags e2e ./...
+	$(if $(ROOT),go vet -tags e2e ./...)
 
 # mux also supports macOS and arm64, which CI has no runner for.
 cross:
@@ -22,7 +24,7 @@ cross:
 
 lint:
 	@for m in $(MODULES); do (cd $$m && staticcheck ./...) || exit 1; done
-	staticcheck -tags e2e ./...
+	$(if $(ROOT),staticcheck -tags e2e ./...)
 
 # mockery v3 errors out when no packages are configured; skip those modules.
 mocks:
@@ -59,6 +61,10 @@ fmt-check:
 	[ -z "$$out" ] || { printf 'unformatted Go files:\n%s\n' "$$out" >&2; exit 1; }
 
 check: fmt-check vet lint test fakes-check mocks-check perf-check
+
+# For scripts/affected-modules.sh.
+print-modules:
+	@echo $(MODULES)
 
 # Needs neferwl (or NEFERWL_BIN), foot, nvim and a Vulkan device; not part of check.
 e2e:
