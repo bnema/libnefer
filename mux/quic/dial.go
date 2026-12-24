@@ -257,8 +257,8 @@ func resolveAddrs(ctx context.Context, addr string) ([]*net.UDPAddr, error) {
 	if err != nil || portNum <= 0 || portNum > 65535 {
 		return nil, fmt.Errorf("quic: invalid dial port %q", port)
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return []*net.UDPAddr{{IP: ip, Port: portNum}}, nil
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []*net.UDPAddr{udpAddr(ip, portNum)}, nil
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
@@ -272,10 +272,15 @@ func resolveAddrs(ctx context.Context, addr string) ([]*net.UDPAddr, error) {
 			continue
 		}
 		seen[ip] = struct{}{}
-		addrs = append(addrs, &net.UDPAddr{IP: net.IP(ip.AsSlice()), Port: portNum})
+		addrs = append(addrs, udpAddr(ip, portNum))
 	}
 	if len(addrs) == 0 {
 		return nil, fmt.Errorf("quic: no addresses for host %q", host)
 	}
 	return addrs, nil
+}
+
+// udpAddr keeps the zone of ip, which a link-local address needs.
+func udpAddr(ip netip.Addr, port int) *net.UDPAddr {
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), uint16(port)))
 }

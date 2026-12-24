@@ -131,6 +131,11 @@ func TestQUICResolveAddrsExpandsLiteralsAndHonorsContext(t *testing.T) {
 	require.Len(t, addrs, 1)
 	require.True(t, addrs[0].IP.Equal(net.ParseIP("::1")))
 
+	addrs, err = resolveAddrs(context.Background(), "[fe80::1%lo]:4433")
+	require.NoError(t, err)
+	require.Len(t, addrs, 1)
+	require.Equal(t, "[fe80::1%lo]:4433", addrs[0].String())
+
 	_, err = resolveAddrs(context.Background(), "127.0.0.1:notaport")
 	require.Error(t, err)
 
