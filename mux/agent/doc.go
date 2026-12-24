@@ -8,8 +8,8 @@
 // [Pane] follows one pane. Tell it about output with [Pane.Output], call
 // [Pane.Scan] once [Pane.Deadline] is reached, and give what each [Step] asks
 // for: the foreground process group, the arguments of its leader, the rows of
-// the screen. A scan reports state transitions and completed turns in its
-// [Update]. Whether a completed turn was seen is the caller's business.
+// the screen. The finished step reports state transitions and completed turns
+// in its [Update]. [Pane.Cancel] drops a scan the caller cannot answer. Whether a completed turn was seen is the caller's business.
 //
 // A Deadline exists only after output, or while a decision is pending: an idle
 // hold or the startup grace. The lifetimes of an identification

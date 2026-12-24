@@ -17,6 +17,8 @@ const (
 	NoneRecheckFirst = time.Second
 	// NoneRecheckMax is the longest "no agent" stays valid.
 	NoneRecheckMax = 8 * AgentRecheck
+	// CancelDelay is how long after [Pane.Cancel] the scan is due again.
+	CancelDelay = time.Second
 )
 
 // Need is what a [Pane] asks its caller for next in a scan.
@@ -38,7 +40,10 @@ type Step struct {
 	Need Need
 	// Group is the foreground process group to describe, for NeedProcess.
 	Group int
-	// Update is the outcome of the scan. It is set on the step that ends it.
+	// Finished reports that this step ends a scan. The zero Step, returned
+	// when no scan is due and for a call that was not asked for, does not.
+	Finished bool
+	// Update is the outcome of the scan. It is set on the finished step.
 	// Schedule with [Pane.Deadline], which also counts pending output, rather
 	// than with Update.Deadline.
 	Update Update
@@ -48,10 +53,10 @@ type Step struct {
 // has to read, and what changed. The zero value is ready to use; replace it
 // with the zero value to forget the pane. It is not safe for concurrent use.
 //
-// A scan starts with [Pane.Scan] and goes on as long as the returned Step
-// asks for something. A call the last Step did not ask for does nothing. A
-// scan left unfinished is lost, with its deadline: a caller that cannot answer
-// because the pane is gone replaces the Pane with the zero value.
+// A scan starts with [Pane.Scan] and goes on until a Step is Finished. Only
+// one runs at a time, and a call the last Step did not ask for does nothing. A
+// caller that cannot answer calls [Pane.Cancel]. One whose pane is gone
+// replaces the Pane with the zero value.
 type Pane struct {
 	tracker   Tracker
 	extractor Extractor
@@ -62,6 +67,8 @@ type Pane struct {
 	lastOutput  time.Time
 	// deadline is the tracker's pending decision time.
 	deadline time.Time
+	// retryAt, when set, is when a cancelled scan is due again.
+	retryAt time.Time
 
 	// The scan in progress.
 	need      Need
@@ -77,7 +84,8 @@ type Pane struct {
 	noneRetry  time.Duration
 	missed     bool
 
-	identified Update
+	// unreported is the change of agent no finished scan has reported yet.
+	unreported Update
 
 	// titleAtIdentify is the title seen when the agent was identified; the
 	// title counts as agent-set once it differs.
@@ -104,25 +112,48 @@ func (p *Pane) Output(now time.Time) {
 }
 
 // Deadline returns when the next scan is due, or the zero time when only new
-// output can make one due.
+// output can make one due, and while a scan is unfinished.
 func (p *Pane) Deadline() time.Time {
+	if p.need != NeedNothing {
+		return time.Time{}
+	}
+	if !p.retryAt.IsZero() {
+		return p.retryAt
+	}
 	if p.pending {
 		return minTime(p.lastOutput.Add(OutputQuiet), p.firstOutput.Add(OutputMaxLatency))
 	}
 	return p.deadline
 }
 
-// Scan starts a scan when one is due at now. Output recorded after it, even
-// during the scan, makes a new scan due.
+// Scan starts a scan when one is due at now, and otherwise returns the zero
+// Step. Output recorded after it, even during the scan, makes a new scan due
+// once this one ends.
 func (p *Pane) Scan(now time.Time) Step {
 	at := p.Deadline()
 	if at.IsZero() || now.Before(at) {
 		return Step{}
 	}
 	p.pending = false
-	p.deadline = time.Time{}
+	p.retryAt = time.Time{}
 	p.now = now
 	return p.ask(NeedForeground)
+}
+
+// Cancel drops the unfinished scan, if any, because what it asks for cannot be
+// read. A scan is due again [CancelDelay] after now, or at the time of a
+// pending decision when that comes first, and new output does not bring it
+// forward. A change of agent already found is reported by the next finished
+// scan.
+func (p *Pane) Cancel(now time.Time) {
+	if p.need == NeedNothing {
+		return
+	}
+	p.need = NeedNothing
+	p.retryAt = now.Add(CancelDelay)
+	if p.deadline.After(now) {
+		p.retryAt = minTime(p.retryAt, p.deadline)
+	}
 }
 
 // Foreground gives the foreground process group of the pane's terminal, or 0
@@ -156,11 +187,11 @@ func (p *Pane) Foreground(group, shellGroup int) Step {
 	return step
 }
 
-// Process describes the leader of the process group asked for, or another
+// Process describes the leader of group, the one asked for, or another
 // member when the leader is gone, as for [Identify]: its arguments or, only
 // when they cannot be read, its name. Pass nil and "" when neither can.
-func (p *Pane) Process(argv []string, comm string) Step {
-	if p.need != NeedProcess {
+func (p *Pane) Process(group int, argv []string, comm string) Step {
+	if p.need != NeedProcess || group != p.group {
 		return Step{}
 	}
 	if len(argv) == 0 && comm == "" && !p.missed {
@@ -205,7 +236,7 @@ func (p *Pane) Screen(title string) Step {
 	} else {
 		observed = p.tracker.Tick(p.now)
 	}
-	return p.finish(mergeUpdates(p.identified, observed))
+	return p.finish(observed)
 }
 
 func (p *Pane) ask(need Need) Step {
@@ -221,18 +252,22 @@ func (p *Pane) identify(a Kind) Step {
 		p.titleKnown = false
 		p.titleFromAgent = false
 	}
+	if u.AgentChanged && !p.unreported.AgentChanged {
+		p.unreported = u
+	}
 	if a == None {
 		return p.finish(u)
 	}
-	p.identified = u
 	p.extractor.Reset()
 	return p.ask(NeedScreen)
 }
 
 func (p *Pane) finish(u Update) Step {
+	u = mergeUpdates(p.unreported, u)
+	p.unreported = Update{}
 	p.need = NeedNothing
 	p.deadline = u.Deadline
-	return Step{Update: u}
+	return Step{Finished: true, Update: u}
 }
 
 // mergeUpdates folds an identification and the observation that followed it

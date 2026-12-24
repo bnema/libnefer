@@ -130,12 +130,12 @@ func TestPaneSteadyScanAllocs(t *testing.T) {
 		p.Output(now)
 		now = now.Add(OutputQuiet)
 		step := p.Scan(now)
-		for step.Need != NeedNothing {
+		for !step.Finished {
 			switch step.Need {
 			case NeedForeground:
 				step = p.Foreground(2, 1)
 			case NeedProcess:
-				step = p.Process(argv, "")
+				step = p.Process(step.Group, argv, "")
 			case NeedScreen:
 				for _, row := range rows {
 					p.Rows().BeginRow()

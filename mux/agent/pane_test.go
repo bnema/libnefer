@@ -45,7 +45,7 @@ func (term *terminal) scan(p *Pane, now time.Time) Update {
 			step = p.Foreground(term.group, shellGroup)
 		case NeedProcess:
 			term.processes++
-			step = p.Process(term.argv, term.comm)
+			step = p.Process(step.Group, term.argv, term.comm)
 		case NeedScreen:
 			term.screens++
 			for _, row := range term.rows {
@@ -103,7 +103,9 @@ func TestPaneOutputDuringScanIsNotLost(t *testing.T) {
 func TestPaneIgnoresUnaskedCalls(t *testing.T) {
 	var p Pane
 	assert.Equal(t, Step{}, p.Foreground(jobGroup, shellGroup))
-	assert.Equal(t, Step{}, p.Process([]string{"claude"}, ""))
+	assert.Equal(t, Step{}, p.Process(jobGroup, []string{"claude"}, ""))
+	p.Cancel(at(0))
+	assert.True(t, p.Deadline().IsZero())
 	assert.Equal(t, Step{}, p.Screen(""))
 	assert.Equal(t, None, p.Agent())
 }
@@ -253,6 +255,98 @@ func TestPaneStartupGrace(t *testing.T) {
 	term.scan(&p, grace)
 	assert.Equal(t, Idle, p.State())
 	assert.True(t, p.Deadline().IsZero())
+}
+
+func TestPaneOneScanAtATime(t *testing.T) {
+	var p Pane
+	p.Output(at(0))
+	require.Equal(t, NeedForeground, p.Scan(at(40*ms)).Need)
+	step := p.Foreground(jobGroup, shellGroup)
+	require.Equal(t, Step{Need: NeedProcess, Group: jobGroup}, step)
+
+	p.Output(at(50 * ms))
+	assert.True(t, p.Deadline().IsZero())
+	assert.Equal(t, Step{}, p.Scan(at(time.Second)))
+	assert.Equal(t, Step{}, p.Process(jobGroup+1, []string{"codex"}, ""), "an answer about another group")
+
+	require.Equal(t, NeedScreen, p.Process(jobGroup, []string{"claude"}, "").Need)
+	assert.True(t, p.Screen("").Finished)
+	assert.Equal(t, Claude, p.Agent())
+	assert.Equal(t, at(90*ms), p.Deadline(), "the output is kept")
+}
+
+func TestPaneCancelledScanIsDueLater(t *testing.T) {
+	var p Pane
+	p.Output(at(0))
+	p.Scan(at(40 * ms))
+	p.Foreground(jobGroup, shellGroup)
+	p.Cancel(at(50 * ms))
+
+	due := at(50*ms + CancelDelay)
+	require.Equal(t, due, p.Deadline())
+	assert.Equal(t, Step{}, p.Process(jobGroup, []string{"claude"}, ""), "a late answer")
+	p.Output(at(60 * ms))
+	assert.Equal(t, due, p.Deadline(), "output does not bring it forward")
+	assert.Equal(t, Step{}, p.Scan(due.Add(-ms)))
+	term := claudeTerminal(paneWorking)
+	assert.Equal(t, Working, term.scan(&p, due).To)
+	assert.True(t, p.Deadline().IsZero())
+}
+
+// cancelAtScreen abandons the scan due at now once it asks for the screen.
+func cancelAtScreen(t *testing.T, p *Pane, group int, argv string, now time.Time) {
+	t.Helper()
+	step := p.Scan(now)
+	require.Equal(t, NeedForeground, step.Need)
+	step = p.Foreground(group, shellGroup)
+	if step.Need == NeedProcess {
+		step = p.Process(step.Group, []string{argv}, "")
+	}
+	require.Equal(t, NeedScreen, step.Need)
+	p.Cancel(now)
+}
+
+func TestPaneCancelKeepsIdentification(t *testing.T) {
+	var p Pane
+	p.Output(at(0))
+	cancelAtScreen(t, &p, jobGroup, "claude", at(40*ms))
+
+	term := claudeTerminal(paneWorking)
+	u := term.scan(&p, p.Deadline())
+	assert.True(t, u.AgentChanged)
+	assert.Equal(t, Claude, u.Agent)
+	assert.Equal(t, Working, u.To)
+	assert.False(t, term.print(&p, at(2*time.Second)).AgentChanged, "reported once")
+}
+
+func TestPaneCancelAtEndOfIdleHold(t *testing.T) {
+	var p Pane
+	term := claudeTerminal(paneWorking)
+	term.print(&p, at(0))
+	term.rows = paneIdle
+	term.print(&p, at(3*time.Second))
+	hold := p.Deadline()
+	require.False(t, hold.IsZero())
+
+	cancelAtScreen(t, &p, jobGroup, "claude", hold)
+	require.Equal(t, hold.Add(CancelDelay), p.Deadline())
+	u := term.scan(&p, p.Deadline())
+	assert.Equal(t, Idle, u.To)
+	assert.True(t, u.Done)
+}
+
+func TestPaneCancelKeepsDecisionDeadline(t *testing.T) {
+	var p Pane
+	term := claudeTerminal(paneWorking)
+	term.print(&p, at(0))
+	term.rows = paneIdle
+	term.print(&p, at(3*time.Second))
+	hold := p.Deadline()
+
+	p.Output(at(3*time.Second + 100*ms))
+	cancelAtScreen(t, &p, jobGroup, "claude", at(3*time.Second+140*ms))
+	require.Equal(t, hold, p.Deadline())
+	assert.True(t, term.scan(&p, hold).Done)
 }
 
 // TestPaneRandom compares the deadline after output and the process reads

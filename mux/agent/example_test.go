@@ -16,12 +16,12 @@ func ExamplePane() {
 	now = pane.Deadline()
 
 	step := pane.Scan(now)
-	for step.Need != agent.NeedNothing {
+	for !step.Finished {
 		switch step.Need {
 		case agent.NeedForeground:
 			step = pane.Foreground(200, 100) // the terminal's group, the shell's
 		case agent.NeedProcess:
-			step = pane.Process([]string{"claude"}, "")
+			step = pane.Process(step.Group, []string{"claude"}, "")
 		case agent.NeedScreen:
 			rows := pane.Rows()
 			start, end := agent.Window(len(screen), func(y int) bool { return screen[y] == "" })
