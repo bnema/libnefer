@@ -45,7 +45,12 @@ func RemoteCommand(target string, o CommandOptions, argv ...string) Command {
 	return Command{Path: "ssh", Args: append(args, "--", target, strings.Join(words, " "))}
 }
 
-// shellQuote quotes s as one word of a POSIX shell.
+// quoteEscaper leaves the single quotes around a quote or a backslash, which is
+// then escaped. fish, unlike POSIX shells, reads a backslash inside single
+// quotes as an escape, so none may stay there.
+var quoteEscaper = strings.NewReplacer(`'`, `'\''`, `\`, `'\\'`)
+
+// shellQuote quotes s as one word of a POSIX shell or of fish.
 func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+	return "'" + quoteEscaper.Replace(s) + "'"
 }
