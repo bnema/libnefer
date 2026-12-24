@@ -125,7 +125,7 @@ func TestImageNumberFallsBackToOlderImage(t *testing.T) {
 		if got, err := send(s, "a=p,I=9", ""); got != want {
 			t.Fatalf("put = %q, %v; want %q", got, err, want)
 		}
-		mustSend(t, s, "a=d,d=I,I=9", "")
+		mustSend(t, s, "a=d,d=N,I=9", "")
 	}
 	if _, err := send(s, "a=p,I=9", ""); err == nil {
 		t.Fatal("put of a deleted image number succeeded")
@@ -288,5 +288,40 @@ func TestZeroRelativeKeysAreAccepted(t *testing.T) {
 	mustSend(t, s, "a=T,i=1,f=32,s=1,v=1,P=0,H=0,V=0", rgba(1))
 	if got := scene.Usage().Placements; got != 1 {
 		t.Fatalf("placements = %d", got)
+	}
+}
+
+// d=n and d=N select the newest image with the number I; d=i and d=I select by
+// the i key alone.
+func TestDeleteByImageNumber(t *testing.T) {
+	for _, tt := range []struct {
+		keys               string
+		assets, placements uint64
+	}{
+		{"d=n,I=9", 2, 1},
+		{"d=N,I=9", 1, 1},
+		{"d=n,I=9,p=2", 2, 2},
+		{"d=N,I=9,p=2", 2, 2},
+		{"d=n,I=9,p=7", 2, 3},
+		{"d=N,I=9,p=7", 2, 3},
+		{"d=n,I=4", 2, 3},
+		{"d=n,i=2", 2, 3},
+		{"d=N,i=2", 2, 3},
+		{"d=i,I=9", 2, 3},
+		{"d=I,I=9", 2, 3},
+	} {
+		t.Run(tt.keys, func(t *testing.T) {
+			scene := graphics.NewScene(graphics.Limits{})
+			s := NewSession(scene)
+			mustSend(t, s, "a=t,I=9,f=32,s=1,v=1", rgba(1))
+			mustSend(t, s, "a=t,I=9,f=32,s=1,v=1", rgba(1))
+			for _, put := range []string{"i=1,p=1", "i=2,p=1", "i=2,p=2"} {
+				mustSend(t, s, "a=p,"+put, "")
+			}
+			_, _ = send(s, "a=d,"+tt.keys, "")
+			if got := scene.Usage(); got.Assets != tt.assets || got.Placements != tt.placements {
+				t.Fatalf("usage = %#v", got)
+			}
+		})
 	}
 }

@@ -171,8 +171,13 @@ const (
 type DeleteTarget byte
 
 const (
-	DeleteImage       DeleteTarget = 'i'
+	DeleteImage DeleteTarget = 'i'
+	// DeleteImageNumber is d=I, which despite its name selects by image ID
+	// and also frees the data. DeleteNumber and DeleteNumberData select by
+	// image number.
 	DeleteImageNumber DeleteTarget = 'I'
+	DeleteNumber      DeleteTarget = 'n'
+	DeleteNumberData  DeleteTarget = 'N'
 	DeleteCell        DeleteTarget = 'p'
 	DeleteAll         DeleteTarget = 'a'
 	DeleteAllImages   DeleteTarget = 'A'

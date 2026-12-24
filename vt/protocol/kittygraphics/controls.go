@@ -121,7 +121,7 @@ func parseControl(c *Controls, key byte, value []byte) error {
 		}
 		d := DeleteTarget(value[0])
 		switch d {
-		case DeleteImage, DeleteImageNumber, DeleteCell, DeleteAll, DeleteAllImages, DeleteCellAll:
+		case DeleteImage, DeleteImageNumber, DeleteNumber, DeleteNumberData, DeleteCell, DeleteAll, DeleteAllImages, DeleteCellAll:
 			c.Delete, c.HasDelete = d, true
 		default:
 			return fmt.Errorf("%w: d=%q", ErrInvalidCommand, value)

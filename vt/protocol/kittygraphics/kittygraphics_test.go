@@ -551,7 +551,7 @@ func TestDeleteSelectedImagePlacementsAndImageNumberNamespace(t *testing.T) {
 	if got := scene.Usage(); got.Assets != 2 || got.Placements != 1 {
 		t.Fatalf("selected delete affected unrelated scene state: %#v", got)
 	}
-	if _, err := session.Feed(apc("a=d,d=I,I=7,q=2", "")); err != nil {
+	if _, err := session.Feed(apc("a=d,d=N,I=7,q=2", "")); err != nil {
 		t.Fatal(err)
 	}
 	if got := scene.Usage(); got.Assets != 1 || got.Placements != 0 {

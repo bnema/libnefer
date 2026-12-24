@@ -978,10 +978,10 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 	if !c.HasDelete {
 		target = DeleteAll
 	}
-	id, asset, selected := s.resolveImage(c)
 	responseID := responseImageID(c)
 	switch target {
-	case DeleteImage:
+	case DeleteImage, DeleteNumber:
+		id, asset, selected := s.deleteSelection(c, target == DeleteNumber)
 		if !selected || s.scene == nil {
 			return s.failure(c, responseID, ErrImageNotFound)
 		}
@@ -993,7 +993,8 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 			return s.failure(c, id, err)
 		}
 		return s.success(c, id), &Mutation{Kind: MutationDeletePlacements, ImageID: id, AssetID: asset}, nil
-	case DeleteImageNumber:
+	case DeleteImageNumber, DeleteNumberData:
+		id, asset, selected := s.deleteSelection(c, target == DeleteNumberData)
 		if !selected {
 			return s.failure(c, responseID, ErrImageNotFound)
 		}
@@ -1001,7 +1002,11 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 			return s.failure(c, id, ErrNoScene)
 		}
 		if c.HasPlacementID && c.PlacementID != 0 {
-			if err := s.removePlacements([]placementKey{{imageID: id, placementID: c.PlacementID}}); err != nil {
+			key := placementKey{imageID: id, placementID: c.PlacementID}
+			if _, ok := s.placements[key]; !ok {
+				return s.success(c, id), nil, nil
+			}
+			if err := s.removePlacements([]placementKey{key}); err != nil {
 				return s.failure(c, id, err)
 			}
 			// The data stays while another placement still shows it.
@@ -1046,6 +1051,17 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 	default:
 		return s.failure(c, responseID, ErrUnsupported)
 	}
+}
+
+// deleteSelection finds the image a delete names: by the I key alone when
+// byNumber is set, else by the i key alone.
+func (s *Session) deleteSelection(c Controls, byNumber bool) (uint64, graphics.AssetID, bool) {
+	if byNumber {
+		c.HasImageID = false
+	} else {
+		c.HasImageNumber = false
+	}
+	return s.resolveImage(c)
 }
 
 func (s *Session) placementKeysForAsset(asset graphics.AssetID) []placementKey {
