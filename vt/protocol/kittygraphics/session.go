@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"fmt"
+	"image/color"
 	"image/png"
 	"io"
 	"math"
@@ -583,9 +584,8 @@ func (s *Session) commitUpload(value upload, display bool) ([][]byte, *Mutation,
 			if persistent {
 				delete(s.images, value.imageID)
 			}
-			if value.controls.HasImageNumber {
-				s.dropImageNumbers()
-			}
+			// Also without I: an image sent again by id had kept its number.
+			s.dropImageNumbers()
 			delete(s.children, childID)
 			failureResponses, _, failureErr := s.failure(value.controls, value.imageID, placeErr)
 			return failureResponses, nil, failureErr
@@ -651,7 +651,11 @@ func imageGeometry(data []byte, format Format, c Controls, limits Limits) (int64
 			return 0, 0, ErrPayloadTooLarge
 		}
 		pixels, ok := checkedProduct(uint64(config.Width), uint64(config.Height))
-		decodedBytes, bytesOK := checkedProduct(pixels, 4)
+		depth := uint64(4)
+		if config.ColorModel == color.NRGBA64Model || config.ColorModel == color.RGBA64Model {
+			depth = 8 // the decoder keeps 16 bits per channel
+		}
+		decodedBytes, bytesOK := checkedProduct(pixels, depth)
 		if !ok || !bytesOK || pixels > limits.MaxDecodedPixels || decodedBytes > limits.MaxDecodedBytes {
 			return 0, 0, ErrPayloadTooLarge
 		}
