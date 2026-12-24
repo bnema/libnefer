@@ -2,7 +2,7 @@
 
 Building blocks for terminal multiplexers in Go: pane layout, programs on a
 pseudo-terminal, and private connections between local processes or to another
-machine. It draws nothing and does not interpret terminal output.
+machine. It draws nothing and does not interpret escape sequences.
 
 ```sh
 go get bnema.dev/libnefer/mux
@@ -13,6 +13,7 @@ Requires Go 1.27.
 | Package | What it does |
 |---|---|
 | `layout` | Tree of splits and stacks: solve positions, split, stack, resize, move and focus panes |
+| `agent` | Tell from a pane's process and screen whether an agent CLI is working, blocked or idle |
 | `pty` | Run a program on a pseudo-terminal, resize it, hang up its process group |
 | `unixsock` | Unix sockets for one user: private files, safe recovery of stale sockets, kernel check of the peer |
 | `ssh` | Messages with a remote command through the OpenSSH client |
@@ -40,6 +41,13 @@ placements, ok := layout.Solve(tree.Root, area, pixels)
 
 A pane is only an ID, so one tree can hold panes that live on different machines.
 An operation that fails leaves the tree unchanged.
+
+## Follow an agent CLI
+
+`agent` knows Claude Code, Codex, opencode and zut. It reads the arguments of the
+foreground process and the last 16 rows of the screen, which you give it: it
+starts nothing and reads no clock. An agent is working, blocked on the user, or
+idle, and a turn that lasted 2 s or more ends with `Done`.
 
 ## Run a program
 
