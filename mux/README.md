@@ -152,7 +152,8 @@ matters, have the peer answer.
 
 `quic.Conn` returns `io.EOF` when the peer closed the connection between two
 messages, `io.ErrUnexpectedEOF` when a message was cut, and `quic.ErrLost` after a
-timeout or a network failure.
+timeout or a network failure. `Dial` cannot tell that the server refused the
+client: the first `Recv` does, with `quic.ErrRefused`.
 
 Your application keeps these responsibilities:
 

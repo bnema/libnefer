@@ -10,6 +10,8 @@ import (
 
 	quicgo "github.com/quic-go/quic-go"
 	"github.com/stretchr/testify/require"
+
+	"bnema.dev/libnefer/mux/frame"
 )
 
 const peerText = "\x1b[31mpeer text"
@@ -79,12 +81,56 @@ func TestRecvReportsMessageCutByClose(t *testing.T) {
 		if _, err := io.ReadFull(&server.reader, make([]byte, 4+2)); err != nil {
 			return nil, err
 		}
-		if err := client.conn.CloseWithError(codeReset, peerText); err != nil {
+		if err := client.conn.CloseWithError(codeClosed, peerText); err != nil {
 			return nil, err
 		}
 		return server.framer.Recv()
 	})
 	require.Equal(t, io.ErrUnexpectedEOF, err)
+}
+
+// A refusal is not an orderly end, even inside a message.
+// real I/O: opens real QUIC UDP sockets.
+func TestRefusedConnection(t *testing.T) {
+	for name, start := range map[string]string{"between messages": "", "inside a message": "\x00\x00"} {
+		t.Run(name, func(t *testing.T) {
+			server, client := dialTestPair(t, 1)
+			_, err := server.stream.Write([]byte(start))
+			require.NoError(t, err)
+			require.NoError(t, server.conn.CloseWithError(codeReset, peerText))
+			<-client.conn.Context().Done()
+			_, err = client.Recv()
+			require.Equal(t, ErrRefused, err)
+			require.Equal(t, ErrRefused, client.Send([]byte("x")))
+
+			require.NoError(t, client.Close())
+			_, err = client.Recv()
+			require.Equal(t, io.EOF, err)
+			require.Equal(t, frame.ErrClosed, client.Send([]byte("x")))
+		})
+	}
+}
+
+// Every way a server turns a client away reads as a refusal.
+// real I/O: opens real QUIC UDP sockets.
+func TestServerRefusalsReadAsRefused(t *testing.T) {
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
+	defer cancel()
+	accepted := acceptAsync(server, ctx)
+	wrong := readiness
+	wrong.Token = goldenToken
+	denied, err := Dial(ctx, dialTestAddr(t, readiness), wrong, testConfig, testDeadline)
+	require.NoError(t, err)
+	defer func() { _ = denied.Close() }()
+	require.Equal(t, ErrRefused, awaitReadError(t, denied))
+
+	evicted := dialSilent(t, ctx, server, readiness)
+	last := dialSilent(t, ctx, server, readiness)
+	require.Equal(t, ErrRefused, awaitReadError(t, evicted))
+	require.NoError(t, server.Close())
+	require.Equal(t, ErrRefused, awaitReadError(t, last))
+	require.ErrorIs(t, (<-accepted).err, net.ErrClosed)
 }
 
 // real I/O: opens real QUIC UDP sockets.

@@ -399,7 +399,8 @@ func (s *Server) Close() error {
 //
 // When no address answers with the right certificate, the error is a *DialError
 // and the credentials were not sent. The server does not confirm them: if it
-// refuses them, Dial succeeds and Recv then fails.
+// refuses the client, Dial usually succeeds and the first Recv then returns
+// ErrRefused.
 func Dial(ctx context.Context, addr string, r Readiness, c Config, timeout time.Duration) (*Conn, error) {
 	record, pin, err := r.decode()
 	if err != nil {

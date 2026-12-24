@@ -35,7 +35,8 @@ import (
 // sends one; a peer that sends many is stalling the reader.
 const maxSkippedProbes = 4
 
-// Application close codes.
+// Application close codes. Peers of other versions send them too: codeReset
+// never follows a normal Close.
 const (
 	codeClosed quicgo.ApplicationErrorCode = 0
 	codeReset  quicgo.ApplicationErrorCode = 1
@@ -47,6 +48,11 @@ const streamCodeClosed quicgo.StreamErrorCode = 0
 // for too long, the network failed or QUIC itself did. The error also wraps the
 // cause.
 var ErrLost = errors.New("quic: connection lost")
+
+// ErrRefused reports a connection that the peer refused instead of closing it: a
+// server does so with wrong or used credentials, or when it has no place or is
+// closed.
+var ErrRefused = errors.New("quic: connection refused by the peer")
 
 var (
 	errProtocol    = errors.New("quic: Config.Protocol is empty")
@@ -222,8 +228,8 @@ func (r *messageReader) Read(p []byte) (int, error) {
 //
 // An empty message is refused with frame.ErrZeroLength, and one above
 // frame.AbsoluteLimit with frame.ErrTooLarge. Send returns frame.ErrClosed after
-// Close, io.EOF once the peer has closed the connection, and ErrLost if the
-// connection was lost.
+// Close, io.EOF once the peer has closed the connection, ErrRefused if the peer
+// refused it, and ErrLost if the connection was lost.
 func (c *Conn) Send(message []byte) error {
 	err := mapError(c.framer.Send(message))
 	if err == io.EOF && c.closing.Load() {
@@ -235,7 +241,8 @@ func (c *Conn) Send(message []byte) error {
 // Recv waits for the next message. The caller owns the returned slice. Recv
 // returns io.EOF after Close, and once the peer has closed the connection
 // between two messages. It returns io.ErrUnexpectedEOF if the peer closed it
-// inside a message, and ErrLost if the connection was lost.
+// inside a message, ErrRefused if the peer refused the connection, and ErrLost if
+// the connection was lost.
 func (c *Conn) Recv() ([]byte, error) {
 	return c.recv(c.framer.Recv)
 }
@@ -339,7 +346,8 @@ func (c *Conn) cancelRead() error {
 }
 
 // mapError turns the end of the connection or stream by either side into
-// io.EOF, and any other failure of the connection into ErrLost.
+// io.EOF, a refusal by the peer into ErrRefused, and any other failure of the
+// connection into ErrLost.
 func mapError(err error) error {
 	switch {
 	case err == nil:
@@ -350,7 +358,13 @@ func mapError(err error) error {
 	}
 	var appErr *quicgo.ApplicationError
 	var streamErr *quicgo.StreamError
-	if errors.As(err, &appErr) || errors.As(err, &streamErr) {
+	if errors.As(err, &appErr) {
+		if appErr.Remote && appErr.ErrorCode == codeReset {
+			return ErrRefused
+		}
+		return io.EOF
+	}
+	if errors.As(err, &streamErr) {
 		return io.EOF
 	}
 	return fmt.Errorf("%w: %w", ErrLost, withoutPeerText(err))
