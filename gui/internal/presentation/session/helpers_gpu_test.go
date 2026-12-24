@@ -14,6 +14,7 @@ import (
 	"bnema.dev/libnefer/gui/internal/css"
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
+	"bnema.dev/purego-vulkan/vulkan"
 	"golang.org/x/sys/unix"
 )
 
@@ -30,6 +31,9 @@ func gpuConfig(t *testing.T) TargetConfig {
 		t.Fatal(err)
 	}
 	cfg := TargetConfig{MainDevice: uint64(stat.Rdev)}
+	// Mesa writes its shader cache from a background thread, whose temporary
+	// files would disturb the descriptor counts.
+	t.Setenv("MESA_SHADER_CACHE_DISABLE", "true")
 	t.Setenv("GUI_VULKAN_VALIDATION", "1")
 	d, err := vkdevice.Open(vkdevice.DeviceIdentity(cfg.MainDevice))
 	if err != nil && strings.Contains(err.Error(), "unavailable") {
@@ -103,8 +107,15 @@ func fill(c color.NRGBA, w, h float64) []layout.Command {
 func waitFrames(t *testing.T, tg *Target) {
 	t.Helper()
 	for _, slot := range tg.Slots {
-		if err := slot.Frame.Wait(); err != nil {
-			t.Fatal(err)
+		ready, err := slot.Frame.Ready()
+		if !ready && err == nil {
+			err = vulkan.Check(tg.Device.Dispatch.WaitForFences(tg.Device.Logical, 1, &slot.Frame.Done, 1, uint64(5*time.Second)))
+			if err == nil {
+				ready, err = slot.Frame.Ready()
+			}
+		}
+		if !ready || err != nil {
+			t.Fatalf("frame not done in time: %v %v", ready, err)
 		}
 	}
 }
@@ -140,6 +151,7 @@ func noFrame(t *testing.T, tg *Target) {
 
 func pixel(t *testing.T, tg *Target, id uint64, x, y int) color.NRGBA {
 	t.Helper()
+	waitFrames(t, tg) // Readback itself waits without a deadline
 	img, err := tg.Readback(id)
 	if err != nil {
 		t.Fatal(err)

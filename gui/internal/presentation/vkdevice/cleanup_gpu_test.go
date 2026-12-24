@@ -39,6 +39,9 @@ func nodeIdentity(t *testing.T, path string) Identity {
 func openGPU(t *testing.T) *Device {
 	t.Helper()
 	id := nodeIdentity(t, gpuNode(t))
+	// Mesa writes its shader cache from a background thread, whose temporary
+	// files would disturb the descriptor counts.
+	t.Setenv("MESA_SHADER_CACHE_DISABLE", "true")
 	t.Setenv("GUI_VULKAN_VALIDATION", "1")
 	d, err := Open(id)
 	if err != nil && strings.Contains(err.Error(), "unavailable") {

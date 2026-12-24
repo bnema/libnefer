@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"bnema.dev/libnefer/gui/internal/text"
@@ -51,6 +52,20 @@ func newCanvas(t *testing.T, d *Device, w, h int32, modifier uint64) *canvas {
 	return c
 }
 
+// waitFrame is Frame.Wait with a deadline.
+func waitFrame(t *testing.T, f *Frame) {
+	t.Helper()
+	if !f.submitted {
+		return
+	}
+	if err := vulkan.Check(f.device.Dispatch.WaitForFences(f.device.Logical, 1, &f.Done, 1, uint64(5*time.Second))); err != nil {
+		t.Fatalf("frame fence: %v", err)
+	}
+	if ready, err := f.Ready(); !ready || err != nil {
+		t.Fatalf("frame not done in time: %v %v", ready, err)
+	}
+}
+
 // await fails when the sync_file does not signal in time, and closes it.
 func await(t *testing.T, fd int) {
 	t.Helper()
@@ -85,10 +100,7 @@ func (c *canvas) submit(t *testing.T, wait *BinaryFence, instances []Instance, u
 		t.Fatal(err)
 	}
 	await(t, fd)
-	// The sync_file signals with the frame fence's submission; Wait is then bounded.
-	if err := c.frame.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	waitFrame(t, c.frame)
 }
 
 // pixels returns the last drawing in RGBA order, premultiplied as drawn.
@@ -255,9 +267,7 @@ func readImport(t *testing.T, d *Device, img *Image, w, h int32) *image.NRGBA {
 	if err := f.Submit(nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	waitFrame(t, f)
 	out, err := f.Readback.Copy()
 	if err != nil {
 		t.Fatal(err)
@@ -521,9 +531,7 @@ func TestGPUFrameSynchronisation(t *testing.T) {
 		if err := c.frame.Submit(nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.frame.Wait(); err != nil {
-			t.Fatal(err)
-		}
+		waitFrame(t, c.frame)
 	}
 	c.drawn = true
 	signal, err := d.NewBinaryFence(true)
