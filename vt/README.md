@@ -55,6 +55,7 @@ below the cursor dropped. Rows in history do not come back to the screen, and
 Kitty images are not repositioned. Blanks after the text never add a row: a
 coloured tail is cut at the new edge. The alternate screen (vim, htop) is not
 reflowed; its program repaints it.
+
 Use `screen.Snapshot()` when you need a copy that stays unchanged as new output
 arrives.
 

@@ -158,6 +158,9 @@ func (b *buffer) textEnd(y int) int {
 // holdsCursor reports whether a cursor on row y has a place to keep: the row
 // was written or continues another. Anywhere on an untouched row is the same.
 func (b *buffer) holdsCursor(y int) bool {
+	if y >= b.frame.Height {
+		return false // a collapsed screen has no rows
+	}
 	return b.bound(y).End > 0 || (y > 0 && b.bound(y-1).Soft) || b.textEnd(y) > 0
 }
 

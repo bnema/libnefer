@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -111,6 +112,36 @@ func TestResizeKeepsCursorRow(t *testing.T) {
 				require.Equal(t, tt.history, historyLines(s), "history")
 				require.Equal(t, tt.screen, screenLines(s), "screen")
 				requireCursor(t, s, tt.row, tt.col)
+			})
+		}
+	}
+}
+
+// A screen without rows or columns is a valid size: a hidden pane can have it.
+// It must grow again to a usable screen, on both buffers.
+func TestResizeFromACollapsedScreen(t *testing.T) {
+	for _, alternate := range []bool{false, true} {
+		for _, size := range [][2]int{{8, 0}, {0, 3}, {0, 0}} {
+			t.Run(fmt.Sprintf("%dx%d, alternate %t", size[0], size[1], alternate), func(t *testing.T) {
+				config := HistoryConfig{MaxRows: 10}
+				shrunk := NewScreenWithHistory(8, 3, config)
+				shrunk.Write([]byte("one\r\ntwo"))
+				created := NewScreenWithHistory(size[0], size[1], config)
+
+				for _, s := range []*Screen{shrunk, created} {
+					if alternate {
+						s.Write([]byte("\x1b[?1049h"))
+					}
+					s.Resize(size[0], size[1])
+					s.Resize(4, size[1]) // the width alone, then both
+					s.Resize(8, 3)
+					if alternate {
+						s.Write([]byte("\x1b[?1049l"))
+					}
+
+					s.Write([]byte("\x1b[2J\x1b[Hagain"))
+					require.Equal(t, []string{"again", "", ""}, screenLines(s))
+				}
 			})
 		}
 	}
