@@ -2,6 +2,10 @@
 // QUIC stream. Each message is framed as in package frame. The server presents
 // a certificate made for the occasion, and the client accepts only that one, by
 // its SHA-256 fingerprint.
+//
+// NewServer makes the certificate and one-time credentials. The application
+// carries them to the client in a Readiness, over a channel that is already
+// secure, and the client passes it to Dial.
 package quic
 
 import (
