@@ -498,6 +498,13 @@ func TestRecvBoundedRefusesLongerMessage(t *testing.T) {
 	require.ErrorIs(t, err, frame.ErrTooLarge)
 }
 
+// Send and Recv map every result, so a success must cost nothing.
+func TestMapErrorSuccessAllocatesNothing(t *testing.T) {
+	var err error
+	require.Zero(t, testing.AllocsPerRun(100, func() { err = mapError(nil) }))
+	require.NoError(t, err)
+}
+
 func TestProbeSkipIsBounded(t *testing.T) {
 	message := []byte{0, 0, 0, 1, 'x'}
 	for _, test := range []struct {

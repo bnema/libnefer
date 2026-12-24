@@ -278,6 +278,9 @@ func (c *Conn) cancelRead() error {
 // mapError turns the end of the connection or stream by either side into
 // io.EOF.
 func mapError(err error) error {
+	if err == nil {
+		return nil
+	}
 	if errors.Is(err, frame.ErrClosed) {
 		return errNotConnected
 	}
