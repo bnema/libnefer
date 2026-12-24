@@ -16,21 +16,20 @@ const (
 )
 
 func (s *Screen) consumeOSC(data []byte) (consumed int, partial bool) {
-	for i := 2; i < len(data); i++ {
-		switch data[i] {
-		case 0x07:
-			s.applyOSC(data[2:i], []byte{0x07})
-			s.handleOSC(data[2:i])
-			return i + 1, false
-		case 0x1b:
-			if i+1 < len(data) && data[i+1] == '\\' {
-				s.applyOSC(data[2:i], []byte{0x1b, '\\'})
-				s.handleOSC(data[2:i])
-				return i + 2, false
-			}
-		}
+	body, next, ok := stringEnd(data, 2, 0x07)
+	if !ok {
+		return 0, true
 	}
-	return 0, true
+	if body < 0 {
+		return next, false
+	}
+	terminator := []byte("\x1b\\")
+	if data[body] == 0x07 {
+		terminator = []byte{0x07}
+	}
+	s.applyOSC(data[2:body], terminator)
+	s.handleOSC(data[2:body])
+	return next, false
 }
 
 func (s *Screen) applyOSC(payload, terminator []byte) {

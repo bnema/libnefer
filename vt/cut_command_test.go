@@ -106,7 +106,7 @@ func TestCommandCutBetweenWrites(t *testing.T) {
 }
 
 func TestCommandCutAcrossRandomOutput(t *testing.T) {
-	parts := []string{"\x1b", "_", "G", "\\", "\x1b_G", "\x1b_", "\x1b\\", "\x9c", "x", "✜", "é", "\x1b[2b", "\x1b[b", "a=q,i=1;", "a=T,f=32,s=1,v=1;AAAAAA==", "\r\n", "\x1b]0;t\a", "\x1bP", "\xe2"}
+	parts := []string{"\x1b", "_", "G", "\\", "\x1b_G", "\x1b_", "\x1b\\", "\x9c", "x", "✜", "é", "\x1b[2b", "\x1b[b", "a=q,i=1;", "a=T,f=32,s=1,v=1;AAAAAA==", "\r\n", "\x1b]0;t\a", "\x1b]52;c;aGk=", "\x1bP", "\x1b(", "\x1b[3", "\x18", "\x1a", "\x1bc", "\xe2"}
 	for seed := range uint64(400) {
 		r := rand.New(rand.NewPCG(seed, 0xa9c))
 		var output []byte

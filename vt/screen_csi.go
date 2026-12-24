@@ -10,6 +10,12 @@ import (
 func (s *Screen) consumeCSI(data []byte) (consumed int, partial bool) {
 	end := -1
 	for i := 2; i < len(data); i++ {
+		switch data[i] {
+		case 0x1b: // starts another sequence
+			return i, false
+		case 0x18, 0x1a:
+			return i + 1, false
+		}
 		if data[i] >= '@' && data[i] <= '~' {
 			end = i
 			break

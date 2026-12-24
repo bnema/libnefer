@@ -32,10 +32,10 @@ var sequenceKinds = []struct{ name, start, fill, end string }{
 	{"SOS", "\x1bX", "s", "\x1b\\"},
 	{"CSI", "\x1b[", "0", "2b"},
 	// Nothing here ends the sequence.
-	{"OSC, other bytes", "\x1b]2;", "\x1b[31m\x18\x1a\x9c✜\x1bc\x1b\x1b]\r\n", "\x1b\\"},
-	{"DCS, other bytes", "\x1bP", "\a\x1b[31m\x18\x1a\x9c✜\x1bc\x1b\x1b]\r\n", "\x1b\\"},
-	{"APC, other bytes", "\x1b_a", "\a\x1b_G\x18\x1a\x9c✜\x1bc\x1b\x1b]\r\n", "\x1b\\"},
-	{"CSI, other bytes", "\x1b[", "\x1b\x18\x1a\x9c\x07;?1\r\n", "m"},
+	{"OSC, other bytes", "\x1b]2;", "[31m\x9c✜c]\r\n", "\x1b\\"},
+	{"DCS, other bytes", "\x1bP", "\a[31m\x9c✜c]\r\n", "\x1b\\"},
+	{"APC, other bytes", "\x1b_a", "\a_G\x9c✜c]\r\n", "\x1b\\"},
+	{"CSI, other bytes", "\x1b[", "\x9c\x07;?1\r\n", "m"},
 }
 
 func TestOversizedSequenceIsIgnored(t *testing.T) {
@@ -96,7 +96,7 @@ func TestOversizedSequenceThatNeverEnds(t *testing.T) {
 
 			s := smallScreen()
 			s.Write(output)
-			s.Write([]byte("\x1b\x18\r\n123"))
+			s.Write([]byte("\x19\r\n123"))
 			require.Equal(t, "x        ", rowText(s.RowCells(0)), "it goes on")
 			require.Equal(t, 0, s.CursorRow())
 			s.Write([]byte(kind.end))
@@ -132,7 +132,7 @@ func TestDiscardingDoesNotAllocate(t *testing.T) {
 	for _, kind := range sequenceKinds {
 		s := smallScreen()
 		s.Write(sequence(kind.start, kind.fill, "", sequenceLimit+1))
-		read := bytes.Repeat([]byte("\x1b7 0"), 8<<10)
+		read := bytes.Repeat([]byte("7 0;"), 8<<10)
 		if kind.start == "\x1b[" {
 			read = bytes.Repeat([]byte("00;0"), 8<<10)
 		}

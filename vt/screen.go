@@ -80,7 +80,6 @@ type Screen struct {
 	combineBuf             []byte
 	evictScratch           []renderer.Cell
 	discard                byte // kind of the oversized sequence being ignored, or 0; see startDiscard
-	discardEscaped         bool // its last byte was ESC
 	kittyPendingDisplay    *kittygraphics.Controls
 	csiScratch             []int
 	sgrScratch             []int
@@ -184,6 +183,9 @@ func (s *Screen) LineBounds() []LineBound {
 // in the middle of waits for the next Write. Snapshots and transcripts do not
 // have it. A resize drops the sequence, which may depend on the old size, and
 // keeps the character. A sequence that is too long is ignored up to its end.
+//
+// CAN and SUB cancel a sequence. An ESC ends it and starts another one: a control
+// string is then applied as if ST had ended it.
 func (s *Screen) Write(data []byte) {
 	if len(s.escapeBuf) == 0 {
 		s.trimEscapeBuffers()
@@ -255,7 +257,10 @@ func (s *Screen) Write(data []byte) {
 				if isKittyEscapePrefix(data) {
 					kind = 'G'
 				}
-				s.startDiscard(kind, data[limit-1])
+				s.startDiscard(kind)
+				if data[limit-1] == 0x1b {
+					limit--
+				}
 				data = data[limit:]
 				data = data[s.consumeDiscard(data):]
 				continue
@@ -307,7 +312,7 @@ func (s *Screen) dropEscape() {
 	if len(s.escapeBuf) > 0 && s.escapeBuf[0] == 0x1b {
 		s.escapeBuf = s.escapeBuf[:0]
 	}
-	s.discard, s.discardEscaped = 0, false
+	s.discard = 0
 }
 
 // trimEscapeBuffers drops oversized idle escape scratch buffers.
@@ -333,39 +338,32 @@ func (s *Screen) recycleEscapeBuf(buf []byte) {
 // protocol adapter copies whatever it retains from a dispatched APC, so prefix
 // is recycled afterwards instead of being reallocated for every APC.
 func (s *Screen) continueKittyEscape(prefix, data []byte) []byte {
-	if len(prefix) != 0 && prefix[len(prefix)-1] == 0x1b && len(data) != 0 && data[0] == '\\' {
-		if len(prefix)+1 <= maxKittyEscapeBufferLen {
-			apc := append(prefix, data[:1]...)
-			s.dispatchKittyGraphics(apc)
-			s.recycleEscapeBuf(apc)
-		} else {
+	if len(prefix) > 3 && prefix[len(prefix)-1] == 0x1b && len(data) != 0 {
+		s.finishKittyEscape(prefix, []byte{'\\'})
+		if data[0] == '\\' {
+			return data[1:]
+		}
+		s.escapeBuf = append(s.escapeBuf[:0], 0x1b) // it starts what data continues
+		return data
+	}
+	if body, next, ok := stringEnd(data, 0, 0x9c); ok {
+		switch {
+		case body < 0:
 			s.abortKittyPendingDisplay()
 			s.recycleEscapeBuf(prefix)
+		case next == body:
+			s.finishKittyEscape(append(prefix, data[:body]...), []byte("\x1b\\"))
+		default:
+			s.finishKittyEscape(prefix, data[:next])
 		}
-		return data[1:]
-	}
-	for i := 0; i < len(data); i++ {
-		if data[i] == 0x9c {
-			end := i + 1
-			s.finishKittyEscape(prefix, data[:end])
-			return data[end:]
-		}
-		if data[i] == 0x1b && i+1 < len(data) && data[i+1] == '\\' {
-			end := i + 2
-			s.finishKittyEscape(prefix, data[:end])
-			return data[end:]
-		}
+		return data[next:]
 	}
 	remaining := maxKittyEscapeBufferLen - len(prefix)
 	if len(data) <= remaining {
 		s.escapeBuf = append(prefix, data...)
 		return nil
 	}
-	last := prefix[len(prefix)-1]
-	if remaining > 0 {
-		last = data[remaining-1]
-	}
-	s.startDiscard('G', last)
+	s.startDiscard('G')
 	s.recycleEscapeBuf(prefix)
 	tail := data[remaining:]
 	return tail[s.consumeDiscard(tail):]
@@ -385,35 +383,60 @@ func (s *Screen) finishKittyEscape(prefix, terminated []byte) {
 }
 
 // startDiscard ignores the rest of a sequence that reached its limit. kind is its
-// second byte, or 'G' for a Kitty command, and last its last byte so far.
-func (s *Screen) startDiscard(kind, last byte) {
+// second byte, or 'G' for a Kitty command.
+func (s *Screen) startDiscard(kind byte) {
 	if kind == 'G' {
 		s.abortKittyPendingDisplay()
 	}
-	s.discard, s.discardEscaped = kind, last == 0x1b
+	s.discard = kind
 	s.lastPrinted = 0
 }
 
 // consumeDiscard returns how much of data belongs to the ignored sequence. It
-// ends where the consume function of its kind would end it.
+// ends where the consume function of its kind would end it. An ESC is left: it
+// starts ST or another sequence.
 func (s *Screen) consumeDiscard(data []byte) int {
 	for i, b := range data {
-		var end bool
+		end := b == 0x18 || b == 0x1a
 		switch s.discard {
 		case '[':
-			end = b >= '@' && b <= '~'
+			end = end || b >= '@' && b <= '~'
 		case ']':
-			end = b == 0x07
+			end = end || b == 0x07
 		case 'G':
-			end = b == 0x9c
+			end = end || b == 0x9c
 		}
-		if end || s.discardEscaped && b == '\\' {
-			s.discard, s.discardEscaped = 0, false
-			return i + 1
+		if end || b == 0x1b {
+			s.discard = 0
+			if end {
+				i++
+			}
+			return i
 		}
-		s.discardEscaped = b == 0x1b
 	}
 	return len(data)
+}
+
+// stringEnd looks for the end of a control string in data[from:]: ST, the byte
+// terminator, or an ESC that starts another sequence, which ends the string too.
+// CAN and SUB cancel it: body is then -1. data[next:] is what follows. An ESC at
+// the end of data is not decided yet.
+func stringEnd(data []byte, from int, terminator byte) (body, next int, ok bool) {
+	for i := from; i < len(data); i++ {
+		switch b := data[i]; {
+		case b == 0x18 || b == 0x1a:
+			return -1, i + 1, true
+		case b == 0x1b && i+1 == len(data):
+			return 0, 0, false
+		case b == 0x1b && data[i+1] == '\\':
+			return i, i + 2, true
+		case b == 0x1b:
+			return i, i, true
+		case b == terminator:
+			return i, i + 1, true
+		}
+	}
+	return 0, 0, false
 }
 
 func (s *Screen) consumeEscape(data []byte) (consumed int, partial bool) {
@@ -463,6 +486,12 @@ func (s *Screen) consumeEscape(data []byte) (consumed int, partial bool) {
 		if len(data) < 3 {
 			return 0, true
 		}
+		switch data[2] {
+		case 0x1b:
+			return 2, false
+		case 0x18, 0x1a:
+			return 3, false
+		}
 		switch data[1] {
 		case '(':
 			s.charsets[0] = data[2]
@@ -479,12 +508,8 @@ func (s *Screen) consumeEscape(data []byte) (consumed int, partial bool) {
 }
 
 func consumeSTString(data []byte) (consumed int, partial bool) {
-	for i := 2; i < len(data); i++ {
-		if data[i] == 0x1b && i+1 < len(data) && data[i+1] == '\\' {
-			return i + 2, false
-		}
-	}
-	return 0, true
+	_, next, ok := stringEnd(data, 2, 0x18)
+	return next, !ok
 }
 
 // consumeKittyGraphics frames one exact ESC _ G APC and dispatches only its
@@ -492,21 +517,18 @@ func consumeSTString(data []byte) (consumed int, partial bool) {
 // APC body as text, and the adapter is allocated only on the first complete
 // graphics command.
 func (s *Screen) consumeKittyGraphics(data []byte) (consumed int, partial bool) {
-	for i := 3; i < len(data); i++ {
-		switch data[i] {
-		case 0x9c: // C1 string terminator.
-			end := i + 1
-			s.dispatchKittyGraphics(data[:end])
-			return end, false
-		case 0x1b:
-			if i+1 < len(data) && data[i+1] == '\\' {
-				end := i + 2
-				s.dispatchKittyGraphics(data[:end])
-				return end, false
-			}
-		}
+	body, next, ok := stringEnd(data, 3, 0x9c)
+	switch {
+	case !ok:
+		return 0, true
+	case body < 0:
+		s.abortKittyPendingDisplay()
+	case next == body: // the adapter wants a terminator
+		s.dispatchKittyGraphics(append(data[:body:body], "\x1b\\"...))
+	default:
+		s.dispatchKittyGraphics(data[:next])
 	}
-	return 0, true
+	return next, false
 }
 
 func (s *Screen) dispatchKittyGraphics(apc []byte) {
