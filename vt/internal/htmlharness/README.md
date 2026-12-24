@@ -38,18 +38,20 @@ non-text keys, synchronous default-prevention decisions, pointer, wheel, resize,
 focus, typed themes, lifecycle cleanup, and a self-only `script-src`/`style-src`
 CSP. The CSP fixture uses external static assets and reports no policy violation.
 
-The Chromium reference performance gate applies ten sustained 120×40 snapshots,
-fifty complete-row updates, and one 240×80 snapshot. The recorded implementation
-run produced:
+The Chromium performance gate compares the terminal with the same cells drawn as
+bare elements, on the same page and at the same moment. It uses medians and
+ratios, so the load of the machine does not decide the result:
 
-| Workload | Recorded | Gate |
-|---|---:|---:|
-| 120×40 snapshot p95 | 28.2 ms | < 100 ms |
-| 120-column row replacement p95 | 0.5 ms | < 33 ms |
-| 240×80 snapshot | 68.3 ms | < 500 ms |
-| Final visible cells/rows | 19,200 / 80 | exactly bounded by the frame |
+| Workload | Compared with | Usual ratio | Gate |
+|---|---|---:|---:|
+| 120×40 snapshot | bare elements | 1.5 to 2.5 | < 4 |
+| 240×80 snapshot | bare elements | 1.8 to 2.8 | < 4 |
+| One 120-column row | a 120×40 snapshot | 0.04 to 0.07 | < 0.25 |
 
-Performance numbers are reference evidence, not universal device guarantees.
+The final frame must hold exactly 19,200 cells in 80 rows. The times behind the
+ratios are in the JSON report. The gate finds large slowdowns; the functional
+tests check that text updates reuse the cells.
+
 The functional matrix and serial Chromium performance run write separate JSON
 reports under `test-results/`. They are local/CI artifacts rather than committed
 files.
