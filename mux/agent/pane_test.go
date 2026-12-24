@@ -515,6 +515,25 @@ func TestPaneCancelDoesNotLengthenTheTurn(t *testing.T) {
 	}
 }
 
+// An idle screen that turns out to be a pause leaves nothing behind: the turn
+// goes on and is measured up to its real end.
+func TestPaneWorkAfterCancelledIdleHold(t *testing.T) {
+	var p Pane
+	term := claudeTerminal(paneWorking)
+	term.print(&p, at(0))
+	term.rows = paneIdle
+	term.print(&p, at(time.Second))
+	cancelAtScreen(t, &p, jobGroup, "claude", p.Deadline())
+
+	term.rows = paneWorking
+	require.Equal(t, Working, term.scan(&p, p.Deadline()).To)
+	term.rows = paneIdle
+	term.print(&p, at(5*time.Second))
+	u := term.scan(&p, p.Deadline())
+	require.Equal(t, Idle, u.To)
+	assert.True(t, u.Done)
+}
+
 func TestPaneSmallStepBack(t *testing.T) {
 	var p Pane
 	term := claudeTerminal(paneWorking)
