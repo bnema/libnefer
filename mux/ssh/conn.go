@@ -263,7 +263,9 @@ func (w *processWaiter) wait(timeout time.Duration) error {
 			_ = w.cmd.Process.Kill()
 			err = <-waited
 		}
-		if err == nil {
+		// ErrWaitDelay: the command succeeded, but a process it started still
+		// holds its standard error.
+		if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 			return
 		}
 		if w.log != nil {

@@ -10,6 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -245,6 +248,26 @@ func TestProcessWaiter(t *testing.T) {
 			require.NotNil(t, tt.cmd.ProcessState, "child must be reaped")
 		})
 	}
+}
+
+// A process left by the command can hold its standard error open: the command
+// still ended cleanly.
+// real I/O: spawns real subprocesses.
+func TestRecvReportsEOFWhenADescendantHoldsStderr(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	c, err := Dial(context.Background(), sh("sleep 30 >/dev/null & echo $! >"+pidFile), Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		text, err := os.ReadFile(pidFile)
+		require.NoError(t, err)
+		pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
+		require.NoError(t, err)
+		require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
+	})
+	_, err = c.Recv()
+	require.ErrorIs(t, err, io.EOF)
+	require.NotErrorIs(t, err, ErrExit)
+	require.NoError(t, c.Close())
 }
 
 func TestDialRejectsEmptyCommand(t *testing.T) {
