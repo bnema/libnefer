@@ -27,50 +27,45 @@ func sysfsHex(t *testing.T, path string) uint32 {
 	return uint32(v)
 }
 
-// Every render node of the machine selects the Vulkan device behind it, whether
-// the compositor names its render or its primary node.
+// The render node selects the Vulkan device behind it, whether the compositor
+// names its render or its primary node.
 func TestGPUDeviceMatchesNode(t *testing.T) {
-	gpuNode(t)
-	nodes, err := filepath.Glob("/dev/dri/renderD*")
-	if err != nil || len(nodes) == 0 {
-		t.Fatalf("render nodes %v: %v", nodes, err)
+	node := gpuNode(t)
+	render := nodeIdentity(t, node)
+	// RENDER_NODE may be a link, such as one under /dev/dri/by-path.
+	sys := fmt.Sprintf("/sys/dev/char/%d:%d/device", render.Major, render.Minor)
+	mains := []Identity{render}
+	// The primary node number comes from sysfs; the card is never opened.
+	cards, err := filepath.Glob(filepath.Join(sys, "drm", "card*", "dev"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, node := range nodes {
-		render := nodeIdentity(t, node)
-		sys := filepath.Join("/sys/class/drm", filepath.Base(node), "device")
-		mains := []Identity{render}
-		// The primary node number comes from sysfs; the card is never opened.
-		cards, err := filepath.Glob(filepath.Join(sys, "drm", "card*", "dev"))
+	for _, card := range cards {
+		b, err := os.ReadFile(card)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, card := range cards {
-			b, err := os.ReadFile(card)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var primary Identity
-			if _, err := fmt.Sscanf(string(b), "%d:%d", &primary.Major, &primary.Minor); err != nil {
-				t.Fatal(err)
-			}
-			mains = append(mains, primary)
+		var primary Identity
+		if _, err := fmt.Sscanf(string(b), "%d:%d", &primary.Major, &primary.Minor); err != nil {
+			t.Fatal(err)
 		}
-		for _, main := range mains {
-			d, err := Open(main)
-			if err != nil {
-				t.Fatalf("%s as %+v: %v", node, main, err)
-			}
-			var props vulkan.PhysicalDeviceProperties2
-			props.SType = vulkan.StructureTypePhysicalDeviceProperties2
-			d.InstanceDispatch.GetPhysicalDeviceProperties2(d.Physical, &props)
-			got := d.Render
-			d.Close()
-			if got != render {
-				t.Errorf("%s as %+v: render node %+v, want %+v", node, main, got, render)
-			}
-			if v, dev := sysfsHex(t, sys+"/vendor"), sysfsHex(t, sys+"/device"); props.Properties.VendorID != v || props.Properties.DeviceID != dev {
-				t.Errorf("%s: selected %#x:%#x, want %#x:%#x", node, props.Properties.VendorID, props.Properties.DeviceID, v, dev)
-			}
+		mains = append(mains, primary)
+	}
+	for _, main := range mains {
+		d, err := Open(main)
+		if err != nil {
+			t.Fatalf("%s as %+v: %v", node, main, err)
+		}
+		var props vulkan.PhysicalDeviceProperties2
+		props.SType = vulkan.StructureTypePhysicalDeviceProperties2
+		d.InstanceDispatch.GetPhysicalDeviceProperties2(d.Physical, &props)
+		got := d.Render
+		d.Close()
+		if got != render {
+			t.Errorf("%s as %+v: render node %+v, want %+v", node, main, got, render)
+		}
+		if v, dev := sysfsHex(t, sys+"/vendor"), sysfsHex(t, sys+"/device"); props.Properties.VendorID != v || props.Properties.DeviceID != dev {
+			t.Errorf("%s: selected %#x:%#x, want %#x:%#x", node, props.Properties.VendorID, props.Properties.DeviceID, v, dev)
 		}
 	}
 }

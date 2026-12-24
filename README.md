@@ -347,9 +347,9 @@ compositor or display. After adding or removing a package or tests, run
 `make coverage-update` and commit the result.
 
 Run `make e2e` before each tag. It needs `neferwl` (or `NEFERWL_BIN`), `foot`,
-`nvim`, `glslc`, a Vulkan device, `/dev/udmabuf` and a render node (set
-`RENDER_NODE` when the machine has several), and fails on any skip not listed in
-`scripts/e2e-skips.txt`.
+`nvim`, `glslc`, a Vulkan device, the Vulkan validation layer (for `gui`),
+`/dev/udmabuf` and a render node (set `RENDER_NODE` when the machine has
+several), and fails on any skip not listed in `scripts/e2e-skips.txt`.
 
 ## License
 

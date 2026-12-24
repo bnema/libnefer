@@ -26,6 +26,8 @@ func gpuConfig(t *testing.T) TargetConfig {
 	if path == "" {
 		t.Skip("opt in with RENDER_NODE=/dev/dri/renderD...")
 	}
+	// The runtime opens its epoll and eventfd at the first timer: not a leak.
+	time.AfterFunc(time.Hour, func() {}).Stop()
 	var stat unix.Stat_t
 	if err := unix.Stat(path, &stat); err != nil {
 		t.Fatal(err)

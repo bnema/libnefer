@@ -107,7 +107,7 @@ go get bnema.dev/libnefer/gui
 
 ## Tests
 
-`make check MODULES=gui`, from the repository root, needs no compositor and no GPU. `make e2e` adds the GPU tests and runs the layer and lock examples in a headless NeferWL; set `RENDER_NODE` when the machine has several render nodes.
+`make check MODULES=gui`, from the repository root, needs no compositor and no GPU. `make e2e` adds the GPU tests, which need the Vulkan validation layer (`VK_LAYER_KHRONOS_validation`), and runs the layer and lock examples in a headless NeferWL; set `RENDER_NODE` when the machine has several render nodes.
 
 ## License
 

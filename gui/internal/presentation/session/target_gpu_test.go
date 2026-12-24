@@ -269,8 +269,7 @@ func TestGPUTargetInstallsPendingWait(t *testing.T) {
 func TestGPUTargetDrawConsumesReleaseWait(t *testing.T) {
 	tg := newGPUTarget(t, gpuConfig(t), 16, 16)
 	if tg.Device.Validation == nil {
-		t.Log("no Vulkan validation layer: nothing can be observed")
-		return
+		t.Skip("needs the Vulkan validation layer VK_LAYER_KHRONOS_validation")
 	}
 	outs := []Output{draw(t, tg, fill(red, 16, 16)), draw(t, tg, fill(red, 16, 16)), draw(t, tg, fill(red, 16, 16))}
 	waitFrames(t, tg)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"bnema.dev/libnefer/gui/internal/presentation/shaders"
 	"golang.org/x/sys/unix"
@@ -21,6 +22,8 @@ func gpuNode(t *testing.T) string {
 	if path == "" {
 		t.Skip("opt in with RENDER_NODE=/dev/dri/renderD...")
 	}
+	// The runtime opens its epoll and eventfd at the first timer: not a leak.
+	time.AfterFunc(time.Hour, func() {}).Stop()
 	return path
 }
 
@@ -59,6 +62,15 @@ func openGPU(t *testing.T) *Device {
 		}
 	})
 	return d
+}
+
+// requireValidation skips a test that could not see what it checks: only the
+// validation layer reports Vulkan objects left alive.
+func requireValidation(t *testing.T, d *Device) {
+	t.Helper()
+	if d.Validation == nil {
+		t.Skip("needs the Vulkan validation layer VK_LAYER_KHRONOS_validation")
+	}
 }
 
 func openFDs(t *testing.T) int {
@@ -137,6 +149,7 @@ func withFDLimit(t *testing.T, spare int, f func()) {
 // A pipeline that cannot be built frees what it had already created.
 func TestGPUPipelineFailureCleansUp(t *testing.T) {
 	d := openGPU(t)
+	requireValidation(t, d)
 	vertex, fragment := shaders.ListVertex, shaders.ListFragment
 	defer func() { shaders.ListVertex, shaders.ListFragment = vertex, fragment }()
 	for _, broken := range []*[]byte{&shaders.ListVertex, &shaders.ListFragment} {
@@ -153,6 +166,7 @@ func TestGPUPipelineFailureCleansUp(t *testing.T) {
 // validation layer reports them otherwise.
 func TestGPUExportFailureCleansUp(t *testing.T) {
 	d := openGPU(t)
+	requireValidation(t, d)
 	mod := Modifier{DRMFormat: XRGB8888, Value: exportableModifiers(t, d)[0]}
 	before := openFDs(t)
 	withFDLimit(t, 0, func() {

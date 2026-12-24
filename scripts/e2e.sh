@@ -67,6 +67,19 @@ for tool in foot nvim; do
 done
 if [[ " ${selected[*]} " == *" gui "* ]]; then
 	command -v glslc >/dev/null || missing+=("glslc (PATH)")
+	# Where the Vulkan loader looks for the manifests of explicit layers.
+	if [[ -n ${VK_LAYER_PATH:-} ]]; then
+		IFS=: read -ra layers <<<"$VK_LAYER_PATH"
+	else
+		IFS=: read -ra data <<<"${XDG_CONFIG_HOME:-$HOME/.config}:${XDG_CONFIG_DIRS:-/etc/xdg}:/etc:${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+		layers=("${data[@]/%//vulkan/explicit_layer.d}")
+	fi
+	IFS=: read -ra added <<<"${VK_ADD_LAYER_PATH:-}"
+	layer=
+	for d in "${layers[@]}" "${added[@]}"; do
+		if grep -qs VK_LAYER_KHRONOS_validation "$d"/*.json; then layer=1; fi
+	done
+	[[ -n $layer ]] || missing+=("Vulkan validation layer VK_LAYER_KHRONOS_validation")
 	node=${RENDER_NODE:-}
 	nodes=()
 	if [[ -z $node ]]; then
