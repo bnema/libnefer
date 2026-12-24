@@ -111,6 +111,9 @@ func (f Frame) payload(id uint32) CellPayload {
 	return f.page.payloads[id-1].value
 }
 
+// HasPayloads reports whether a cell of f holds a payload.
+func (f Frame) HasPayloads() bool { return f.page != nil && len(f.page.payloadIndex) > 0 }
+
 func (f Frame) checkPayloadInvariants() error {
 	p := f.page
 	refs := make([]uint32, len(p.payloads))

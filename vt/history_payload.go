@@ -3,7 +3,12 @@ package vt
 import renderer "bnema.dev/libnefer/vt/core"
 
 func (c *HistoryChunk) recordPayloads() {
+	c.payloadBytes = 0
+	c.payloadDrops = nil
 	frame := c.frameView()
+	if !frame.HasPayloads() {
+		return
+	}
 	var last map[renderer.CellPayload]int
 	for row := range c.count {
 		for x := range c.width {
@@ -17,8 +22,6 @@ func (c *HistoryChunk) recordPayloads() {
 			last[p] = c.start + row
 		}
 	}
-	c.payloadBytes = 0
-	c.payloadDrops = nil
 	if len(last) == 0 {
 		return
 	}

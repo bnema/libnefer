@@ -114,9 +114,14 @@ func TestFrameRandomWritesKeepExactReferences(t *testing.T) {
 			}
 			msg := fmt.Sprintf("seed %d step %d operation %d", seed, step, op)
 			requireExactReferences(t, f, msg)
+			payload := false
 			for y := range grid {
 				require.Equal(t, grid[y], f.Row(y), msg)
+				for _, c := range grid[y] {
+					payload = payload || !c.Payload.Empty()
+				}
 			}
+			require.Equal(t, payload, f.HasPayloads(), msg)
 		}
 		f.ScrollUp(0, height-1, height)
 		requireExactReferences(t, f, "blank")
