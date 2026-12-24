@@ -360,9 +360,7 @@ func capSettle(t *testing.T, e *capEnv) {
 }
 
 // requireCleanedUp waits until the server has seen the destroy requests, then
-// checks the exact counts. It polls the server's record instead of using a
-// roundtrip: wireServer answers every argument-less destructor with a
-// delete_id, which a server-allocated toplevel handle must not receive.
+// checks the exact counts.
 func requireCleanedUp(t *testing.T, e *capEnv, frames int) {
 	t.Helper()
 	eventually(t, func() bool {
