@@ -96,7 +96,7 @@ func TestScreenAutoWrapModeTransitionsAndResize(t *testing.T) {
 		t.Fatalf("cursor after re-enabling wrap = (%d,%d), want (1,1)", s.Row, s.Col)
 	}
 	if got := screenRowText(s, 1); got != "i  " {
-		t.Fatalf("wrapped row = %q, want %q", got, "h  ")
+		t.Fatalf("wrapped row = %q, want %q", got, "i  ")
 	}
 }
 
