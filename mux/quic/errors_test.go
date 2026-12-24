@@ -67,21 +67,24 @@ func TestRecvReportsTruncatedMessage(t *testing.T) {
 	}
 }
 
-// The peer ends the connection itself, not only the stream.
+// The peer ends the connection itself, not only the stream. The read of the
+// start and the close happen in order, inside one receive.
 // real I/O: opens real QUIC UDP sockets.
 func TestRecvReportsMessageCutByClose(t *testing.T) {
 	server, client := dialTestPair(t, 1)
-	received := make(chan error, 1)
-	go func() {
-		_, err := server.Recv()
-		received <- err
-	}()
-	// More than the flow control window, so the write ends only once Recv has
-	// read a part of it.
-	_, err := client.stream.Write(append([]byte{1, 0, 0, 0}, make([]byte, 8<<20)...))
+	_, err := client.stream.Write([]byte{0, 0})
 	require.NoError(t, err)
-	require.NoError(t, client.conn.CloseWithError(codeReset, peerText))
-	require.Equal(t, io.ErrUnexpectedEOF, <-received)
+	_, err = server.recv(func() ([]byte, error) {
+		// The dial probe, then the start of a length.
+		if _, err := io.ReadFull(&server.reader, make([]byte, 4+2)); err != nil {
+			return nil, err
+		}
+		if err := client.conn.CloseWithError(codeReset, peerText); err != nil {
+			return nil, err
+		}
+		return server.framer.Recv()
+	})
+	require.Equal(t, io.ErrUnexpectedEOF, err)
 }
 
 // real I/O: opens real QUIC UDP sockets.

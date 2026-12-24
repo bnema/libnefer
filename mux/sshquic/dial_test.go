@@ -337,6 +337,17 @@ func TestBootstrapBoundsTheExit(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, readiness.Port, got.Port)
 	})
+
+	t.Run("a command that fails in time keeps its exit code", func(t *testing.T) {
+		helper := newDialHelper(t, line, `sleep 60 & started $!; ready; exit 73`)
+		o.Command = helper.command
+		_, err := bootstrap(context.Background(), o, outputDelay/2)
+		require.NoError(t, syscall.Kill(helper.pid(t), syscall.SIGKILL))
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		require.Equal(t, 73, exitErr.ExitCode())
+		require.NotErrorIs(t, err, context.DeadlineExceeded)
+	})
 }
 
 func TestDialRejectsExpiredReadiness(t *testing.T) {
