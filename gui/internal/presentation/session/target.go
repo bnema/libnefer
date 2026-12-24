@@ -234,6 +234,7 @@ func (t *Target) closeSlot(slot *Slot) error {
 		err = t.Node.Destroy(slot.ReleaseHandle)
 	}
 	closeFD(&slot.ReleaseExport)
+	closeFD(&slot.ReleaseFD)
 	return err
 }
 
@@ -595,7 +596,6 @@ func (t *Target) Close() error {
 	}
 	t.reported, t.pending = nil, nil
 	for id, slot := range t.Slots {
-		closeFD(&slot.ReleaseFD)
 		errs = append(errs, t.closeSlot(slot))
 		delete(t.Slots, id)
 	}
