@@ -51,7 +51,6 @@ func TestStderrNeverShowsTheRestOfAnEscape(t *testing.T) {
 	}
 }
 
-// Failure reads all that is kept, not only what String shows.
 // Sequences with intermediate bytes, strings and interrupted sequences go away
 // whole.
 func TestStderrDropsWholeSequences(t *testing.T) {
@@ -65,6 +64,17 @@ func TestStderrDropsWholeSequences(t *testing.T) {
 	}
 }
 
+// A sequence that never ends hides at most the rest of its line.
+func TestStderrNewlineEndsASequence(t *testing.T) {
+	for _, sequence := range []string{"\x1b", "\x1b(", "\x1b[", "\x1b[31", "\x1b]0;title", "\x1bPq", "\x1b_app\x1b"} {
+		var sink Stderr
+		_, _ = sink.Write([]byte("a" + sequence + "\n" + denied))
+		require.Equal(t, "a\n"+denied, sink.String(), "%q", sequence)
+		require.Equal(t, FailureAuthentication, sink.Failure(), "%q", sequence)
+	}
+}
+
+// Failure reads all that is kept, not only what String shows.
 func TestStderrFailureReadsAllKeptText(t *testing.T) {
 	sink := NewStderr(0)
 	_, _ = sink.Write([]byte(denied + "\n" + strings.Repeat("debug1: closing\n", 100)))
