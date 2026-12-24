@@ -690,12 +690,17 @@ func (h *History) keepSpare(page *sealedPage) {
 	h.spare = frame
 }
 
-// markViewed keeps the pages of chunks from being used again. Each chunk that
-// leaves History goes through it.
-func markViewed(chunks []*HistoryChunk) {
+// shareChunks returns the sealed chunks followed by tail, for a view to keep.
+// History then neither advances their wrappers nor writes their pages again.
+// Chunks leave History only through it. The tail of SnapshotView does not: it is
+// a fresh copy that History does not keep.
+func (h *History) shareChunks(tail []*HistoryChunk) []*HistoryChunk {
+	h.privateHead = nil
+	chunks := slices.Concat(h.chunks, tail)
 	for _, chunk := range chunks {
 		chunk.page.viewed = true
 	}
+	return chunks
 }
 
 // SealAndView rotates the mutable tail into an immutable chunk, then captures
@@ -723,14 +728,7 @@ func (h *History) View() HistoryView {
 	if h.rows == 0 {
 		return HistoryView{nextRowID: h.nextRowID}
 	}
-	h.privateHead = nil
-	chunks := make([]*HistoryChunk, len(h.chunks), len(h.chunks)+1)
-	copy(chunks, h.chunks)
-	if len(h.tail) > 0 {
-		chunks = append(chunks, h.tailViewChunks()...)
-	}
-	markViewed(chunks)
-	return HistoryView{chunks: chunks, rows: h.rows, cells: h.cells, logicalBytes: h.logicalBytes, nextRowID: h.nextRowID}
+	return HistoryView{chunks: h.shareChunks(h.tailViewChunks()), rows: h.rows, cells: h.cells, logicalBytes: h.logicalBytes, nextRowID: h.nextRowID}
 }
 
 // SnapshotView captures history for persistence without sealing the mutable
@@ -742,11 +740,9 @@ func (h *History) SnapshotView() HistorySnapshotView {
 	if h.rows == 0 {
 		return HistorySnapshotView{nextRowID: h.nextRowID}
 	}
-	h.privateHead = nil
-	markViewed(h.chunks)
 	tailChunks := newHistoryChunks(h.tail, h.tailBounds, h.tailIDs)
 	return HistorySnapshotView{
-		chunks: append([]*HistoryChunk(nil), h.chunks...),
+		chunks: h.shareChunks(nil),
 		tail: HistoryView{
 			chunks:       tailChunks,
 			rows:         len(h.tail),
