@@ -157,7 +157,8 @@ func (p *Parser) commandEvent() Event {
 
 // ParseCommand parses the bytes between APC's G and its ST terminator. It is
 // exported separately so adapters can validate commands without maintaining a
-// stream parser.
+// stream parser. With an error, the Command is not valid: it holds at most the
+// controls that [ParseControls] returns with it, never the payload.
 func ParseCommand(body []byte, config ...Limits) (Command, error) {
 	return parseCommand(body, true, config)
 }
@@ -189,7 +190,8 @@ func parseCommand(body []byte, copyPayload bool, config []Limits) (Command, erro
 	return Command{Controls: controls, Payload: payload}, nil
 }
 
-// ParseAPC parses a complete ESC _ G ... ST sequence.
+// ParseAPC parses a complete ESC _ G ... ST sequence. Its errors are those of
+// [ParseCommand].
 func ParseAPC(apc []byte, config ...Limits) (Command, error) {
 	return parseAPC(apc, true, config)
 }
