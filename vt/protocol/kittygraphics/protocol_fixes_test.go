@@ -267,3 +267,14 @@ func TestTinyChunksKeepOnlyTheirBytes(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// Delete commands are never answered, whether they succeed or not.
+func TestDeleteIsNeverAnswered(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{}))
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1", rgba(1))
+	for _, header := range []string{"a=d,i=1", "a=d,d=i,i=1", "a=d,d=I,i=1", "a=d,d=i,i=5", "a=d,d=p,i=1", "a=d,d=A,i=1", "a=d,i=1,t=f"} {
+		if got, _ := send(s, header, ""); got != "" {
+			t.Errorf("%s: response = %q", header, got)
+		}
+	}
+}

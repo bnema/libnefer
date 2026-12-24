@@ -1237,13 +1237,18 @@ func signedCoordinateInt(n int64, present bool) int64 {
 
 func (s *Session) success(c Controls, imageID uint64, prior ...[]byte) [][]byte {
 	responses := prior
-	if responseRequested(c) && c.Quiet != QuietSuccess && c.Quiet != QuietAll {
+	if responseRequested(c) && c.Quiet != QuietSuccess && c.Quiet != QuietAll && !neverAnswered(c) {
 		response := makeControlResponse(c, imageID, "OK")
 		if uint64(len(response)) <= s.limits.MaxResponseBytes {
 			responses = append(responses, response)
 		}
 	}
 	return responses
+}
+
+// neverAnswered reports a delete, which Kitty answers neither way.
+func neverAnswered(c Controls) bool {
+	return c.HasAction && c.Action == ActionDelete
 }
 
 // responseRequested matches Kitty's response routing: commands without a
@@ -1273,7 +1278,7 @@ func (s *Session) failure(c Controls, imageID uint64, err error) ([][]byte, *Mut
 	if err == nil {
 		err = ErrInvalidCommand
 	}
-	if responseRequested(c) && c.Quiet != QuietAll {
+	if responseRequested(c) && c.Quiet != QuietAll && !neverAnswered(c) {
 		code := errorCode(err)
 		response := makeControlResponse(c, imageID, code)
 		if uint64(len(response)) <= s.limits.MaxResponseBytes {

@@ -56,10 +56,10 @@ func TestRejectedCommands(t *testing.T) {
 		{"animation frame", "a=f", "", "ENOTSUP", ErrUnsupported},
 		{"composition", "a=a", "", "ENOTSUP", ErrUnsupported},
 		{"put with payload", "a=p", "AAAA", "EINVAL", ErrInvalidCommand},
-		{"delete with payload", "a=d", "AAAA", "EINVAL", ErrInvalidCommand},
+		{"delete with payload", "a=d", "AAAA", "", ErrInvalidCommand},
 		{"put of unknown image", "a=p", "", "ENOENT", ErrImageNotFound},
-		{"delete of unknown image", "a=d,d=i", "", "ENOENT", ErrImageNotFound},
-		{"delete data of unknown image", "a=d,d=I", "", "ENOENT", ErrImageNotFound},
+		{"delete of unknown image", "a=d,d=i", "", "", ErrImageNotFound},
+		{"delete data of unknown image", "a=d,d=I", "", "", ErrImageNotFound},
 		{"query without data", "a=q", "", "EINVAL", ErrInvalidCommand},
 		{"query with short data", "a=q,f=24,s=2,v=1", "AAAA", "EINVAL", ErrInvalidCommand},
 		{"query with bad base64", "a=q,f=24,s=1,v=1", "!!!!", "EINVAL", ErrInvalidBase64},
@@ -74,7 +74,11 @@ func TestRejectedCommands(t *testing.T) {
 			scene := graphics.NewScene(graphics.Limits{})
 			s := NewSession(scene)
 			got, err := send(s, tt.header+",i=7", tt.payload)
-			if !errors.Is(err, tt.want) || got != reply("i=7", tt.code) {
+			want := reply("i=7", tt.code)
+			if tt.code == "" {
+				want = ""
+			}
+			if !errors.Is(err, tt.want) || got != want {
 				t.Fatalf("response = %q, %v", got, err)
 			}
 			if scene.Usage() != (graphics.Usage{}) || s.upload != nil {
