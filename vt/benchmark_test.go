@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"strings"
 	"testing"
 
 	renderer "bnema.dev/libnefer/vt/core"
@@ -293,6 +294,47 @@ func BenchmarkScreenScrollbackFlood(b *testing.B) {
 				s.ClearDamage()
 			}
 		})
+	}
+}
+
+// BenchmarkScreenFlood prints short lines into a full history, 4 KiB at a time,
+// as a terminal reads the output of a program.
+func BenchmarkScreenFlood(b *testing.B) {
+	var plain, colored bytes.Buffer
+	for i := 0; plain.Len() < 1<<20; i++ {
+		fmt.Fprintf(&plain, "%06d the quick brown fox jumps over the lazy dog 0123456789\r\n", i)
+		fmt.Fprintf(&colored, "\x1b[1;32m%06d\x1b[m \x1b[38;5;%dmthe quick brown\x1b[39m \x1b[48;2;%d;40;60mfox jumps\x1b[m over\r\n", i, i%256, i%256)
+	}
+	for _, in := range []struct {
+		name string
+		out  []byte
+	}{{"plain", plain.Bytes()}, {"colored", colored.Bytes()}} {
+		b.Run(in.name, func(b *testing.B) {
+			s := NewScreenWithHistory(110, 31, HistoryConfig{MaxRows: 10_000, MaxBytes: 64 << 20})
+			s.Write(in.out)
+			b.SetBytes(int64(len(in.out)))
+			b.ReportAllocs()
+			for b.Loop() {
+				for rest := in.out; len(rest) > 0; {
+					n := min(len(rest), 4<<10)
+					s.Write(rest[:n])
+					s.ClearDamage()
+					rest = rest[n:]
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkScreenASCIIOverWide replaces rows of wide characters by ASCII.
+func BenchmarkScreenASCIIOverWide(b *testing.B) {
+	s := NewScreen(300, 4)
+	chunk := []byte("\r" + strings.Repeat("界", 150) + "\r" + strings.Repeat("a", 300))
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	for b.Loop() {
+		s.Write(chunk)
+		s.ClearDamage()
 	}
 }
 

@@ -28,7 +28,8 @@ significant change.
 | Area | Package | Benchmarks |
 |---|---|---|
 | VT parsing and screen writes | `.` | `BenchmarkScreenPrintableASCII`, `BenchmarkScreenMixedUTF8`, `BenchmarkScreenCSIHeavy`, `BenchmarkScreenShellRedrawBurst`, `BenchmarkScreenFullscreenScrollRegion`, `BenchmarkScreenKittyAPC` |
-| Output flood into full history | `.` | `BenchmarkScreenScrollbackFlood` (history limit 0, 10k and 50k rows) |
+| Output flood into full history | `.` | `BenchmarkScreenFlood` (plain and colored lines, 4 KiB per write), `BenchmarkScreenScrollbackFlood` (history limit 0, 10k and 50k rows) |
+| Overwrites | `.`, `./core` | `BenchmarkScreenASCIIOverWide`, `BenchmarkFrameRewriteSameStyle`, `BenchmarkFrameRewriteManyStyles` |
 | Damage capture and resize | `.` | `BenchmarkScreenCaptureDamage`, `BenchmarkScreenResizeReflowViewport` |
 | History build, views and storage | `.` | `BenchmarkHistoryBuild10Kx120`, `BenchmarkHistoryView10KRows*`, `BenchmarkHistoryRetained10Kx120`, see [storage-optimization.md](storage-optimization.md) |
 | Append and seal with a full history | `.` | `BenchmarkHistorySealAndTailView` (alone, with a view after each row, with a seal and view every 16 rows) |

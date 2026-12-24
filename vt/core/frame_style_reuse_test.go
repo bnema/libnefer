@@ -54,6 +54,25 @@ func BenchmarkFrameRewriteSameStyle(b *testing.B) {
 	}
 }
 
+// BenchmarkFrameRewriteManyStyles repaints cells that all differ in style from
+// their neighbor and keep their own.
+func BenchmarkFrameRewriteManyStyles(b *testing.B) {
+	f := NewFrame(182, 53)
+	row := make([]Cell, f.Width)
+	for x := range row {
+		row[x] = Cell{Rune: 'x', Style: Style{Foreground: x, Background: -1}}
+	}
+	for y := range f.Height {
+		f.WriteRow(y, 0, row)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for y := range f.Height {
+			f.WriteRow(y, 0, row)
+		}
+	}
+}
+
 func TestStyleCacheSurvivesSlotFreeAndReuse(t *testing.T) {
 	a := Style{Foreground: 1}
 	b := Style{Foreground: 2, Bold: true}
