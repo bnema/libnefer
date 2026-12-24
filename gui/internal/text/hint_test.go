@@ -1,0 +1,143 @@
+package text
+
+import (
+	"bytes"
+	"math"
+	"testing"
+
+	"github.com/go-text/typesetting/font"
+	"golang.org/x/image/font/sfnt"
+)
+
+// hintFaces are a static and a variable face.
+func hintFaces(t *testing.T) map[string]*Face {
+	t.Helper()
+	catalog, err := Load(DirectorySource(fixtureDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	faces := make(map[string]*Face)
+	for _, family := range []string{"Noto Sans", "Adwaita Sans"} {
+		g := NewEngine(catalog).CellFont([]string{family}).Glyph('x', false, false)
+		if g.Face == nil || g.Face.Family != family {
+			t.Fatalf("no face for %s: %+v", family, g.Face)
+		}
+		faces[family] = g.Face
+	}
+	return faces
+}
+
+func TestHintHeights(t *testing.T) {
+	whole := func(v float64) bool { return math.Abs(v-math.Round(v)) < 1e-9 }
+	for name, face := range hintFaces(t) {
+		z := face.hintZones()
+		if !z.ok {
+			t.Fatalf("%s: zones %+v", name, z)
+		}
+		for size := 6.0; size < 80; size += 0.37 {
+			h := z.heights(size)
+			if got := h.at(0); got != 0 {
+				t.Fatalf("%s %v: baseline at %v", name, size, got)
+			}
+			for what, em := range map[string]float64{"x": z.x.flat, "o": z.x.round, "H": z.capital.flat, "O": z.capital.round, "bottom of o": z.base.round, "p": z.descender.flat} {
+				if got := h.at(em * size); !whole(got) || math.Abs(got-em*size) > 1.6 {
+					t.Fatalf("%s %v: %s from %v to %v", name, size, what, em*size, got)
+				}
+			}
+			if x, o := h.at(z.x.flat*size), h.at(z.x.round*size); (z.x.round-z.x.flat)*size < 0.4 && math.Abs(x-o) > 1e-9 {
+				t.Fatalf("%s %v: o ends at %v, x at %v", name, size, o, x)
+			}
+			if stem := h.at(z.x.flat*size) - h.at((z.x.flat-z.stem)*size); stem < 0.8 {
+				t.Fatalf("%s %v: stroke of %v pixels", name, size, stem)
+			}
+			last := math.Inf(-1)
+			for y := -size; y < 2*size; y += size / 500 {
+				if got := h.at(y); got < last-1e-9 {
+					t.Fatalf("%s %v: height %v goes down from %v to %v", name, size, y, last, got)
+				} else {
+					last = got
+				}
+			}
+		}
+	}
+	var none heights
+	if got := none.at(3.3); got != 3.3 {
+		t.Errorf("no zones: %v", got)
+	}
+}
+
+// Hinted letters fill their top and bottom rows, under a key of their own, with
+// the same columns.
+func TestHintRaster(t *testing.T) {
+	for name, face := range hintFaces(t) {
+		var buf sfnt.Buffer
+		id, _ := face.glyphIndex(&buf, 'H')
+		plainKey, err := GlyphKey(face, id, 18.667, 0, face.Variations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := plainKey
+		key.Hint = true
+		if key == plainKey {
+			t.Fatal("hinted and plain glyphs share a key")
+		}
+		plain, err := Rasterize(face, plainKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mask, err := Rasterize(face, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := func(m Mask, y int) (ink int) {
+			for _, a := range m.Alpha.Pix[y*m.Alpha.Stride:][:m.Alpha.Rect.Dx()] {
+				ink += int(a)
+			}
+			return ink
+		}
+		same := func(a, b int) bool { return max(a-b, b-a) <= a/50 }
+		// One row of padding surrounds the letter.
+		h := mask.Alpha.Rect.Dy()
+		if top, second, bottom := row(mask, 1), row(mask, 2), row(mask, h-2); !same(second, top) || !same(second, bottom) || top == 0 {
+			t.Errorf("%s: rows of H: %d %d ... %d", name, top, second, bottom)
+		}
+		if same(row(plain, 2), row(plain, 1)) {
+			t.Errorf("%s: plain H is already sharp: the test shows nothing", name)
+		}
+		if mask.Alpha.Rect.Dx() != plain.Alpha.Rect.Dx() || mask.Origin.X != plain.Origin.X {
+			t.Errorf("%s: columns %v at %v, plain %v at %v", name, mask.Alpha.Rect, mask.Origin, plain.Alpha.Rect, plain.Origin)
+		}
+	}
+}
+
+func TestHintable(t *testing.T) {
+	for _, r := range "aZ09.,{|=é–…Жλ" {
+		if !Hintable(r) {
+			t.Errorf("%q is not hintable", r)
+		}
+	}
+	for _, r := range []rune{0, ' ', 0xb1, '→', '─', '█', '✓', '⠿', '漢', 0xe0b0, 0xf0a1e, 0x1f600} {
+		if Hintable(r) {
+			t.Errorf("%q is hintable", r)
+		}
+	}
+}
+
+// A face without Latin letters has no zones: its glyphs stay as they are.
+func TestHintWithoutLetters(t *testing.T) {
+	face := *hintFaces(t)["Noto Sans"]
+	face.zones = &hintZones{}
+	key, err := GlyphKey(&face, font.GID(40), 18.667, 0, face.Variations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := Rasterize(&face, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key.Hint = true
+	hinted, err := Rasterize(&face, key)
+	if err != nil || !bytes.Equal(plain.Alpha.Pix, hinted.Alpha.Pix) {
+		t.Errorf("glyph changed (%v)", err)
+	}
+}

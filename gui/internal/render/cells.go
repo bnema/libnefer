@@ -191,7 +191,7 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 		var full bool
 		if isBox(cell.Rune) {
 			place, full = p.boxGlyph(cell.Rune, m, int(line))
-		} else if place, full, err = p.cellGlyph(at.font, cell, at.size); err != nil {
+		} else if place, full, err = p.cellGlyph(at.font, cell, at.size, at.text.Hint); err != nil {
 			return false, err
 		}
 		complete = complete && !full
@@ -321,7 +321,7 @@ func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placemen
 // cellGlyph returns the atlas placement of a cell's character. A character no
 // font can draw, or that does not fit in the atlas, is left out: program output
 // must not make a whole frame fail. full is as for cellInsert.
-func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64) (place text.Placement, full bool, err error) {
+func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64, hint bool) (place text.Placement, full bool, err error) {
 	g := f.Glyph(cell.Rune, cell.Attrs&layout.CellBold != 0, cell.Attrs&layout.CellItalic != 0)
 	if g.Face == nil {
 		return text.Placement{Page: -1}, false, nil
@@ -330,6 +330,7 @@ func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64) 
 	if err != nil {
 		return text.Placement{}, false, err
 	}
+	key.Hint = hint && text.Hintable(cell.Rune)
 	if place, ok := p.cellLookup(key); ok {
 		return place, false, nil
 	}

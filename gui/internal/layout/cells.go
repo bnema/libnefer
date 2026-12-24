@@ -66,6 +66,9 @@ type CellText struct {
 	// Backdrop is the color behind the grid, where cells have no Bg. Weight
 	// needs it; its alpha is ignored.
 	Backdrop color.NRGBA
+	// Hint fits the height of letters, digits and punctuation to whole physical
+	// pixels, which sharpens their horizontal strokes. Widths do not change.
+	Hint bool
 }
 
 // CellPaint is the payload of a "cells" command. Size is the logical font size.

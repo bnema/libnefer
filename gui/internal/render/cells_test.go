@@ -544,3 +544,34 @@ func TestCellTextWeight(t *testing.T) {
 		}
 	}
 }
+
+// Hinting changes the drawing of letters only: symbols and box drawing keep
+// their place in the atlas.
+func TestCellTextHint(t *testing.T) {
+	f := cellFont(t)
+	g := &layout.CellGrid{Cols: 3, Rows: 1, Cells: []layout.Cell{{Rune: 'x', Fg: cellWhite}, {Rune: '→', Fg: cellWhite}, {Rune: '┼', Fg: cellWhite}}}
+	p, err := NewPreparer(1024, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draw := func(hint bool) []vkdevice.Instance {
+		t.Helper()
+		g.Text.Hint = hint
+		frame, err := p.Prepare(cellCommand(f, g), 1, 8000, 8000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instances, _ := ListInstances(frame)
+		if len(instances) != 3 {
+			t.Fatalf("%d instances", len(instances))
+		}
+		return slices.Clone(instances)
+	}
+	plain, hinted, again := draw(false), draw(true), draw(false)
+	if hinted[0].UV == plain[0].UV || hinted[1] != plain[1] || hinted[2] != plain[2] {
+		t.Errorf("plain %+v\nhinted %+v", plain, hinted)
+	}
+	if !slices.Equal(again, plain) || p.cellRasters != 4 {
+		t.Errorf("not cached: %d characters rasterized", p.cellRasters)
+	}
+}

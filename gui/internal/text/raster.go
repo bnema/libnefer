@@ -23,6 +23,8 @@ type Key struct {
 	Size       fixed.Int26_6
 	Variations [32]byte
 	Phase      uint8
+	// Hint fits heights to whole pixels, for Hintable characters.
+	Hint bool
 }
 type Mask struct {
 	Alpha  *image.Alpha
@@ -71,7 +73,7 @@ func sameVariations(a, b []font.Variation) bool {
 }
 
 // Rasterize uses sfnt for static faces and go-text outlines for variable faces.
-// Neither path hints glyphs. Masks have one pixel of transparent padding for filtering.
+// Only Key.Hint hints glyphs, vertically. Masks have one pixel of transparent padding for filtering.
 func Rasterize(face *Face, key Key) (Mask, error) {
 	if face == nil || key.FaceID != face.ID || key.Size <= 0 || key.Size > 4096*64 || key.Phase > 3 {
 		return Mask{}, errors.New("invalid raster request")
@@ -82,42 +84,17 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 	if key.Glyph == font.EmptyGlyph {
 		return Mask{Alpha: image.NewAlpha(image.Rect(0, 0, 0, 0))}, nil
 	}
-	var segments []outlineSegment
-	if face.Variable {
-		outline, ok := face.Shape.GlyphData(key.Glyph).(font.GlyphOutline)
-		if !ok {
-			return Mask{}, errors.New("outline unavailable")
-		}
-		scale := float64(key.Size) / 64 / float64(face.Shape.Upem())
-		for _, s := range outline.Segments {
-			seg := outlineSegment{op: int(s.Op)}
-			for i, p := range s.ArgsSlice() {
-				seg.points[i] = point{float64(p.X) * scale, -float64(p.Y) * scale}
+	segments, err := outline(face, key.Glyph, key.Size)
+	if err != nil {
+		return Mask{}, err
+	}
+	if key.Hint {
+		h := face.hintZones().heights(float64(key.Size) / 64)
+		for i := range segments {
+			for j := range segments[i].points {
+				p := &segments[i].points[j]
+				p.y = -h.at(-p.y)
 			}
-			segments = append(segments, seg)
-		}
-	} else {
-		if key.Glyph > 65535 {
-			return Mask{}, errors.New("glyph id out of sfnt range")
-		}
-		var buf sfnt.Buffer
-		segs, err := face.Raster.LoadGlyph(&buf, sfnt.GlyphIndex(key.Glyph), key.Size, nil)
-		if err != nil {
-			return Mask{}, err
-		}
-		for _, s := range segs {
-			seg := outlineSegment{op: int(s.Op)}
-			n := 1
-			switch s.Op {
-			case sfnt.SegmentOpQuadTo:
-				n = 2
-			case sfnt.SegmentOpCubeTo:
-				n = 3
-			}
-			for i, p := range s.Args[:n] {
-				seg.points[i] = point{float64(p.X) / 64, float64(p.Y) / 64}
-			}
-			segments = append(segments, seg)
 		}
 	}
 	if len(segments) == 0 {
@@ -127,14 +104,7 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 	loX, loY := math.Inf(1), math.Inf(1)
 	hiX, hiY := math.Inf(-1), math.Inf(-1)
 	for _, s := range segments {
-		n := 1
-		if s.op == 2 {
-			n = 2
-		}
-		if s.op == 3 {
-			n = 3
-		}
-		for _, p := range s.points[:n] {
+		for _, p := range s.points[:s.count()] {
 			loX = math.Min(loX, p.x+phase)
 			hiX = math.Max(hiX, p.x+phase)
 			loY = math.Min(loY, p.y)
@@ -180,4 +150,49 @@ type point struct{ x, y float64 }
 type outlineSegment struct {
 	op     int
 	points [3]point
+}
+
+// count is how many points the segment uses.
+func (s *outlineSegment) count() int { return max(1, s.op) }
+
+// outline returns the segments of a glyph in pixels, y pointing down.
+func outline(face *Face, id font.GID, size fixed.Int26_6) (segments []outlineSegment, err error) {
+	if face.Variable {
+		outline, ok := face.Shape.GlyphData(id).(font.GlyphOutline)
+		if !ok {
+			return nil, errors.New("outline unavailable")
+		}
+		scale := float64(size) / 64 / float64(face.Shape.Upem())
+		for _, s := range outline.Segments {
+			seg := outlineSegment{op: int(s.Op)}
+			for i, p := range s.ArgsSlice() {
+				seg.points[i] = point{float64(p.X) * scale, -float64(p.Y) * scale}
+			}
+			segments = append(segments, seg)
+		}
+	} else {
+		if id > 65535 {
+			return nil, errors.New("glyph id out of sfnt range")
+		}
+		var buf sfnt.Buffer
+		segs, err := face.Raster.LoadGlyph(&buf, sfnt.GlyphIndex(id), size, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range segs {
+			seg := outlineSegment{op: int(s.Op)}
+			n := 1
+			switch s.Op {
+			case sfnt.SegmentOpQuadTo:
+				n = 2
+			case sfnt.SegmentOpCubeTo:
+				n = 3
+			}
+			for i, p := range s.Args[:n] {
+				seg.points[i] = point{float64(p.X) / 64, float64(p.Y) / 64}
+			}
+			segments = append(segments, seg)
+		}
+	}
+	return segments, nil
 }

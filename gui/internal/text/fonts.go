@@ -335,6 +335,7 @@ type Face struct {
 	// units, hasExtents reporting that the font has them.
 	extents    font.FontExtents
 	hasExtents bool
+	zones      *hintZones // nil until measured
 }
 
 // variationHash returns VariationHash(f.Variations), cached by WithVariations
@@ -352,6 +353,7 @@ func (f *Face) WithVariations(v []font.Variation) *Face {
 	clone := *f
 	clone.Shape = font.NewFace(f.Shape.Font)
 	clone.Shape.SetVariations(v)
+	clone.zones = nil
 	clone.Variations = append([]font.Variation(nil), v...)
 	clone.variationKey, clone.variationSet = VariationHash(clone.Variations), true
 	return &clone
