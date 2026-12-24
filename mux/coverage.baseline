@@ -1,8 +1,11 @@
 # Statement coverage of each package by all the tests of its module, in percent.
 # Written by 'make coverage-update', checked by 'make coverage-check'.
-frame 93.3
+frame 94.0
 layout 89.9
 pty 89.0
+quic 89.1
 rawterm 80.7
 safedir 76.5
+ssh 86.2
+sshquic 93.9
 unixsock 81.3
