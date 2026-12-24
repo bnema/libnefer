@@ -21,9 +21,7 @@ func (s *Screen) SetGeometry(geometry Geometry) {
 	if cellsChanged {
 		s.Resize(geometry.Cols, geometry.Rows)
 	} else if geometryChanged {
-		s.escapeBuf = s.escapeBuf[:0]
-		s.kittyDiscard = false
-		s.kittyDiscardEscaped = false
+		s.dropEscape()
 		s.abortAllKittyPending()
 	}
 }

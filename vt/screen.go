@@ -180,6 +180,10 @@ func (s *Screen) LineBounds() []LineBound {
 	return append([]LineBound(nil), s.buffer.boundaries...)
 }
 
+// Write applies program output. An escape sequence or a character that data ends
+// in the middle of waits for the next Write. Snapshots and transcripts do not
+// have it. A resize drops the sequence, which may depend on the old size, and
+// keeps the character.
 func (s *Screen) Write(data []byte) {
 	if len(s.escapeBuf) == 0 {
 		s.trimEscapeBuffers()
@@ -257,6 +261,10 @@ func (s *Screen) Write(data []byte) {
 		}
 		r, size := utf8.DecodeRune(data)
 		if r == utf8.RuneError && size == 1 {
+			if !utf8.FullRune(data) { // cut: the next Write brings the rest
+				s.escapeBuf = append(s.escapeBuf[:0], data...)
+				return
+			}
 			data = data[1:]
 			continue
 		}
@@ -289,6 +297,16 @@ func isKittyEscapeContinuation(prefix, data []byte) bool {
 		return data[0] == 'G'
 	}
 	return true
+}
+
+// dropEscape forgets an unfinished escape sequence, but not an unfinished
+// character.
+func (s *Screen) dropEscape() {
+	if len(s.escapeBuf) > 0 && s.escapeBuf[0] == 0x1b {
+		s.escapeBuf = s.escapeBuf[:0]
+	}
+	s.kittyDiscard = false
+	s.kittyDiscardEscaped = false
 }
 
 // trimEscapeBuffers drops oversized idle escape scratch buffers.

@@ -83,9 +83,7 @@ func (s *Screen) Resize(width, height int) {
 	s.geometry.Cols, s.geometry.Rows = width, height
 	// A resize can split an in-flight escape sequence from the terminal state it
 	// was meant to mutate; keep the durable child state but discard partial bytes.
-	s.escapeBuf = s.escapeBuf[:0]
-	s.kittyDiscard = false
-	s.kittyDiscardEscaped = false
+	s.dropEscape()
 	s.abortAllKittyPending()
 	s.resetScrollRegion()
 	s.fullRedraw()
