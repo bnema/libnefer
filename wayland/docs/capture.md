@@ -139,7 +139,7 @@ NEFERWL_BIN=$(which neferwl) go test -run Headless ./capture
 
 They map a toplevel filled with colour A and a layer-shell overlay filled with colour B over it, then check:
 
-- **capture** (skipped until the test paints the configured size): the frame holds only colour A and none of the overlay;
+- **capture**: the frame has the toplevel's size and holds only colour A, while a capture of the output shows the overlay;
 - **wrong target**: capturing a closed toplevel returns `ErrGone`;
 - **cancellation**: cancelling the context leaves the compositor healthy and the connection usable.
 

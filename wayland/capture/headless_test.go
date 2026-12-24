@@ -62,6 +62,8 @@ type window struct {
 	surf       *wlproto.Surface
 	configured chan [2]int32
 	destroy    func() error
+	// width and height are the size of the latest awaited configure.
+	width, height int32
 }
 
 func bind[P wl.Proxy](t *testing.T, c *wayland.Conn, iface string, v uint32, f func(*wl.Context) P) P {
@@ -84,10 +86,12 @@ func newToplevel(t *testing.T, c *wayland.Conn, title string) *window {
 	require.NoError(t, err)
 	tl, err := xs.GetToplevel()
 	require.NoError(t, err)
+	var size [2]int32 // reader goroutine only
+	tl.OnConfigure(func(width, height int32, _ []byte) { size = [2]int32{width, height} })
 	xs.OnConfigure(func(serial uint32) {
 		_ = xs.AckConfigure(serial)
 		select {
-		case w.configured <- [2]int32{}:
+		case w.configured <- size:
 		default:
 		}
 	})
@@ -136,12 +140,17 @@ func newOverlay(t *testing.T, c *wayland.Conn) (*window, int32, int32) {
 		}
 		return err
 	}
-	// The compositor may configure with 0x0 before it knows the output: wait
-	// for a real size.
-	for {
-		if sz := waitConfigure(t, w); sz[0] > 0 && sz[1] > 0 {
-			return w, sz[0], sz[1]
-		}
+	waitSize(t, w)
+	return w, w.width, w.height
+}
+
+// waitSize waits for a configure with a real size: the compositor may
+// configure with 0x0 before it knows the output.
+func waitSize(t *testing.T, w *window) {
+	t.Helper()
+	for w.width <= 0 || w.height <= 0 {
+		sz := waitConfigure(t, w)
+		w.width, w.height = sz[0], sz[1]
 	}
 }
 
@@ -218,7 +227,11 @@ func start(t *testing.T) *session {
 	e := &session{comp: comp, c: c, l: l}
 
 	e.win = newToplevel(t, c, "capture-target")
-	paint(t, c, e.win, 200, 100, colorA)
+	// NeferWL sizes a toplevel once it is mapped: map it, then paint it again
+	// at the size it was given.
+	paint(t, c, e.win, 16, 16, colorA)
+	waitSize(t, e.win)
+	paint(t, c, e.win, e.win.width, e.win.height, colorA)
 	overlay, ow, oh := newOverlay(t, c)
 	paint(t, c, overlay, ow, oh, colorB)
 
@@ -232,15 +245,10 @@ func start(t *testing.T) *session {
 	return e
 }
 
-func TestHeadlessCaptureWithoutOverlay(t *testing.T) {
-	t.Skip("NeferWL tiles the toplevel to the output (640x480) while the test paints 200x100; see the neferclient issue on this test")
-	e := start(t)
-	var f capture.Frame
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	require.NoError(t, e.cp.Capture(ctx, e.top, &f))
-	require.Equal(t, 200, f.Width)
-	require.Equal(t, 100, f.Height)
+// requireColor checks that every pixel of f is want.
+func requireColor(t *testing.T, f *capture.Frame, want uint32) {
+	t.Helper()
+	require.Len(t, f.Pix, f.Stride*f.Height)
 	for y := range f.Height {
 		for x := range f.Width {
 			o := y*f.Stride + x*4
@@ -248,11 +256,35 @@ func TestHeadlessCaptureWithoutOverlay(t *testing.T) {
 			if f.Format == wlproto.FORMAT_XRGB8888 {
 				px |= 0xff000000
 			}
-			if px != colorA {
-				t.Fatalf("pixel (%d,%d) = %#08x, want only colour A %#08x (overlay is %#08x)", x, y, px, colorA, colorB)
+			if px != want {
+				t.Fatalf("pixel (%d,%d) = %#08x, want only %#08x", x, y, px, want)
 			}
 		}
 	}
+}
+
+// TestHeadlessCaptureWithoutOverlay captures the toplevel under the overlay:
+// the frame has the toplevel's size and none of the overlay's colour, while the
+// output shows the overlay.
+func TestHeadlessCaptureWithoutOverlay(t *testing.T) {
+	e := start(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	output, err := capture.NewOutputCapturer(e.c, nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, output.Close()) }()
+	// The virtual output can be announced after the connection was set up.
+	e.dispatchUntil(t, func() bool { return len(e.c.Outputs()) == 1 })
+	var shown capture.Frame
+	require.NoError(t, output.Capture(ctx, e.c.Outputs()[0].Global, &shown))
+	requireColor(t, &shown, colorB) // the overlay really covers the toplevel
+
+	var f capture.Frame
+	require.NoError(t, e.cp.Capture(ctx, e.top, &f))
+	require.Equal(t, int(e.win.width), f.Width)
+	require.Equal(t, int(e.win.height), f.Height)
+	requireColor(t, &f, colorA)
 }
 
 func TestHeadlessCaptureWrongTarget(t *testing.T) {
