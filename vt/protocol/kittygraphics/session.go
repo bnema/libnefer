@@ -985,6 +985,15 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 		if s.scene == nil {
 			return s.failure(c, id, ErrNoScene)
 		}
+		if c.HasPlacementID && c.PlacementID != 0 {
+			if err := s.removePlacements([]placementKey{{imageID: id, placementID: c.PlacementID}}); err != nil {
+				return s.failure(c, id, err)
+			}
+			// The data stays while another placement still shows it.
+			if len(s.placementKeysForAsset(asset)) != 0 {
+				return s.success(c, id), &Mutation{Kind: MutationDeletePlacements, ImageID: id, AssetID: asset}, nil
+			}
+		}
 		s.removeMappingsForAsset(asset)
 		if err := s.scene.RemoveAssetCascade(asset); err != nil {
 			return s.failure(c, id, err)

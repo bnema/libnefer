@@ -61,3 +61,27 @@ func TestSourceRectDefaultsToRestOfImage(t *testing.T) {
 		})
 	}
 }
+
+// d=I with p removes that placement only; the data goes with the last one.
+func TestDeleteImageDataKeepsOtherPlacements(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{})
+	s := NewSession(scene)
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=p,i=1,p=1", "")
+	mustSend(t, s, "a=p,i=1,p=2", "")
+
+	mustSend(t, s, "a=d,d=I,i=1,p=2", "")
+	if got := scene.Usage(); got.Assets != 1 || got.Placements != 1 {
+		t.Fatalf("after first delete: %#v", got)
+	}
+	if _, ok := s.Placement(1, 1); !ok {
+		t.Fatal("other placement was deleted")
+	}
+	mustSend(t, s, "a=d,d=I,i=1,p=1", "")
+	if got := scene.Usage(); got != (graphics.Usage{}) {
+		t.Fatalf("after last delete: %#v", got)
+	}
+	if _, ok := s.Image(1); ok {
+		t.Fatal("image mapping survived its data")
+	}
+}
