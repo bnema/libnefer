@@ -740,7 +740,7 @@ func (s *Session) validateReplacementPlacement(c Controls, old graphics.AssetID,
 
 // unsupportedPlacement reports relative placement keys.
 func unsupportedPlacement(c Controls) bool {
-	return c.HasParent || c.HasCellOffsetX || c.HasCellOffsetY
+	return c.Parent != 0 || c.CellOffsetX != 0 || c.CellOffsetY != 0
 }
 
 func placementSpec(c Controls, assetID graphics.AssetID, width, height int64, origin placementOrigin) (graphics.PlacementSpec, error) {

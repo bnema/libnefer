@@ -278,3 +278,15 @@ func TestDeleteIsNeverAnswered(t *testing.T) {
 		}
 	}
 }
+
+// P, H and V at their default of 0 ask for nothing relative.
+func TestZeroRelativeKeysAreAccepted(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{})
+	s := NewSession(scene)
+	mustSend(t, s, "a=T,i=1,f=32,s=1,v=1,P=0,H=0,V=0", rgba(1))
+	mustSend(t, s, "a=p,i=1,p=2,P=0,H=0,V=0", "")
+	mustSend(t, s, "a=T,i=1,f=32,s=1,v=1,P=0,H=0,V=0", rgba(1))
+	if got := scene.Usage().Placements; got != 1 {
+		t.Fatalf("placements = %d", got)
+	}
+}
