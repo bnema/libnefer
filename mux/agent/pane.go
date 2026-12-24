@@ -140,8 +140,10 @@ func (p *Pane) Deadline() time.Time {
 // Scan starts a scan when one is due at now, and otherwise returns the zero
 // Step, which asks for nothing and is not Finished. That is normal: output
 // moves the Deadline, so a timer set for the previous one fires too early. Use
-// the Update of a step only when it is Finished. Output recorded after it, even during the scan, makes a new scan due
-// once this one ends.
+// the Update of a step only when it is Finished.
+//
+// Output recorded after Scan, even during the scan, makes a new scan due once
+// this one ends.
 func (p *Pane) Scan(now time.Time) Step {
 	now = p.advance(now)
 	at := p.Deadline()
