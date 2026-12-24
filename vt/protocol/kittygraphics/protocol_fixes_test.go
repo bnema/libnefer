@@ -166,3 +166,25 @@ func TestExplicitPlacementDoesNotReplaceUnnamedOne(t *testing.T) {
 		t.Fatalf("p=1 deleted the unnamed placement")
 	}
 }
+
+// A rejected a=T must not cost the client the image it meant to replace.
+func TestUnsupportedReplacementKeepsOldImage(t *testing.T) {
+	for _, key := range []string{"P=2", "H=1", "V=1"} {
+		t.Run(key, func(t *testing.T) {
+			scene := graphics.NewScene(graphics.Limits{})
+			s := NewSession(scene)
+			mustSend(t, s, "a=T,i=1,p=1,f=32,s=1,v=1", rgba(1))
+			before := scene.Snapshot()
+			got, _ := send(s, "a=T,i=1,f=32,s=1,v=1,"+key, rgba(1))
+			if got != "\x1b_Gi=1;ENOTSUP\x1b\\" {
+				t.Fatalf("response = %q", got)
+			}
+			if scene.Snapshot().Generation() != before.Generation() {
+				t.Fatalf("scene changed: %#v", scene.Usage())
+			}
+			if _, ok := s.Placement(1, 1); !ok {
+				t.Fatal("old placement is gone")
+			}
+		})
+	}
+}

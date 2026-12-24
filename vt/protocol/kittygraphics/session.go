@@ -694,6 +694,9 @@ func (s *Session) put(c Controls) ([][]byte, *Mutation, error) {
 }
 
 func (s *Session) validateReplacementPlacement(c Controls, old graphics.AssetID, width, height int64) error {
+	if unsupportedPlacement(c) {
+		return ErrUnsupported
+	}
 	if _, err := placementSpec(c, old, width, height, s.origin); err != nil {
 		return err
 	}
@@ -731,6 +734,11 @@ func (s *Session) validateReplacementPlacement(c Controls, old graphics.AssetID,
 		return graphics.ErrGenerationOverflow
 	}
 	return nil
+}
+
+// unsupportedPlacement reports relative placement keys.
+func unsupportedPlacement(c Controls) bool {
+	return c.HasParent || c.HasCellOffsetX || c.HasCellOffsetY
 }
 
 func placementSpec(c Controls, assetID graphics.AssetID, width, height int64, origin placementOrigin) (graphics.PlacementSpec, error) {
@@ -903,7 +911,7 @@ func deriveCells(given, givenSrc, otherSrc, givenCell, otherCell int64) (int64, 
 }
 
 func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, origin placementOrigin) ([][]byte, *Mutation, error) {
-	if c.HasParent || c.HasCellOffsetX || c.HasCellOffsetY {
+	if unsupportedPlacement(c) {
 		return nil, nil, ErrUnsupported
 	}
 	if s.scene == nil {
