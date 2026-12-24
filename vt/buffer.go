@@ -186,8 +186,8 @@ func (b *buffer) hasSoft() bool {
 }
 
 // needsReflow reports whether a resize to width changes which characters share
-// a row, or would leave a cursor beyond the new right edge.
-func (b *buffer) needsReflow(width int, active, saved *bufferCursor) bool {
+// a row, or would leave the active cursor beyond the new right edge.
+func (b *buffer) needsReflow(width int, active *bufferCursor) bool {
 	if width == b.frame.Width {
 		return false
 	}
@@ -197,10 +197,8 @@ func (b *buffer) needsReflow(width int, active, saved *bufferCursor) bool {
 	if width > b.frame.Width {
 		return false
 	}
-	for _, cur := range [2]*bufferCursor{active, saved} {
-		if cur != nil && cur.col > width && b.holdsCursor(cur.row) {
-			return true
-		}
+	if active != nil && active.col > width && b.holdsCursor(active.row) {
+		return true
 	}
 	for y := range b.frame.Height {
 		// An extent bounds the text of its row, so only a longer one, or none,
@@ -215,21 +213,24 @@ func (b *buffer) needsReflow(width int, active, saved *bufferCursor) bool {
 // resizeFixed copies physical rows one to one, cutting them at the new width.
 // It is the path of the alternate screen, and of the primary screen when no row
 // has to wrap or join, which avoids all logical-line scratch state. keepText
-// sends rows to history rather than drop the text below the cursor.
+// sends rows above the cursor to history rather than drop the text below it.
 func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor, keepText bool) ([][]renderer.Cell, []LineBound, []RowID) {
 	anchor := 0
 	if active != nil {
 		anchor = active.row
 	}
+	// bottom is the row the viewport should reach: the cursor's, or the last one
+	// holding text below it. The cursor's row never leaves the top.
+	bottom := anchor
 	if keepText {
-		for y := b.frame.Height - 1; y >= anchor+1 && y >= height; y-- {
+		for y := b.frame.Height - 1; y > anchor && y >= height; y-- {
 			if b.textEnd(y) > 0 {
-				anchor = y
+				bottom = y
 				break
 			}
 		}
 	}
-	shift := clamp(anchor-(height-1), 0, max(b.frame.Height-height, 0))
+	shift := clamp(bottom-(height-1), 0, min(anchor, max(b.frame.Height-height, 0)))
 	evicted := make([][]renderer.Cell, 0, shift)
 	evictedBounds := make([]LineBound, 0, shift)
 	evictedIDs := make([]RowID, 0, shift)
@@ -240,10 +241,7 @@ func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor, kee
 		evictedIDs = append(evictedIDs, b.rowIDs[y])
 	}
 	// Read before the boundaries are overwritten in place below.
-	var held [2]bool
-	for i, cur := range [2]*bufferCursor{active, saved} {
-		held[i] = cur != nil && b.holdsCursor(cur.row)
-	}
+	held := active != nil && b.holdsCursor(active.row)
 	// Fixed-line resizes can retain the boundary backing store. In particular,
 	// keep its capacity through a short viewport so the common shrink/grow
 	// sequence does not add metadata allocation to every resize epoch.
@@ -270,12 +268,16 @@ func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor, kee
 		copied++
 	}
 	clear(next.boundaries[copied:])
+	// A dropped row takes the soft link to it along.
+	if keepText && height > 0 && shift+height < b.frame.Height {
+		next.boundaries[height-1].Soft = false
+	}
 	for i, cur := range [2]*bufferCursor{active, saved} {
 		if cur != nil {
-			// An untouched row does not wrap: its cursor stays inside it
-			// instead of waiting to wrap after the last column.
+			// Only a cursor at the very edge waits to wrap: not one on an
+			// untouched row, nor a saved one from further right.
 			limit := width
-			if keepText && cur.col >= width && !held[i] {
+			if keepText && ((i == 0 && cur.col >= width && !held) || (i == 1 && cur.col > width)) {
 				limit = width - 1
 			}
 			cur.row = clamp(cur.row-shift, 0, height-1)
@@ -289,7 +291,7 @@ func (b *buffer) resizeFixed(width, height int, active, saved *bufferCursor, kee
 type reflowPoint struct {
 	line, offset int
 	row, col     int
-	held         bool // see holdsCursor
+	held         bool // active cursor only, see holdsCursor
 }
 
 // cursorReflowPoints maps source cursor positions to offsets in their logical
@@ -311,10 +313,12 @@ func (b *buffer) cursorReflowPoints(active, saved *bufferCursor) [2]reflowPoint 
 			for y := start; y < cur.row; y++ {
 				offset += b.boundaries[y].End
 			}
-			points[i] = reflowPoint{
-				line:   start,
-				offset: offset + min(clamp(cur.col, 0, b.frame.Width), b.boundaries[cur.row].End),
+			// On the last row of a line, a column past the extent is kept.
+			col := clamp(cur.col, 0, b.frame.Width)
+			if cur.row < end {
+				col = min(col, b.boundaries[cur.row].End)
 			}
+			points[i] = reflowPoint{line: start, offset: offset + col}
 		}
 		start = end + 1
 	}
@@ -327,33 +331,30 @@ func (b *buffer) cursorReflowPoints(active, saved *bufferCursor) [2]reflowPoint 
 // (and the rows genuinely evicted to history) and never materializes logical
 // lines, per-cell position maps, or temporary output rows.
 func (b *buffer) resize(width, height int, active, saved *bufferCursor) ([][]renderer.Cell, []LineBound, []RowID) {
-	if !b.needsReflow(width, active, saved) {
+	if !b.needsReflow(width, active) {
 		return b.resizeFixed(width, height, active, saved, true)
 	}
 	// Only reflow needs meaningful extents; hard physical rows are copied as
 	// cells, so scanning blank rows on the shell fast path is wasted work.
-	// Which cursors have a place to keep is read before their rows are extended.
-	var held [2]bool
-	for i, cur := range [2]*bufferCursor{active, saved} {
-		held[i] = cur != nil && b.holdsCursor(cur.row)
-	}
+	// Whether the cursor has a place to keep is read before its row is extended.
+	// The saved cursor never extends a line: it does not shape the layout.
+	held := active != nil && b.holdsCursor(active.row)
 	b.hydrate()
-	for _, cur := range [2]*bufferCursor{active, saved} {
-		if cur != nil {
-			b.content(cur.row, cur.col)
-		}
+	// On a soft row the columns past the extent are padding, not text.
+	if active != nil && !b.bound(active.row).Soft {
+		b.content(active.row, active.col)
 	}
 
 	points := b.cursorReflowPoints(active, saved)
-	points[0].held, points[1].held = held[0], held[1]
+	points[0].held = held
 	rows, textRows := b.layoutReflow(width, &points, nil, 0, nil, nil, nil, nil)
 	anchor := 0
 	if active != nil {
 		anchor = points[0].row
 	}
-	// The viewport follows the cursor, and goes further down rather than drop
-	// text below it: that text could not be recovered.
-	shift := clamp(max(anchor+1, textRows)-height, 0, max(rows-height, 0))
+	// Blank rows at the bottom go first, then rows above the cursor's, as many as
+	// the text needs. What still does not fit below the cursor is dropped.
+	shift := clamp(max(anchor+1, textRows)-height, 0, min(anchor, max(rows-height, 0)))
 	next := newBuffer(width, height)
 	var evicted [][]renderer.Cell
 	var evictedCells []renderer.Cell
@@ -371,6 +372,9 @@ func (b *buffer) resize(width, height int, active, saved *bufferCursor) ([][]ren
 		}
 	}
 	b.layoutReflow(width, &points, next, shift, b.rowIDs, evictedCells, evictedBounds, evictedIDs)
+	if height > 0 && shift+height < rows {
+		next.boundaries[height-1].Soft = false
+	}
 	for i, cur := range [2]*bufferCursor{active, saved} {
 		if cur != nil {
 			cur.row = clamp(points[i].row-shift, 0, height-1)
@@ -460,15 +464,11 @@ func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, sh
 			}
 			before += b.boundaries[y].End
 		}
-		// A cursor past the text holds its place, except on an untouched line.
-		written := keep > 0
-		for i := range points {
-			written = written || (points[i].line == start && points[i].held)
-		}
-		for i := range points {
-			if written && points[i].line == start {
-				keep = max(keep, points[i].offset)
-			}
+		// The active cursor past the text holds its place, except on an
+		// untouched line.
+		written := keep > 0 || (points[0].line == start && points[0].held)
+		if written && points[0].line == start {
+			keep = max(keep, points[0].offset)
 		}
 		offset := 0
 		sourceID := RowID(0)
@@ -528,11 +528,15 @@ func (b *buffer) layoutReflow(width int, points *[2]reflowPoint, dst *buffer, sh
 			}
 		}
 		setPoint(start, offset, row, col)
-		if !written {
-			for i := range points {
-				if points[i].line == start && points[i].offset >= width {
-					points[i].row, points[i].col = row, min(col, width-1)
-				}
+		// Place the cursors the line was not laid out up to.
+		for i := range points {
+			if points[i].line != start {
+				continue
+			}
+			if i == 0 && !written && points[i].offset >= width {
+				points[i].row, points[i].col = row, min(col, width-1)
+			} else if points[i].offset > offset {
+				points[i].row, points[i].col = row, min(col+points[i].offset-offset, width-1)
 			}
 		}
 		finishRow(false)

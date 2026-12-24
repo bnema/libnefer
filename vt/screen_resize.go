@@ -5,8 +5,12 @@ import renderer "bnema.dev/libnefer/vt/core"
 // Resize changes the grid size. The primary screen reflows: a line too long for
 // the new width wraps onto soft rows, growing joins them again, and rows leaving
 // the top go to history. Blanks after the text never add a row, coloured or not.
-// Rows already in history keep their width and do not come back. The alternate
-// screen is cut, not reflowed: its program repaints it.
+//
+// The active cursor stays on its character and its row never leaves the screen:
+// blank rows at the bottom go first, then rows above the cursor go to history,
+// then rows below it are dropped. History rows do not come back, and Kitty
+// images are not repositioned. The alternate screen is cut, not reflowed: its
+// program repaints it.
 func (s *Screen) Resize(width, height int) {
 	if width == s.frame.Width && height == s.frame.Height {
 		s.geometry.Cols, s.geometry.Rows = width, height

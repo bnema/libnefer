@@ -160,25 +160,6 @@ func TestResizeWrapsHardLines(t *testing.T) {
 			},
 		},
 		{
-			name: "text below the cursor goes to history when wrapping pushes it out", width: 8, height: 3,
-			input: "abcdefgh\r\nijklmnop\r\nqrstuvwx\x1b[H",
-			run: func(t *testing.T, s *Screen) {
-				s.Resize(4, 3)
-				require.Equal(t, []string{"mnop", "qrst", "uvwx"}, screenLines(s))
-				require.Equal(t, 3, s.History().Len())
-				requireCursor(t, s, 0, 0)
-			},
-		},
-		{
-			name: "text below the cursor goes to history when the height shrinks", width: 8, height: 3,
-			input: "one\r\ntwo\r\nthree\x1b[H",
-			run: func(t *testing.T, s *Screen) {
-				s.Resize(8, 1)
-				require.Equal(t, []string{"three"}, screenLines(s))
-				require.Equal(t, 2, s.History().Len())
-			},
-		},
-		{
 			name: "blank remainder of a line in history keeps the cursor after it", width: 8, height: 2,
 			input: "ab          \r\n\x1b[H\x1b[4C",
 			run: func(t *testing.T, s *Screen) {
