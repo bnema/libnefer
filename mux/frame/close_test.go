@@ -2,6 +2,7 @@ package frame
 
 import (
 	"io"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -42,6 +43,26 @@ func TestFramerCloseDuringBodyRead(t *testing.T) {
 		require.NoError(t, framer.Close())
 		require.ErrorIs(t, <-received, io.EOF)
 	})
+}
+
+// Only an end before any length is an orderly one.
+func TestFramerRecvEndOfStream(t *testing.T) {
+	for input, want := range map[string]error{
+		"":                      io.EOF,
+		"\x00\x00":              io.ErrUnexpectedEOF,
+		"\x00\x00\x00\x02":      io.ErrUnexpectedEOF,
+		"\x00\x00\x00\x02x":     io.ErrUnexpectedEOF,
+		"\x00\x00\x00\x01x":     io.EOF,
+		"\x00\x00\x00\x01x\x00": io.ErrUnexpectedEOF,
+	} {
+		framer := NewFramer(strings.NewReader(input), io.Discard, nil)
+		_, err := framer.Recv()
+		if err == nil {
+			_, err = framer.Recv()
+		}
+		require.Equal(t, want, err, "%q", input)
+		require.NoError(t, framer.Close())
+	}
 }
 
 // TestFramerCloseDrainsAfterWriteError closes with a frame still queued. The

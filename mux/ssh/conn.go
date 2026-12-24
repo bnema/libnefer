@@ -130,7 +130,9 @@ func Dial(ctx context.Context, cmd Command, o Options) (*Conn, error) {
 // larger than frame.AbsoluteLimit are refused.
 func (c *Conn) Send(payload []byte) error { return c.framer.Send(payload) }
 
-// Recv returns the next message, which the caller owns.
+// Recv returns the next message, which the caller owns. The end of the stream is
+// io.EOF between two messages and io.ErrUnexpectedEOF inside one, unless the
+// command failed: see Dial.
 func (c *Conn) Recv() ([]byte, error) {
 	payload, err := c.framer.Recv()
 	if err != nil {

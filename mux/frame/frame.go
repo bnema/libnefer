@@ -205,7 +205,8 @@ func (f *Framer) SendAsync(payload []byte) error {
 // Recv reads one complete envelope and returns a freshly allocated copy the
 // caller owns. Concurrent Recv calls are serialized; each receives one
 // complete envelope. It blocks until a full envelope arrives, the framer
-// closes (io.EOF), or an error occurs.
+// closes (io.EOF), or an error occurs. The end of the stream is io.EOF between
+// two envelopes and io.ErrUnexpectedEOF inside one, its length included.
 func (f *Framer) Recv() ([]byte, error) {
 	f.readMu.Lock()
 	defer f.readMu.Unlock()
@@ -259,6 +260,9 @@ func (f *Framer) recvLocked(bound uint64) ([]byte, error) {
 		clear(payload)
 		if f.isClosed() {
 			return nil, io.EOF
+		}
+		if err == io.EOF { // the stream ended right after the length
+			err = io.ErrUnexpectedEOF
 		}
 		return nil, err
 	}

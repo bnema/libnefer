@@ -368,6 +368,13 @@ func TestConnEOFEndsReceive(t *testing.T) {
 	require.ErrorIs(t, err, io.EOF)
 }
 
+func TestConnReportsACutMessage(t *testing.T) {
+	c := NewConn(bytes.NewReader([]byte{0, 0, 0, 2}), io.Discard, nil)
+	defer func() { _ = c.Close() }()
+	_, err := c.Recv()
+	require.Equal(t, io.ErrUnexpectedEOF, err)
+}
+
 func TestConnCloseEndsBlockedReceive(t *testing.T) {
 	r, w := io.Pipe()
 	shutdownErr := errors.New("ssh shutdown failed")
