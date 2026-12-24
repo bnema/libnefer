@@ -85,3 +85,30 @@ func TestDeleteImageDataKeepsOtherPlacements(t *testing.T) {
 		t.Fatal("image mapping survived its data")
 	}
 }
+
+// Continuation chunks carry only m and q, so a rejection is answered for the
+// image named by the first chunk, subject to the latest q.
+func TestRejectedContinuationAnswersTheUpload(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		limits Limits
+		first  string
+		next   string
+		want   string
+	}{
+		{"too many chunks", Limits{MaxChunks: 1}, "i=3", "m=1", "\x1b_Gi=3;EINVAL\x1b\\"},
+		{"too many bytes", Limits{MaxUploadBytes: 6}, "i=3", "m=0", "\x1b_Gi=3;E2BIG\x1b\\"},
+		{"image number", Limits{MaxChunks: 1}, "I=8", "m=0", "\x1b_Gi=1,I=8;EINVAL\x1b\\"},
+		{"quiet on first chunk", Limits{MaxChunks: 1}, "i=3,q=2", "m=0", ""},
+		{"quiet on last chunk", Limits{MaxChunks: 1}, "i=3", "m=0,q=2", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewSession(graphics.NewScene(graphics.Limits{}), tt.limits)
+			mustSend(t, s, "a=t,f=32,s=1,v=1,m=1,"+tt.first, "AAAA")
+			got, err := send(s, tt.next, "AAAA")
+			if err == nil || got != tt.want {
+				t.Fatalf("response = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}

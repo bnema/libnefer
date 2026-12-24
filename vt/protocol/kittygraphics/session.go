@@ -440,10 +440,10 @@ func (s *Session) transmit(command Command, display bool) ([][]byte, *Mutation, 
 		}
 		imageID = s.upload.imageID
 		if s.upload.chunks >= s.limits.MaxChunks {
-			return s.abortUpload(c, imageID, ErrTooManyChunks)
+			return s.abortUpload(mergeControls(s.upload.controls, c), imageID, ErrTooManyChunks)
 		}
 		if uint64(len(s.upload.payload))+uint64(len(command.Payload)) > s.limits.MaxUploadBytes {
-			return s.abortUpload(c, imageID, ErrPayloadTooLarge)
+			return s.abortUpload(mergeControls(s.upload.controls, c), imageID, ErrPayloadTooLarge)
 		}
 		s.upload.payload = append(s.upload.payload, command.Payload...)
 		s.upload.chunks++
