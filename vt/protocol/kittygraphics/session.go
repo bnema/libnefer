@@ -1248,6 +1248,9 @@ func responseRequested(c Controls) bool {
 }
 
 func makeControlResponse(c Controls, imageID uint64, code string) []byte {
+	if !c.HasImageNumber && c.PlacementID == 0 {
+		return MakeResponse(imageID, code)
+	}
 	if code == "" {
 		code = "OK"
 	}
