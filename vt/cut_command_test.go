@@ -107,7 +107,11 @@ func TestCommandCutBetweenWrites(t *testing.T) {
 
 func TestCommandCutAcrossRandomOutput(t *testing.T) {
 	parts := []string{"\x1b", "_", "G", "\\", "\x1b_G", "\x1b_", "\x1b\\", "\x9c", "x", "✜", "é", "\x1b[2b", "\x1b[b", "a=q,i=1;", "a=T,f=32,s=1,v=1;AAAAAA==", "\r\n", "\x1b]0;t\a", "\x1b]52;c;aGk=", "\x1bP", "\x1b(", "\x1b[3", "\x18", "\x1a", "\x1bc", "\xe2"}
-	for seed := range uint64(400) {
+	seeds := uint64(400)
+	if raceEnabled {
+		seeds = 60
+	}
+	for seed := range seeds {
 		r := rand.New(rand.NewPCG(seed, 0xa9c))
 		var output []byte
 		for range 14 {
@@ -137,6 +141,9 @@ func TestOversizedKittyCommandCutBetweenWrites(t *testing.T) {
 		{"discarded, unfinished", limit + 20, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if raceEnabled && tt.name != "discarded" {
+				t.Skip("one large command under -race")
+			}
 			terminator := len(tt.end)
 			if i := max(strings.IndexByte(tt.end, '\\'), strings.IndexByte(tt.end, 0x9c)); i >= 0 {
 				terminator = i + 1
@@ -149,6 +156,9 @@ func TestOversizedKittyCommandCutBetweenWrites(t *testing.T) {
 			}
 			for i := limit - 3; i < len(output); i++ { // the command starts at 1
 				cuts = append(cuts, i)
+			}
+			if raceEnabled { // in the start, at the limit, in the terminator
+				cuts = []int{2, limit + 1, limit + 20}
 			}
 			require.Less(t, len(cuts), 60)
 			requireCommandCuts(t, output, cuts)

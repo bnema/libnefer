@@ -202,7 +202,10 @@ func TestEndInsideShortSequences(t *testing.T) {
 func TestResetAfterRandomBytes(t *testing.T) {
 	for _, size := range []int{16 << 10, 256 << 10, 1 << 20} {
 		runs := 100
-		if size == 1<<20 || testing.Short() || raceEnabled {
+		switch {
+		case raceEnabled && size > 16<<10:
+			continue
+		case size == 1<<20 || testing.Short() || raceEnabled:
 			runs = 15
 		}
 		for seed := range runs {

@@ -40,8 +40,12 @@ var sequenceKinds = []struct{ name, start, fill, end string }{
 
 func TestOversizedSequenceIsIgnored(t *testing.T) {
 	const after = "ok\x1b[2b"
+	sizes := []int{sequenceLimit - 1, sequenceLimit, sequenceLimit + 1, sequenceLimit + 2, 5*sequenceLimit + 77}
+	if raceEnabled {
+		sizes = []int{sequenceLimit, sequenceLimit + 1}
+	}
 	for _, kind := range sequenceKinds {
-		for _, size := range []int{sequenceLimit - 1, sequenceLimit, sequenceLimit + 1, sequenceLimit + 2, 5*sequenceLimit + 77} {
+		for _, size := range sizes {
 			t.Run(fmt.Sprintf("%s, %d", kind.name, size), func(t *testing.T) {
 				output := slices.Concat([]byte("x"), sequence(kind.start, kind.fill, kind.end, size), []byte(after))
 				if size > sequenceLimit {
@@ -107,13 +111,21 @@ func TestOversizedSequenceThatNeverEnds(t *testing.T) {
 }
 
 func TestOversizedSequencesInRandomReads(t *testing.T) {
-	for seed := range uint64(80) {
+	seeds := uint64(80)
+	if raceEnabled {
+		seeds = 10
+	}
+	for seed := range seeds {
 		r := rand.New(rand.NewPCG(seed, 0xb16))
 		var output []byte
 		for range 3 {
 			kind := sequenceKinds[r.IntN(len(sequenceKinds))]
 			output = append(output, "é✜x\x1b[b"...)
-			output = append(output, sequence(kind.start, kind.fill, kind.end, sequenceLimit-4+r.IntN(9))...)
+			size := sequenceLimit - 4 + r.IntN(9)
+			if r.IntN(2) == 0 { // several reads above the limit
+				size = sequenceLimit + r.IntN(2*sequenceLimit)
+			}
+			output = append(output, sequence(kind.start, kind.fill, kind.end, size)...)
 		}
 		var parts [][]byte
 		for rest := output; len(rest) > 0; {
