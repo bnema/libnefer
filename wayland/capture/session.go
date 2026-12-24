@@ -329,7 +329,8 @@ func (cp *copySession) captureFrame(ctx context.Context, sess *extimagecopycaptu
 	case extimagecopycapture.FAILURE_REASON_STOPPED:
 		return false, stoppedErr(ErrStopped)
 	default:
-		return false, ErrDenied
+		// Denied only if the source is still there.
+		return false, stoppedErr(ErrDenied)
 	}
 }
 

@@ -139,3 +139,13 @@ func TestOutputProxyWaitsForDone(t *testing.T) {
 	require.NoError(t, c.Dispatch(nil))
 	require.Equal(t, out.id, c.OutputProxy(captureOutputGlobal).ID())
 }
+
+func TestOutputCaptureFailedUnknownAfterRemovalIsGone(t *testing.T) {
+	_, cs, cp := newOutputCap(t, 2, 2)
+	cs.setCapture(func(fr uint32, _ int) {
+		cs.srv.remove(captureOutputGlobal)
+		cs.srv.write(frame(fr, 4, appendU32(nil, 0))) // failed(unknown)
+	})
+	var dst capture.Frame
+	require.ErrorIs(t, cp.Capture(capCtx(t), captureOutputGlobal, &dst), capture.ErrGone)
+}

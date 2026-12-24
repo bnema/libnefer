@@ -692,3 +692,18 @@ func TestCaptureLateEventsOfPreviousSessionIgnored(t *testing.T) {
 		require.Len(t, f.Pix, 36)
 	}
 }
+
+// ErrDenied is for a frame that fails for an unknown reason while its source
+// is still there: a source that went away is ErrGone.
+func TestCaptureFailedUnknownAfterClosedIsGone(t *testing.T) {
+	e := newCapEnv(t, 2, 2, fmtARGB)
+	e.cs.setCapture(func(fr uint32, n int) {
+		e.cs.srv.write(frame(handleOne, opHClosed, nil)) // queued before the failure
+		failFrame(e, 0)(fr, n)
+	})
+	var f capture.Frame
+	err := e.cp.Capture(capCtx(t), e.tl, &f)
+	require.ErrorIs(t, err, capture.ErrGone)
+	require.NotErrorIs(t, err, capture.ErrDenied)
+	requireCleanedUp(t, e, 1)
+}
