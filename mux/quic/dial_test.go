@@ -24,7 +24,7 @@ func dialTestListener(t *testing.T) (netip.AddrPort, []byte) {
 	go func() {
 		defer close(done)
 		for {
-			conn, err := listener.accept()
+			conn, err := acceptAny(listener)
 			if err != nil {
 				return
 			}

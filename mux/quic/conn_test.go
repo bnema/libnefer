@@ -29,7 +29,7 @@ func TestQUICMessageRoundTrip(t *testing.T) {
 
 	accepted := make(chan *Conn, 1)
 	go func() {
-		conn, err := listener.accept()
+		conn, err := acceptAny(listener)
 		if err != nil {
 			return
 		}
@@ -68,7 +68,7 @@ func TestQUICWrongFingerprintFails(t *testing.T) {
 	accepted := make(chan struct{})
 	go func() {
 		defer close(accepted)
-		_, _ = listener.accept()
+		_, _ = acceptAny(listener)
 	}()
 
 	wrong := make([]byte, 32)
@@ -152,7 +152,7 @@ func TestQUICDialFallsBackAcrossResolvedAddresses(t *testing.T) {
 	defer func() { _ = listener.close() }()
 	accepted := make(chan *Conn, 1)
 	go func() {
-		if conn, err := listener.accept(); err == nil {
+		if conn, err := acceptAny(listener); err == nil {
 			accepted <- conn
 		}
 	}()
@@ -195,7 +195,7 @@ func TestQUICCloseReportsEOF(t *testing.T) {
 
 	accepted := make(chan *Conn, 1)
 	go func() {
-		conn, err := listener.accept()
+		conn, err := acceptAny(listener)
 		if err != nil {
 			return
 		}
@@ -228,7 +228,7 @@ func TestQUICProbeSkippedOnce(t *testing.T) {
 
 	accepted := make(chan *Conn, 1)
 	go func() {
-		conn, err := listener.accept()
+		conn, err := acceptAny(listener)
 		if err != nil {
 			return
 		}
@@ -272,7 +272,7 @@ func TestQUICCloseUnblocksRecv(t *testing.T) {
 
 	accepted := make(chan *Conn, 1)
 	go func() {
-		conn, err := listener.accept()
+		conn, err := acceptAny(listener)
 		if err != nil {
 			return
 		}
@@ -316,7 +316,7 @@ func dialTestPair(t *testing.T, maxStreams int64) (*Conn, *Conn) {
 	t.Cleanup(func() { _ = listener.close() })
 	accepted := make(chan *Conn, 1)
 	go func() {
-		if conn, err := listener.accept(); err == nil {
+		if conn, err := acceptAny(listener); err == nil {
 			accepted <- conn
 		}
 	}()
@@ -422,7 +422,7 @@ func TestQUICDialHasNoStartupGraceLatency(t *testing.T) {
 	go func() {
 		defer close(acceptorDone)
 		for {
-			conn, err := listener.accept()
+			conn, err := acceptAny(listener)
 			if err != nil {
 				return
 			}
@@ -552,62 +552,6 @@ func TestConfigRequiresNames(t *testing.T) {
 	}
 }
 
-// A connection keeps its admission slot until release, and the listener closes
-// the connections above the bound.
-// real I/O: opens real QUIC UDP sockets.
-func TestAdmissionHeldUntilRelease(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	cert, fingerprint, err := generateCert(testConfig.ServerName)
-	require.NoError(t, err)
-	listener, err := listen("", cert, testConfig, 1)
-	require.NoError(t, err)
-	defer func() { _ = listener.close() }()
-	dialer := newDialer(listener.addr(), testConfig, fingerprint, 10*time.Second)
-	dial := func() *Conn {
-		conn, err := dialer.dial(ctx)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = conn.Close() })
-		return conn
-	}
-
-	dial()
-	first, err := listener.admitOne(ctx, 10*time.Second)
-	require.NoError(t, err)
-	defer func() { _ = first.conn.Close() }()
-
-	type result struct {
-		admitted admitted
-		err      error
-	}
-	next := make(chan result, 1)
-	go func() {
-		a, err := listener.admitOne(ctx, 10*time.Second)
-		next <- result{a, err}
-	}()
-	// The refusal can arrive before or after the client opens its stream.
-	refused, err := dialer.dial(ctx)
-	if err == nil {
-		defer func() { _ = refused.Close() }()
-		_, err = refused.Recv()
-	}
-	require.Error(t, err)
-	require.NoError(t, ctx.Err())
-	require.Empty(t, next, "a connection above the bound must not be admitted")
-
-	first.release()
-	first.release() // a second call must not free another slot
-	last := dial()
-	got := <-next
-	require.NoError(t, got.err)
-	defer func() { _ = got.admitted.conn.Close() }()
-	require.False(t, listener.admit(), "the slot must be held again")
-	require.NoError(t, last.Send([]byte("admitted")))
-	message, err := got.admitted.conn.Recv()
-	require.NoError(t, err)
-	require.Equal(t, []byte("admitted"), message)
-}
-
 // The bytes on the stream are fixed: applications already deployed must keep
 // talking to newer ones. The peer here is a bare QUIC connection.
 // real I/O: opens real QUIC UDP sockets.
@@ -652,7 +596,7 @@ func TestWireFormat(t *testing.T) {
 		_, err = stream.Write([]byte(wire))
 		require.NoError(t, err)
 
-		server, err := listener.accept()
+		server, err := acceptAny(listener)
 		require.NoError(t, err)
 		message, err := server.Recv()
 		require.NoError(t, err)

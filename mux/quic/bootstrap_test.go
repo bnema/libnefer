@@ -229,42 +229,37 @@ func TestFailedAuthClosesOnlyThatConnection(t *testing.T) {
 	}
 }
 
-// TestReplayedReadinessYieldsNoSecondConnection proves the one-time credential
-// admits exactly one physical conn: a replay fails closed and never
-// disturbs the conn the legitimate peer already owns.
+// The credentials admit one connection, even when two clients hold them, and
+// the refusal of the second does not disturb the first.
 // real I/O: opens real QUIC UDP sockets.
 func TestReplayedReadinessYieldsNoSecondConnection(t *testing.T) {
 	server, readiness := startServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
+	// Both are connected before Accept starts, which stops listening after one.
+	var clients []*Conn
+	for range 2 {
+		client, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, testDeadline)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = client.Close() })
+		clients = append(clients, client)
+	}
+	peer := awaitAccept(t, acceptAsync(server, ctx))
+	require.NoError(t, peer.Send([]byte("accepted")))
+	accepted := 0
+	for _, client := range clients {
+		message, err := client.Recv()
+		if err != nil {
+			continue
+		}
+		accepted++
+		require.Equal(t, "accepted", string(message))
+		requireExchange(t, client, peer, 1)
+	}
+	require.Equal(t, 1, accepted)
 
-	accepted := acceptAsync(server, ctx)
-	client, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, 5*time.Second)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.Close() })
-	peer := awaitAccept(t, accepted)
-
-	replayCtx, stopReplay := context.WithCancel(context.Background())
-	defer stopReplay()
-	replayedAccept := acceptAsync(server, replayCtx)
-	replayed, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, 5*time.Second)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = replayed.Close() })
-	// The server refuses and closes the replayed conn; only then does the
-	// still-waiting accept end.
-	awaitReadError(t, replayed)
-	stopReplay()
-
-	result := <-replayedAccept
-	require.Nil(t, result.conn, "a replayed credential must admit no second conn")
-	require.Error(t, result.err)
-
-	// The first conn is untouched by the replay.
-	payload := []byte("the original conn survives a replay")
-	require.NoError(t, client.Send(payload))
-	got, err := peer.RecvBounded(uint64(len(payload)))
-	require.NoError(t, err)
-	require.Equal(t, payload, got)
+	_, err := server.Accept(ctx)
+	require.ErrorIs(t, err, errConsumed)
 }
 
 // TestAcceptRefusesExpiredCredential proves an expired credential admits
@@ -531,44 +526,6 @@ func TestBootstrapRoundTrip(t *testing.T) {
 }
 
 // real I/O: opens real QUIC UDP sockets.
-func TestBootstrapTokenSingleUse(t *testing.T) {
-	server, readiness, err := NewServer(testConfig)
-	require.NoError(t, err)
-	defer func() { _ = server.Close() }()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	first, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, 10*time.Second)
-	require.NoError(t, err)
-	defer func() { _ = first.Close() }()
-
-	accepted := make(chan *Conn, 1)
-	go func() {
-		conn, err := server.Accept(context.Background())
-		if err == nil {
-			accepted <- conn
-		}
-	}()
-	select {
-	case conn := <-accepted:
-		_ = conn.Close()
-	case <-time.After(10 * time.Second):
-		t.Fatal("first bootstrap accept timed out")
-	}
-
-	// A second dial reuses the consumed token: auth must fail.
-	acceptCtx, stopAccept := context.WithCancel(ctx)
-	defer stopAccept()
-	secondAccept := acceptAsync(server, acceptCtx)
-	second, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, 10*time.Second)
-	require.NoError(t, err)
-	defer func() { _ = second.Close() }()
-	awaitReadError(t, second)
-	stopAccept()
-	require.Error(t, (<-secondAccept).err, "consumed bootstrap token was accepted twice")
-}
-
-// real I/O: opens real QUIC UDP sockets.
 func TestBootstrapWrongTokenFails(t *testing.T) {
 	server, readiness, err := NewServer(testConfig)
 	require.NoError(t, err)
@@ -680,6 +637,7 @@ func TestBootstrapConcurrentTokenUse(t *testing.T) {
 	// token can never admit again, so waiting for expiry is pointless.
 	first := <-accepted
 	stopAccept()
+	cancel() // the server no longer answers the other dial
 	wg.Wait()
 	close(accepted)
 	count := 1
@@ -782,36 +740,6 @@ func TestBootstrapListenerIsRemotelyReachable(t *testing.T) {
 		_ = probe.Close()
 		dialWildcard(t, "::1")
 	})
-}
-
-// TestBootstrapAdmissionHeldThroughAuthentication proves an unauthenticated
-// connection keeps its admission slot: the bound must count peers parked in
-// authentication, not only connections whose stream contract completed.
-// real I/O: opens real QUIC UDP sockets.
-func TestBootstrapAdmissionHeldThroughAuthentication(t *testing.T) {
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
-	defer func() { _ = server.Close() }()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	acceptDone := make(chan struct{})
-	go func() {
-		defer close(acceptDone)
-		_, _ = server.Accept(ctx)
-	}()
-	fingerprint, err := decodeBootstrapFingerprint(t, readiness)
-	require.NoError(t, err)
-	// The raw dial sends only the dial probe: the connection stays
-	// unauthenticated and must hold the single admission slot.
-	client, err := newDialer(dialTestAddr(t, readiness), testConfig, fingerprint, 5*time.Second).dial(ctx)
-	require.NoError(t, err)
-	defer func() { _ = client.Close() }()
-	pollUntil(t, 3*time.Second, func() bool {
-		server.listener.pendingMu.Lock()
-		defer server.listener.pendingMu.Unlock()
-		return server.listener.pending == 1
-	})
-	cancel()
-	<-acceptDone
 }
 
 // TestBootstrapOversizedAuthHeaderRejectedBeforePayload proves the 512-byte
@@ -1030,7 +958,7 @@ func TestAuthRecordGolden(t *testing.T) {
 	client, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, 0)
 	require.NoError(t, err)
 	defer func() { _ = client.Close() }()
-	peer, err := server.listener.accept()
+	peer, err := acceptAny(server.listener)
 	require.NoError(t, err)
 	defer func() { _ = peer.Close() }()
 	record, err := peer.Recv()

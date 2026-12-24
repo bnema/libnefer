@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,18 +14,17 @@ import (
 const (
 	// defaultMaxPending is the default admission bound of a listener.
 	defaultMaxPending = 4
-	// acceptStreamBudget bounds the wait for the client's stream in accept.
-	acceptStreamBudget = 5 * time.Second
+	// minAdmission is how long a client keeps its slot when others wait. The
+	// client sends its credentials with the end of the handshake, so this only
+	// has to cover a retransmission.
+	minAdmission = 500 * time.Millisecond
 )
 
-// listener accepts QUIC connections. At most maxPending of them hold an
-// admission slot; others are closed at once.
+// listener accepts QUIC connections and checks at most maxPending of them at
+// once.
 type listener struct {
 	ln         *quicgo.Listener
 	maxPending int
-
-	pendingMu sync.Mutex
-	pending   int
 
 	closeOnce sync.Once
 	closeErr  error
@@ -58,76 +58,132 @@ func listenQUIC(addr string, tlsConf *tls.Config, conf *quicgo.Config, maxPendin
 	return &listener{ln: ln, maxPending: maxPending}, nil
 }
 
-// admitted is a connection that still holds its admission slot. The caller must
-// call release once it has authenticated or refused the peer. deadline bounds
-// the opening of the stream and the authentication together.
-type admitted struct {
-	conn     *Conn
-	release  func()
-	deadline time.Time
-}
+// first returns the first client that check accepts, and closes the others. A
+// client has budget to open its stream and pass check. When every slot is
+// taken, a new client gets the slot of the oldest one as soon as that one has
+// had it for minAdmission: a client that says nothing cannot hold the others up
+// for its whole budget, and an honest one still has the time to answer.
+//
+// Every client given to check is closed or returned before first returns.
+func (l *listener) first(ctx context.Context, budget time.Duration, check func(context.Context, *Conn) error) (*Conn, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var clients sync.WaitGroup
+	winner := make(chan *Conn, 1)
+	slots := make(chan struct{}, l.maxPending)
 
-// accept returns the next connection without authenticating the peer.
-func (l *listener) accept() (*Conn, error) {
-	a, err := l.admitOne(context.Background(), acceptStreamBudget)
-	if err != nil {
+	err := l.admitClients(ctx, slots, func(raw *quicgo.Conn) admitted {
+		clientCtx, cancel := context.WithTimeout(ctx, budget)
+		clients.Go(func() {
+			defer func() { <-slots }()
+			defer cancel()
+			conn, err := openPeer(clientCtx, raw)
+			if err != nil {
+				return
+			}
+			if check(clientCtx, conn) == nil {
+				select {
+				case winner <- conn:
+					stop()
+					return
+				default:
+				}
+			}
+			conn.abort("not authenticated")
+		})
+		return admitted{ctx: clientCtx, cancel: cancel, since: time.Now()}
+	})
+	stop()
+	clients.Wait()
+	select {
+	case conn := <-winner:
+		return conn, nil
+	default:
 		return nil, err
 	}
-	a.release()
-	return a.conn, nil
 }
 
-// admitOne waits for a connection whose client opens its stream within budget,
-// and skips the others. The budget starts when the connection is admitted.
-func (l *listener) admitOne(ctx context.Context, budget time.Duration) (admitted, error) {
+// admitted is a client that holds a slot until some time after ctx ends.
+type admitted struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	since  time.Time
+}
+
+// admitClients calls start for each connection, once it holds a slot, until ctx
+// ends or the listener closes. start must give the slot back.
+func (l *listener) admitClients(ctx context.Context, slots chan struct{}, start func(*quicgo.Conn) admitted) error {
+	var clients []admitted // oldest first
 	for {
-		if err := ctx.Err(); err != nil {
-			return admitted{}, err
-		}
 		conn, err := l.ln.Accept(ctx)
 		if err != nil {
-			return admitted{}, err
+			return err
 		}
-		if !l.admit() {
-			_ = conn.CloseWithError(codeReset, "admission full")
-			continue
+		clients = slices.DeleteFunc(clients, func(a admitted) bool { return a.ctx.Err() != nil })
+		if err := waitSlot(ctx, slots, clients); err != nil {
+			_ = conn.CloseWithError(codeReset, "not accepted")
+			return err
 		}
-		deadline := time.Now().Add(budget)
-		streamCtx, cancel := context.WithDeadline(ctx, deadline)
-		stream, err := conn.AcceptStream(streamCtx)
-		cancel()
-		if err != nil {
-			l.release()
-			_ = conn.CloseWithError(codeReset, "stream contract")
-			continue
-		}
-		return admitted{
-			conn:     newConn(conn, stream, nil),
-			release:  sync.OnceFunc(l.release),
-			deadline: deadline,
-		}, nil
+		clients = append(clients, start(conn))
 	}
 }
 
-func (l *listener) admit() bool {
-	l.pendingMu.Lock()
-	defer l.pendingMu.Unlock()
-	if l.pending >= l.maxPending {
-		return false
+// waitSlot takes a slot, and ends the oldest client if none is free in time.
+func waitSlot(ctx context.Context, slots chan struct{}, clients []admitted) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	l.pending++
-	return true
+	if len(clients) > 0 {
+		oldest := clients[0]
+		timer := time.NewTimer(time.Until(oldest.since.Add(minAdmission)))
+		defer timer.Stop()
+		select {
+		case slots <- struct{}{}:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			// A slot can be free too: the oldest client must then stay.
+			select {
+			case slots <- struct{}{}:
+				return nil
+			default:
+				oldest.cancel()
+			}
+		}
+	}
+	select {
+	case slots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
-func (l *listener) release() {
-	l.pendingMu.Lock()
-	defer l.pendingMu.Unlock()
-	l.pending--
+// openPeer waits for the client's stream. It closes conn on failure.
+func openPeer(ctx context.Context, conn *quicgo.Conn) (*Conn, error) {
+	stream, err := conn.AcceptStream(ctx)
+	if err != nil {
+		_ = conn.CloseWithError(codeReset, "stream contract")
+		return nil, err
+	}
+	return newConn(conn, stream, nil), nil
 }
 
-// close stops the listener. Accepted connections stay open.
+// close stops the listener and closes the connections still in its queue, which
+// quic-go leaves open. Accepted connections stay open: quic-go closes the socket
+// only after the last one.
 func (l *listener) close() error {
-	l.closeOnce.Do(func() { l.closeErr = l.ln.Close() })
+	l.closeOnce.Do(func() {
+		l.closeErr = l.ln.Close()
+		for {
+			conn, err := l.ln.Accept(context.Background())
+			if err != nil {
+				return
+			}
+			_ = conn.CloseWithError(codeReset, "not accepted")
+		}
+	})
 	return l.closeErr
 }
 

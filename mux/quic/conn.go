@@ -242,6 +242,13 @@ func (c *Conn) Close() error {
 	return c.closeErr
 }
 
+// abort ends the connection at once and drops what is still queued.
+func (c *Conn) abort(reason string) {
+	_ = c.conn.CloseWithError(codeReset, reason)
+	_ = c.Close()
+	<-c.closed
+}
+
 // closeAfterWindow ends the QUIC connection after gracefulCloseWindow, unless
 // the peer ends it first. Ending it at once would discard the messages still
 // queued.

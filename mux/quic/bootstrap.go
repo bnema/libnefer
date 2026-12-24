@@ -184,6 +184,8 @@ func (a authRecord) erase() {
 type Server struct {
 	listener *listener
 	expires  time.Time
+	// accepting holds one value while an Accept uses the listener.
+	accepting chan struct{}
 
 	mu       sync.Mutex
 	consumed bool
@@ -237,6 +239,7 @@ func newServer(ln *listener, pin []byte, expires time.Time) (*Server, Readiness,
 	server := &Server{
 		listener:  ln,
 		expires:   expires,
+		accepting: make(chan struct{}, 1),
 		tokenHash: hash(record.Token),
 		nonceHash: hash(record.Nonce),
 	}
@@ -255,45 +258,58 @@ func hash(secret []byte) []byte {
 	return sum[:]
 }
 
-// Accept waits for the client and returns its connection. A client that does
-// not authenticate within 3 seconds is disconnected, and Accept keeps waiting.
-// It fails when the credentials expire or ctx ends. The credentials work once:
-// a second Accept can only fail.
+// Accept waits for the client and returns its connection. It then stops
+// listening. It fails when the credentials expire or ctx ends. The credentials
+// work once: a second Accept can only fail.
+//
+// Up to four clients authenticate at the same time, each within 3 seconds. A
+// fifth one takes the place of the oldest after at most half a second. The first
+// valid client wins, and the others are disconnected.
+//
+// Anyone who can send packets to the port can connect, and only the client that
+// holds the Readiness can authenticate. An attacker can still prevent that: a
+// steady flood of connections fills the queue until the credentials expire, and
+// Accept then fails.
 func (s *Server) Accept(ctx context.Context) (*Conn, error) {
 	if s == nil {
 		return nil, errNilServer
 	}
 	waitCtx, cancel := context.WithDeadline(ctx, s.expires)
 	defer cancel()
-	for {
-		peer, err := s.listener.admitOne(waitCtx, authBudget)
-		if err == nil {
-			err = s.authenticate(waitCtx, peer)
-			peer.release()
-			if err == nil {
-				return peer.conn, nil
-			}
-			_ = peer.conn.Close()
-			err = nil // only this client failed
-		}
-		switch {
-		case ctx.Err() != nil:
-			return nil, ctx.Err()
-		case !time.Now().Before(s.expires):
-			return nil, errExpired
-		case err != nil:
-			return nil, err
-		}
+	select {
+	case s.accepting <- struct{}{}:
+		defer func() { <-s.accepting }()
+	case <-waitCtx.Done():
+		return nil, s.acceptError(ctx, waitCtx.Err())
 	}
+	conn, err := s.listener.first(waitCtx, authBudget, s.authenticate)
+	if err != nil {
+		return nil, s.acceptError(ctx, err)
+	}
+	_ = s.listener.close()
+	return conn, nil
 }
 
-// authenticate reads the auth record before the deadline of peer and consumes
-// the credentials.
-func (s *Server) authenticate(ctx context.Context, peer admitted) error {
-	ctx, cancel := context.WithDeadline(ctx, peer.deadline)
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { _ = peer.conn.Close() })
-	payload, err := peer.conn.RecvBounded(maxAuthRecordSize)
+// acceptError returns why no client was accepted.
+func (s *Server) acceptError(ctx context.Context, err error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case s.consumed:
+		return errConsumed
+	case !time.Now().Before(s.expires):
+		return errExpired
+	}
+	return err
+}
+
+// authenticate reads the auth record before ctx ends and consumes the
+// credentials. The caller closes conn on failure.
+func (s *Server) authenticate(ctx context.Context, conn *Conn) error {
+	stop := context.AfterFunc(ctx, func() { conn.abort("not authenticated") })
+	payload, err := conn.RecvBounded(maxAuthRecordSize)
 	defer clear(payload)
 	if !stop() {
 		return fmt.Errorf("%w: %w", errAuth, ctx.Err())
@@ -329,8 +345,8 @@ func (s *Server) consume(record authRecord) error {
 	return nil
 }
 
-// Close stops listening and invalidates the credentials. A connection returned
-// by Accept stays open.
+// Close stops listening, disconnects the clients that Accept did not return and
+// invalidates the credentials. The connection returned by Accept stays open.
 func (s *Server) Close() error {
 	err := s.listener.close()
 	s.mu.Lock()
