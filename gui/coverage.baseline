@@ -1,0 +1,17 @@
+# Statement coverage of each package by all the tests of its module, in percent.
+# Written by 'make coverage-update', checked by 'make coverage-check'.
+. 17.6
+guitest 100.0
+host 89.5
+internal/bidi 88.9
+internal/css 93.7
+internal/edit 90.3
+internal/image 75.0
+internal/layout 94.3
+internal/presentation/buffers 91.3
+internal/presentation/session 10.7
+internal/presentation/syncobj 33.0
+internal/presentation/vkdevice 10.4
+internal/render 90.5
+internal/text 82.2
+internal/ui 94.2

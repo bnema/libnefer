@@ -1,0 +1,6 @@
+# Statement coverage of each package by all the tests of its module, in percent.
+# Written by 'make coverage-update', checked by 'make coverage-check'.
+. 83.8
+capture 93.2
+internal/secret 100.0
+internal/testheadless 8.3

@@ -337,9 +337,14 @@ The port mocks in `internal/mocks` are generated with mockery:
 
 ```sh
 make mocks
-make check   # format, vet, staticcheck, tests, fake, mock and allocation checks
+make check   # format, vet, staticcheck, tests, coverage, fake, mock and allocation checks
 make race
 ```
+
+`make check` fails when the tests of a module cover one of its packages over 0.5
+point less than its entry in `<module>/coverage.baseline`, measured without GPU,
+compositor or display. After adding or removing a package or tests, run
+`make coverage-update` and commit the result.
 
 Run `make e2e` before each tag. It needs `neferwl` (or `NEFERWL_BIN`), `foot`,
 `nvim`, `glslc`, a Vulkan device, `/dev/udmabuf` and a render node (set

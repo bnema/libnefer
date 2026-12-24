@@ -1,0 +1,12 @@
+# Statement coverage of each package by all the tests of its module, in percent.
+# Written by 'make coverage-update', checked by 'make coverage-check'.
+. 91.8
+ansi 96.8
+cmd/graphics-harness 36.7
+core 89.0
+graphics 77.7
+html 92.3
+html/browser 89.9
+internal/graphicsharness 80.6
+protocol/kittygraphics 77.6
+protocol/terminalquery 95.7

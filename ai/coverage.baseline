@@ -1,0 +1,14 @@
+# Statement coverage of each package by all the tests of its module, in percent.
+# Written by 'make coverage-update', checked by 'make coverage-check'.
+. 67.7
+chat/chatgpt 92.0
+chat/claude 93.3
+credentials/chatgptoauth 81.8
+credentials/filestore 89.6
+credentials/oauth 91.2
+internal/atomicfile 56.2
+internal/chatcheck 100.0
+internal/sse 99.2
+internal/upload 77.8
+stt/anthropic 91.8
+stt/chatgpt 90.5

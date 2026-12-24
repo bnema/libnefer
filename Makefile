@@ -1,4 +1,4 @@
-.PHONY: test race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check-modules imports-check examples-check check e2e print-modules print-excluded-modules
+.PHONY: test test-modules test-debug coverage-check coverage-update race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check-modules imports-check examples-check check e2e print-modules print-excluded-modules
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
@@ -11,9 +11,22 @@ ROOT := $(filter .,$(MODULES))
 # gui has an import rule and an examples module of its own.
 GUI := $(filter gui,$(MODULES))
 
-test:
+test: test-modules test-debug
+
+test-modules:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=0 go test ./...) || exit 1; done
+
+# Tests behind the gui debug build tag.
+test-debug:
 	$(if $(GUI),cd gui && CGO_ENABLED=0 go test -tags gui_debug ./internal/ui)
+
+# Runs the tests of test-modules without opt-ins such as RENDER_NODE, and fails
+# when a package covers less than in its module's coverage.baseline.
+coverage-check:
+	@scripts/coverage-check.sh check $(MODULES)
+
+coverage-update:
+	@scripts/coverage-check.sh update $(MODULES)
 
 race:
 	@for m in $(MODULES); do (cd $$m && CGO_ENABLED=1 go test -race ./...) || exit 1; done
@@ -74,7 +87,8 @@ imports-check:
 examples-check:
 	$(if $(GUI),cd gui/examples && CGO_ENABLED=0 go build ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 staticcheck ./... && CGO_ENABLED=0 go test ./...)
 
-check: check-modules fmt-check vet lint test fakes-check mocks-check perf-check imports-check examples-check
+# coverage-check runs the module tests, so check does not run them twice.
+check: check-modules fmt-check vet lint coverage-check test-debug fakes-check mocks-check perf-check imports-check examples-check
 
 # For scripts/check-modules.sh.
 print-modules:

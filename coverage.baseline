@@ -1,0 +1,7 @@
+# Statement coverage of each package by all the tests of its module, in percent.
+# Written by 'make coverage-update', checked by 'make coverage-check'.
+control 95.6
+control/controltest 90.4
+control/unixsock 92.5
+internal/headless 20.0
+session 51.4
