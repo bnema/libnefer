@@ -214,3 +214,18 @@ func TestSourceRectIsClampedToTheImage(t *testing.T) {
 		}
 	}
 }
+
+// Sending an image again by id keeps its number and its age among that number.
+func TestRetransmissionKeepsImageNumber(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{}))
+	mustSend(t, s, "a=t,I=9,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=t,I=9,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=t,i=2,f=32,s=1,v=1", rgba(1))
+	if got, err := send(s, "a=p,I=9", ""); got != "\x1b_Gi=2,I=9;OK\x1b\\" {
+		t.Fatalf("put = %q, %v", got, err)
+	}
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1", rgba(1))
+	if got, err := send(s, "a=p,I=9", ""); got != "\x1b_Gi=2,I=9;OK\x1b\\" {
+		t.Fatalf("put after resending the older one = %q, %v", got, err)
+	}
+}

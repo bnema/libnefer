@@ -540,11 +540,13 @@ func (s *Session) commitUpload(value upload, display bool) ([][]byte, *Mutation,
 	if err != nil {
 		return s.failure(value.controls, value.imageID, err)
 	}
-	if replacing {
-		s.removeMappingsForAsset(old)
-	}
+	// Map the id to its new data first, so that dropping the old data keeps
+	// the image and its number.
 	if persistent {
 		s.images[value.imageID] = assetID
+	}
+	if replacing {
+		s.removeMappingsForAsset(old)
 	}
 	if value.controls.HasImageNumber {
 		s.imageNumbers[value.controls.ImageNumber] = append(s.imageNumbers[value.controls.ImageNumber], value.imageID)
