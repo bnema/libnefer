@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// gridFixture lays a fixture out as a width-wide cell grid, as the daemon
-// would read it from the VT screen.
+// gridFixture lays a fixture out as a width-wide cell grid, as a caller
+// would read it from its screen.
 func gridFixture(t testing.TB, agent, name string, width int) (rows [][]rune, title string, fromAgent bool) {
 	f := loadFixture(t, agent, name)
 	for _, l := range f.window() {

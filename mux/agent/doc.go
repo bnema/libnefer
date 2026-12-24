@@ -17,7 +17,8 @@
 // again by the first scan after they expire. A process that execs an agent
 // prints, which makes a scan due; if that scan comes while "no agent" is still
 // valid and nothing is printed afterwards, the agent is found at the next
-// output.
+// output. A shell that execs an agent is a special case: see
+// [Pane.Foreground].
 //
 // The parts of a Pane can be used alone: [Identify], [Window], [Extractor],
 // [Classify] and [Tracker].

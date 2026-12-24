@@ -349,6 +349,126 @@ func TestPaneCancelKeepsDecisionDeadline(t *testing.T) {
 	assert.True(t, term.scan(&p, hold).Done)
 }
 
+func TestPaneTimeGoingBackwards(t *testing.T) {
+	t.Run("identification expires", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneWorking)
+		term.print(&p, at(time.Hour))
+		term.print(&p, at(0))
+		assert.Equal(t, 2, term.processes)
+	})
+	t.Run("startup grace", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneIdle)
+		term.print(&p, at(time.Hour))
+		p.Output(at(0))
+		term.scan(&p, at(OutputQuiet))
+		require.False(t, p.Deadline().After(at(DefaultStartupGrace+OutputQuiet)), "deadline %v", p.Deadline())
+		term.scan(&p, p.Deadline())
+		assert.Equal(t, Idle, p.State())
+	})
+	t.Run("cancelled scan", func(t *testing.T) {
+		var p Pane
+		p.Output(at(time.Hour))
+		p.Scan(at(time.Hour + OutputQuiet))
+		p.Cancel(at(time.Hour + OutputQuiet))
+		p.Output(at(0))
+		assert.Equal(t, at(CancelDelay), p.Deadline())
+	})
+	t.Run("pending output", func(t *testing.T) {
+		var p Pane
+		p.Output(at(time.Hour))
+		assert.Equal(t, Step{}, p.Scan(at(0)))
+		assert.Equal(t, at(OutputQuiet), p.Deadline())
+	})
+}
+
+func TestPaneUnreadableDoesNotBringAnAgentBack(t *testing.T) {
+	var p Pane
+	term := claudeTerminal(paneWorking)
+	term.print(&p, at(0))
+	term.group = 0
+	term.print(&p, at(100*ms))
+	require.Equal(t, None, p.Agent())
+	term.group, term.argv = jobGroup+1, nil
+	u := term.print(&p, at(200*ms))
+	assert.Equal(t, None, p.Agent())
+	assert.False(t, u.AgentChanged)
+}
+
+func TestPaneAgentReplaced(t *testing.T) {
+	both := []string{"• Working (3s • esc to interrupt)", "✻ Thinking… (3s · esc to interrupt)"}
+	tests := []struct {
+		name string
+		rows []string
+		to   State
+		rule string
+	}{
+		{"same screen is classified again", both, Working, Classify(Codex, linesInput(both)).Rule},
+		{"no rule matches", paneWorking, Unknown, "identify"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var p Pane
+			term := claudeTerminal(tt.rows)
+			require.Equal(t, Working, term.print(&p, at(0)).To)
+			term.group, term.argv = jobGroup+1, []string{"codex"}
+			u := term.print(&p, at(time.Second))
+			assert.True(t, u.AgentChanged)
+			assert.Equal(t, Codex, u.Agent)
+			assert.Equal(t, Working, u.From)
+			assert.Equal(t, tt.to, u.To)
+			assert.Equal(t, tt.rule, u.Rule)
+		})
+	}
+}
+
+func linesInput(rows []string) Input {
+	var e Extractor
+	for _, row := range rows {
+		addLine(&e, row)
+	}
+	return e.Input("", false)
+}
+
+func TestPaneMisses(t *testing.T) {
+	const s = time.Second
+	t.Run("a successful read ends a miss", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneWorking)
+		term.print(&p, at(0))
+		term.argv, term.group = nil, jobGroup+1
+		term.print(&p, at(s))
+		term.argv = []string{"claude"}
+		term.print(&p, at(2*s))
+		term.argv, term.group = nil, jobGroup+2
+		term.print(&p, at(3*s))
+		assert.Equal(t, Claude, p.Agent())
+	})
+	t.Run("the shell ends a miss", func(t *testing.T) {
+		var p Pane
+		term := &terminal{group: jobGroup}
+		term.print(&p, at(0))
+		term.group = shellGroup
+		term.print(&p, at(100*ms))
+		term.group = jobGroup + 1
+		term.print(&p, at(200*ms))
+		before := term.processes
+		term.print(&p, at(300*ms))
+		assert.Greater(t, term.processes, before, "a first miss is not cached")
+	})
+	t.Run("a miss drops the cached group", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneWorking)
+		term.print(&p, at(0))
+		term.argv, term.group = nil, jobGroup+1
+		term.print(&p, at(s))
+		term.argv, term.group = []string{"claude"}, jobGroup
+		term.print(&p, at(2*s))
+		assert.Equal(t, 3, term.processes)
+	})
+}
+
 // TestPaneRandom compares the deadline after output and the process reads
 // with a reference that keeps every output and every read.
 func TestPaneRandom(t *testing.T) {

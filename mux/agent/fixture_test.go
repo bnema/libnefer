@@ -42,7 +42,7 @@ func loadFixture(t testing.TB, agent, name string) fixture {
 	return f
 }
 
-// window returns the fixture rows the daemon would classify.
+// window returns the fixture rows a caller would classify.
 func (f fixture) window() []string {
 	start, end := Window(len(f.rows), func(y int) bool {
 		for _, r := range f.rows[y] {
@@ -64,7 +64,7 @@ func addLine(e *Extractor, line string) {
 	e.EndRow()
 }
 
-// feed extracts the fixture's window into e the way the daemon does: only the
+// feed extracts the fixture's window into e the way a caller does: only the
 // rows of the window, cell by cell.
 func (f fixture) feed(e *Extractor) Input {
 	e.Reset()

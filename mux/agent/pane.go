@@ -57,6 +57,10 @@ type Step struct {
 // one runs at a time, and a call the last Step did not ask for does nothing. A
 // caller that cannot answer calls [Pane.Cancel]. One whose pane is gone
 // replaces the Pane with the zero value.
+//
+// The times given to a Pane must not go backwards. When one does, the next
+// scan reads the foreground process again, and what was pending stays as far
+// ahead of the new time as it was of the previous one.
 type Pane struct {
 	tracker   Tracker
 	extractor Extractor
@@ -69,6 +73,9 @@ type Pane struct {
 	deadline time.Time
 	// retryAt, when set, is when a cancelled scan is due again.
 	retryAt time.Time
+
+	// latest is the last time given.
+	latest time.Time
 
 	// The scan in progress.
 	need      Need
@@ -104,6 +111,7 @@ func (p *Pane) State() State { return p.tracker.State() }
 // have a screen read that will print nothing more, such as a dialog that was
 // waiting before the pane was followed.
 func (p *Pane) Output(now time.Time) {
+	p.advance(now)
 	if !p.pending {
 		p.pending = true
 		p.firstOutput = now
@@ -130,6 +138,7 @@ func (p *Pane) Deadline() time.Time {
 // Step. Output recorded after it, even during the scan, makes a new scan due
 // once this one ends.
 func (p *Pane) Scan(now time.Time) Step {
+	p.advance(now)
 	at := p.Deadline()
 	if at.IsZero() || now.Before(at) {
 		return Step{}
@@ -146,6 +155,7 @@ func (p *Pane) Scan(now time.Time) Step {
 // forward. A change of agent already found is reported by the next finished
 // scan.
 func (p *Pane) Cancel(now time.Time) {
+	p.advance(now)
 	if p.need == NeedNothing {
 		return
 	}
@@ -156,9 +166,34 @@ func (p *Pane) Cancel(now time.Time) {
 	}
 }
 
+// advance records the time of a call. When it went backwards, the
+// identification expires and every stored time moves back with it, so that no
+// deadline is put off.
+func (p *Pane) advance(now time.Time) {
+	if back := now.Sub(p.latest); back < 0 {
+		t := &p.tracker
+		for _, at := range [...]*time.Time{
+			&p.firstOutput, &p.lastOutput, &p.deadline, &p.retryAt, &p.now,
+			&t.identifiedAt, &t.workingSince, &t.holdStart, &t.holdUntil,
+		} {
+			if !at.IsZero() {
+				*at = at.Add(back)
+			}
+		}
+		p.readAt = time.Time{}
+	}
+	p.latest = now
+}
+
 // Foreground gives the foreground process group of the pane's terminal, or 0
-// when it cannot be read. shellGroup is the group of the pane's shell, which
-// is never an agent and is not described; pass 0 when the pane has no shell.
+// when it cannot be read.
+//
+// shellGroup is the group of the shell the pane runs, or 0. That group is taken
+// for no agent without being described, which spares a read each time the shell
+// is back in the foreground. An agent the shell replaces itself with, as in
+// "exec claude", keeps its group and is then not seen. Pass 0 to have it seen,
+// and when the program of the pane is not a shell, for instance the agent
+// itself: the group is then described like any other, with the same back-off.
 func (p *Pane) Foreground(group, shellGroup int) Step {
 	if p.need != NeedForeground {
 		return Step{}
@@ -199,7 +234,7 @@ func (p *Pane) Process(group int, argv []string, comm string) Step {
 		// and read again at the next.
 		p.missed = true
 		p.groupKnown = false
-		return p.identify(p.found)
+		return p.identify(p.tracker.Agent())
 	}
 	found := Identify(argv, comm)
 	switch {
@@ -216,6 +251,7 @@ func (p *Pane) Process(group int, argv []string, comm string) Step {
 
 // Rows receives the screen when a Step asks for it: for each row of
 // [Window], in screen order, BeginRow, WriteCell for every cell, and EndRow.
+// The rows are those of the live screen, not of a view the user scrolled back.
 // The Pane does the rest; do not call the other methods.
 func (p *Pane) Rows() *Extractor { return &p.extractor }
 

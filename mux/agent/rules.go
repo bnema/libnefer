@@ -22,7 +22,7 @@ func Classify(a Kind, in Input) Signal {
 	return Signal{}
 }
 
-// tables holds one rule table per agent, indexed by Agent.
+// tables holds one rule table per agent, indexed by Kind.
 var tables = [...]*table{
 	Claude:   &claudeTable,
 	Codex:    &codexTable,

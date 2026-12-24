@@ -11,7 +11,7 @@ import (
 const BottomRows = 16
 
 // Window returns the grid rows [start, end) to feed for a pane of the given
-// height. blankRow reports whether row y holds only blank cells.
+// height. The grid is the live screen, not a view the user scrolled back. blankRow reports whether row y holds only blank cells.
 //
 // The window ends at the lowest non-blank row, not at the grid bottom: inline
 // renderers such as zut draw their status bar and prompt right below a short

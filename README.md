@@ -7,7 +7,7 @@ own and brings only its own dependencies.
 |---|---|
 | `bnema.dev/libnefer` | Client for one [NeferWL](https://git.bnema.dev/neferwl) control session, described below |
 | [`bnema.dev/libnefer/ai`](ai/README.md) | Claude and ChatGPT chat, transcription and OAuth login |
-| [`bnema.dev/libnefer/mux`](mux/README.md) | Building blocks for terminal multiplexers: pane layout, programs on a pseudo-terminal, private local sockets, SSH and QUIC connections |
+| [`bnema.dev/libnefer/mux`](mux/README.md) | Building blocks for terminal multiplexers: pane layout, programs on a pseudo-terminal, detection of agent CLIs, private local sockets, SSH and QUIC connections |
 | [`bnema.dev/libnefer/vt`](vt/README.md) | Terminal output parser with screen state, scrollback and ANSI or HTML rendering |
 | [`bnema.dev/libnefer/wayland`](wayland/README.md) | Wayland client toolkit: connection, outputs, surface roles, seat, DMA-BUF presentation and capture |
 | [`bnema.dev/libnefer/gui`](gui/README.md) | Immediate-mode GUI styled with CSS and drawn with Vulkan, with a host for `wayland` surfaces |
