@@ -8,7 +8,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -964,4 +966,17 @@ func TestAuthRecordGolden(t *testing.T) {
 	record, err := peer.Recv()
 	require.NoError(t, err)
 	require.Equal(t, goldenAuth, string(record))
+}
+
+func TestReadinessPrintsNoSecret(t *testing.T) {
+	readiness := Readiness{Version: 1, Port: 4433, Token: goldenToken, Nonce: goldenNonce, Fingerprint: goldenPin, ExpiresAt: 1766520000}
+	var out strings.Builder
+	for _, value := range []any{readiness, &readiness, struct{ R Readiness }{readiness}, []Readiness{readiness}} {
+		fmt.Fprintf(&out, "%v %+v %#v %s\n", value, value, value, value)
+	}
+	slog.New(slog.NewTextHandler(&out, nil)).Info("text", "readiness", readiness, "pointer", &readiness)
+	slog.New(slog.NewJSONHandler(&out, nil)).Info("json", "readiness", readiness, "pointer", &readiness)
+	require.NotContains(t, out.String(), goldenToken)
+	require.NotContains(t, out.String(), goldenNonce)
+	require.Contains(t, out.String(), "4433")
 }

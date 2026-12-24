@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -50,7 +51,8 @@ var (
 
 // Readiness tells one client how to reach and authenticate to a Server. It
 // contains a secret: send it only over a channel that is already secure, such
-// as an SSH session, and never log it.
+// as an SSH session. fmt and log/slog print a Readiness without the credentials,
+// but its JSON holds them.
 type Readiness struct {
 	// Version is the version of this record, not of the application protocol.
 	Version int `json:"version"`
@@ -67,6 +69,17 @@ type Readiness struct {
 	// reached. Dial tries it first.
 	SSHAddress string `json:"ssh_address,omitempty"`
 }
+
+// String describes the readiness without its credentials.
+func (r Readiness) String() string {
+	return fmt.Sprintf("quic.Readiness{Port: %d, SSHAddress: %q, ExpiresAt: %d, credentials hidden}", r.Port, r.SSHAddress, r.ExpiresAt)
+}
+
+// GoString is String, so that %#v hides the credentials too.
+func (r Readiness) GoString() string { return r.String() }
+
+// LogValue is String, so that log/slog hides the credentials too.
+func (r Readiness) LogValue() slog.Value { return slog.StringValue(r.String()) }
 
 // NormalizeSSHAddress returns the canonical form of an IP address for
 // Readiness.SSHAddress, or "" when another machine cannot dial it: not an IP
