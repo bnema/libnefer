@@ -320,11 +320,25 @@ func (f Frame) Row(y int) []Cell {
 	if y < 0 || y >= f.Height {
 		panic("frame row out of range")
 	}
-	row := make([]Cell, f.Width)
-	for x := range row {
-		row[x] = f.Cell(x, y)
+	return f.AppendRow(make([]Cell, 0, f.Width), y)
+}
+
+// AppendRow appends copies of the cells of row y to dst.
+func (f Frame) AppendRow(dst []Cell, y int) []Cell {
+	if f.Width == 0 {
+		return dst
 	}
-	return row
+	start := f.offset(0, y)
+	var style Style
+	last := ^uint32(0) // no style has this ID
+	for _, stored := range f.page.cells[start : start+f.Width] {
+		if stored.styleID != last {
+			last = stored.styleID
+			style = f.page.styles[last].style
+		}
+		dst = append(dst, Cell{Rune: rune(stored.rune), Style: style, Payload: f.payload(stored.payloadID), Continuation: stored.flags&continuationFlag != 0})
+	}
+	return dst
 }
 
 func (f Frame) WriteRow(y, x int, cells []Cell) int {

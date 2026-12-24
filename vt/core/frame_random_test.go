@@ -117,7 +117,8 @@ func TestFrameRandomWritesKeepExactReferences(t *testing.T) {
 			payload := false
 			for y := range grid {
 				require.Equal(t, grid[y], f.Row(y), msg)
-				for _, c := range grid[y] {
+				for x, c := range grid[y] {
+					require.Equal(t, c, f.Cell(x, y), msg)
 					payload = payload || !c.Payload.Empty()
 				}
 			}
@@ -134,4 +135,13 @@ func TestWriteASCIIDoesNotAllocate(t *testing.T) {
 	text := []byte("the quick brown fox jumps over the lazy dog")
 	style := Style{Bold: true}
 	require.Zero(t, testing.AllocsPerRun(20, func() { f.WriteASCII(0, 0, text, style) }))
+}
+
+func TestAppendRowKeepsWhatPrecedesIt(t *testing.T) {
+	f := NewFrame(2, 2)
+	f.Set(1, 1, Cell{Rune: 'b', Style: Style{Bold: true}})
+	first := Cell{Rune: 'a', Style: DefaultStyle()}
+	require.Equal(t, []Cell{first, f.Cell(0, 1), f.Cell(1, 1)}, f.AppendRow([]Cell{first}, 1))
+	require.Equal(t, []Cell{first}, NewFrame(0, 1).AppendRow([]Cell{first}, 0))
+	require.Panics(t, func() { f.AppendRow(nil, 2) })
 }

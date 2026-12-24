@@ -117,10 +117,7 @@ func (s *Screen) emitLineEvicted(top, n int) {
 	for y := top; y < top+n; y++ {
 		// The scratch row is only valid for this call: History copies appended
 		// rows and OnLineEvicted receives its own copy (see recordEvicted).
-		row := s.evictScratch[:0]
-		for x := range s.frame.Width {
-			row = append(row, s.frame.Cell(x, y))
-		}
+		row := s.frame.AppendRow(s.evictScratch[:0], y)
 		s.evictScratch = row
 		s.recordEvicted(row, s.buffer.bound(y), s.buffer.rowIDs[y])
 		clear(s.evictScratch)
