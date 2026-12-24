@@ -42,12 +42,17 @@ type entry struct {
 // [Lister.Dispatch] applies them on the owner goroutine.
 type Lister struct {
 	list    toplevelList
+	queue   ownerQueue
 	changed chan struct{}
 
 	mu      sync.Mutex
 	nextSeq uint32
 	parked  []op
-	stopped bool // Close ran: park drops events
+	stopped bool // Close ran: events only serve the cleanup
+	// finished: the compositor will announce no more toplevels. stopSent:
+	// Close is past its stop request. The list is destroyed once both hold.
+	finished bool
+	stopSent bool
 
 	// Owner goroutine only.
 	work    []op
@@ -59,11 +64,12 @@ type Lister struct {
 // NewLister binds ext_foreign_toplevel_list_v1 on c. A missing global yields
 // an error matching both [ErrUnsupported] and [wayland.CapabilityError].
 func NewLister(c *wayland.Conn) (*Lister, error) {
-	l := newLister(nil)
+	l := newLister(nil, connQueue{c})
 	list, _, err := c.Bind(extforeigntoplevellist.ExtForeignToplevelListInterface, 1,
 		func(ctx *wl.Context) *extforeigntoplevellist.ExtForeignToplevelList {
 			list := extforeigntoplevellist.NewExtForeignToplevelList(ctx)
 			list.OnToplevel(l.onToplevel)
+			list.OnFinished(l.onFinished)
 			return list
 		})
 	if err != nil {
@@ -77,8 +83,8 @@ func NewLister(c *wayland.Conn) (*Lister, error) {
 	return l, nil
 }
 
-func newLister(list toplevelList) *Lister {
-	return &Lister{list: list, changed: make(chan struct{}, 1)}
+func newLister(list toplevelList, queue ownerQueue) *Lister {
+	return &Lister{list: list, queue: queue, changed: make(chan struct{}, 1)}
 }
 
 // Changed returns a channel with capacity 1 that is signaled when events wait
@@ -111,10 +117,28 @@ func (l *Lister) onToplevel(h *extforeigntoplevellist.ExtForeignToplevelHandle) 
 	l.park(op{kind: opNew, seq: seq, h: h})
 }
 
+// onFinished runs on the reader goroutine, or on the owner during a
+// roundtrip. After Close it is what releases the list.
+func (l *Lister) onFinished() {
+	l.mu.Lock()
+	destroy := l.stopSent && !l.finished
+	l.finished = true
+	l.mu.Unlock()
+	if destroy {
+		// The connection reports a transport failure itself, and a closed
+		// Lister reports nothing.
+		l.queue.Post(func() { _ = l.list.Destroy() })
+	}
+}
+
 func (l *Lister) park(o op) {
 	l.mu.Lock()
 	if l.stopped {
 		l.mu.Unlock()
+		// A toplevel announced before the compositor saw stop.
+		if o.kind == opNew && o.h != nil {
+			l.queue.Post(func() { _ = o.h.Destroy() })
+		}
 		return
 	}
 	l.parked = append(l.parked, o)
@@ -195,11 +219,14 @@ func (l *Lister) find(seq uint32) int {
 	return -1
 }
 
-// Close stops the list and destroys it, the known handles and the handles
+// Close stops the list and destroys the known handles and the handles
 // announced but not yet applied by Dispatch. It does not wait for the
-// compositor's finished event: a toplevel announced after Close is dropped
-// and its handle is released with the connection. Owner goroutine only;
-// further Dispatch calls do nothing.
+// compositor's finished event: the list stays until then, as destroying it
+// earlier would make the events of a toplevel already on its way end the
+// connection. Later calls of [wayland.Conn.Dispatch] destroy such handles,
+// then the list; closing the connection releases whatever is left. Nothing is
+// reported after Close. Owner goroutine only; further Dispatch calls do
+// nothing.
 func (l *Lister) Close() error {
 	if l.closed {
 		return nil
@@ -225,13 +252,20 @@ func (l *Lister) Close() error {
 			}
 		}
 	}
-	l.entries, l.view = l.entries[:0], l.view[:0]
+	// The list's handlers keep the Lister until finished: hold nothing else.
+	l.entries, l.view, l.work = nil, nil, nil
 	if l.list != nil {
 		if e := l.list.Stop(); e != nil && err == nil {
 			err = e
 		}
-		if e := l.list.Destroy(); e != nil && err == nil {
-			err = e
+		l.mu.Lock()
+		l.stopSent = true
+		finished := l.finished
+		l.mu.Unlock()
+		if finished {
+			if e := l.list.Destroy(); e != nil && err == nil {
+				err = e
+			}
 		}
 	}
 	return err

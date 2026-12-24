@@ -144,7 +144,8 @@ type queue struct {
 	readerExit   bool
 	stopped      bool
 	held         []event
-	spare        []event // capacity reused by the next held generation
+	spare        []event  // capacity reused by the next held generation
+	tasks        []func() // work for the owner, see owner.Post
 	fatal        error
 
 	wake chan struct{}
@@ -185,6 +186,27 @@ func (q *queue) post(ev *event) {
 		}
 		q.cond.Wait()
 	}
+}
+
+// postTask queues task for the owner. Unlike post it never blocks.
+func (q *queue) postTask(task func()) {
+	q.mu.Lock()
+	if q.stopped {
+		q.mu.Unlock()
+		return
+	}
+	q.tasks = append(q.tasks, task)
+	q.mu.Unlock()
+	q.signal()
+}
+
+// takeTasks returns and clears the queued tasks.
+func (q *queue) takeTasks() []func() {
+	q.mu.Lock()
+	tasks := q.tasks
+	q.tasks = nil
+	q.mu.Unlock()
+	return tasks
 }
 
 // pop moves the oldest queued event into ev.
@@ -234,6 +256,7 @@ func (q *queue) isStopped() bool {
 func (q *queue) stop() {
 	q.mu.Lock()
 	q.stopped = true
+	q.tasks = nil
 	q.cond.Broadcast()
 	q.mu.Unlock()
 }

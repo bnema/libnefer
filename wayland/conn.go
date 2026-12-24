@@ -367,6 +367,9 @@ func (c *Conn) Dispatch(h Handler) error {
 			return ErrClosed
 		}
 	}
+	for _, task := range c.q.takeTasks() {
+		task()
+	}
 	var ev event
 	for range ringSize {
 		if !c.q.pop(&ev) {

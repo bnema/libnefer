@@ -265,10 +265,16 @@ func (s *wireServer) handle(obj uint32, op uint16, body []byte) {
 		if isOutput {
 			s.describe(id, version, spec)
 		}
-	// wl_output.release (destructor, no args). Only ids the client allocated
+	// Destructors without arguments, such as wl_output.release. Only ids the client allocated
 	// are acknowledged: a compositor sends no delete_id for its own, such as
 	// toplevel handles.
 	case op == 0 && len(body) == 0 && obj < handleBase:
+		s.mu.Lock()
+		list := s.bound[listGlobal].id
+		s.mu.Unlock()
+		if obj == list { // ext_foreign_toplevel_list_v1.stop destroys nothing
+			return
+		}
 		s.write(frame(1, 1, appendU32(nil, obj)))
 	}
 }
