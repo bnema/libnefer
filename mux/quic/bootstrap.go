@@ -45,6 +45,7 @@ var (
 	ErrExpired = errors.New("quic: credentials expired")
 
 	errNilServer = errors.New("quic: nil server")
+	errClosed    = fmt.Errorf("quic: server closed: %w", net.ErrClosed)
 	errConsumed  = errors.New("quic: credentials already used")
 	errAuth      = errors.New("quic: authentication failed")
 )
@@ -52,7 +53,8 @@ var (
 // Readiness tells one client how to reach and authenticate to a Server. It
 // contains a secret: send it only over a channel that is already secure, such
 // as an SSH session. fmt and log/slog print a Readiness without the credentials,
-// but its JSON holds them.
+// but its JSON holds them. fmt cannot hide them in an unexported field of another
+// struct, so do not print such a struct.
 type Readiness struct {
 	// Version is the version of this record, not of the application protocol.
 	Version int `json:"version"`
@@ -203,6 +205,9 @@ type Server struct {
 	expires  time.Time
 	// accepting holds one value while an Accept uses the listener.
 	accepting chan struct{}
+	// closing ends when Close calls stop.
+	closing context.Context
+	stop    context.CancelFunc
 
 	mu       sync.Mutex
 	consumed bool
@@ -253,7 +258,10 @@ func newServer(ln *listener, pin []byte, expires time.Time) (*Server, Readiness,
 			return nil, Readiness{}, err
 		}
 	}
+	closing, stop := context.WithCancel(context.Background())
 	server := &Server{
+		closing:   closing,
+		stop:      stop,
 		listener:  ln,
 		expires:   expires,
 		accepting: make(chan struct{}, 1),
@@ -277,22 +285,25 @@ func hash(secret []byte) []byte {
 
 // Accept waits for the client and returns its connection. It then stops
 // listening. It fails with ErrExpired when the credentials expire, or with the
-// error of ctx. The credentials work once: a second Accept can only fail.
+// error of ctx. The credentials work once: a second Accept can only fail. After
+// Close, or when Close interrupts it, the error matches net.ErrClosed.
 //
 // Up to four clients authenticate at the same time, each within 3 seconds. A
 // fifth one takes the place of the oldest after at most half a second. The first
 // valid client wins, and the others are disconnected.
 //
 // Anyone who can send packets to the port can connect, and only the client that
-// holds the Readiness can authenticate. An attacker can still prevent that: a
-// steady flood of connections fills the queue until the credentials expire, and
-// Accept then fails.
+// holds the Readiness can authenticate. An attacker can still block it: one burst
+// of some tens of silent connections fills the queue, and the client is then
+// refused. A client whose Dial or first Recv fails can run the whole bootstrap
+// again, with a new server.
 func (s *Server) Accept(ctx context.Context) (*Conn, error) {
 	if s == nil {
 		return nil, errNilServer
 	}
 	waitCtx, cancel := context.WithDeadline(ctx, s.expires)
 	defer cancel()
+	defer context.AfterFunc(s.closing, cancel)()
 	select {
 	case s.accepting <- struct{}{}:
 		defer func() { <-s.accepting }()
@@ -312,6 +323,8 @@ func (s *Server) acceptError(ctx context.Context, err error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
+	case s.closing.Err() != nil:
+		return errClosed
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case s.consumed:
@@ -347,6 +360,9 @@ func (s *Server) authenticate(ctx context.Context, conn *Conn) error {
 func (s *Server) consume(record authRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closing.Err() != nil {
+		return errClosed
+	}
 	if !time.Now().Before(s.expires) {
 		return ErrExpired
 	}
@@ -362,9 +378,11 @@ func (s *Server) consume(record authRecord) error {
 	return nil
 }
 
-// Close stops listening, disconnects the clients that Accept did not return and
-// invalidates the credentials. The connection returned by Accept stays open.
+// Close stops listening, ends a running Accept, disconnects the clients that
+// Accept did not return and invalidates the credentials. The connection returned
+// by Accept stays open.
 func (s *Server) Close() error {
+	s.stop()
 	err := s.listener.close()
 	s.mu.Lock()
 	defer s.mu.Unlock()

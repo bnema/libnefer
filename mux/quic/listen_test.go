@@ -2,6 +2,7 @@ package quic
 
 import (
 	"context"
+	"net"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -81,6 +82,43 @@ func TestCloseEndsQueuedConnections(t *testing.T) {
 	for _, conn := range queued {
 		awaitReadError(t, conn)
 	}
+}
+
+// real I/O: opens real QUIC UDP sockets.
+func TestAcceptAfterClose(t *testing.T) {
+	for name, lifetime := range map[string]time.Duration{"valid": time.Minute, "expired": -time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, lifetime)
+			token, nonce := readiness.Token, readiness.Nonce
+			record, _, err := Readiness{Token: token, Nonce: nonce, Fingerprint: readiness.Fingerprint}.decode()
+			require.NoError(t, err)
+			require.NoError(t, server.Close())
+			require.ErrorIs(t, server.consume(record), net.ErrClosed)
+			_, err = server.Accept(context.Background())
+			require.ErrorIs(t, err, net.ErrClosed)
+		})
+	}
+}
+
+// Close does not wait for the clients being checked, nor for those that wait
+// for a slot.
+// real I/O: opens real QUIC UDP sockets.
+func TestCloseEndsRunningAccepts(t *testing.T) {
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
+	defer cancel()
+	for range 3 {
+		dialSilent(t, ctx, server, readiness)
+	}
+	first, second := acceptAsync(server, ctx), acceptAsync(server, ctx)
+	start := time.Now()
+	require.NoError(t, server.Close())
+	for _, accepted := range []<-chan acceptResult{first, second} {
+		result := <-accepted
+		require.Nil(t, result.conn)
+		require.ErrorIs(t, result.err, net.ErrClosed)
+	}
+	require.Less(t, time.Since(start), minAdmission)
 }
 
 // The server answers nobody else once a client is authenticated, and that

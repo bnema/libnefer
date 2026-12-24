@@ -15,8 +15,8 @@ const (
 	// defaultMaxPending is the default admission bound of a listener.
 	defaultMaxPending = 4
 	// minAdmission is how long a client keeps its slot when others wait. The
-	// client sends its credentials with the end of the handshake, so this only
-	// has to cover a retransmission.
+	// client sends its credentials with the end of the handshake, so this covers
+	// one lost packet, not more.
 	minAdmission = 500 * time.Millisecond
 )
 
