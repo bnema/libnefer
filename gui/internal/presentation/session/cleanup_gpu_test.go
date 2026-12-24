@@ -3,6 +3,7 @@
 package session
 
 import (
+	"errors"
 	"image"
 	"slices"
 	"strconv"
@@ -203,5 +204,31 @@ func TestGPUTargetFailureAfterSubmit(t *testing.T) {
 	}
 	if ok, err := tg.Draw(fill(green, 16, 16), 1, &out); ok || err != broken {
 		t.Fatalf("after failure: %v %v", ok, err)
+	}
+}
+
+// A release that fails once the point is taken cannot be retried: the target is
+// broken and says so again, rather than losing the buffer silently.
+func TestGPUTargetFailedReleaseIsSticky(t *testing.T) {
+	tg := newGPUTarget(t, gpuConfig(t), 16, 16)
+	out := draw(t, tg, fill(red, 16, 16))
+	waitFrames(t, tg)
+	if err := tg.Node.Signal(tg.Slots[out.Buffer].ReleaseHandle, out.ReleasePoint); err != nil {
+		t.Fatal(err)
+	}
+	var failed error
+	// Exporting the release fence needs a descriptor.
+	withFDLimit(t, 0, func() { failed = tg.Released(out.Buffer) })
+	if !errors.Is(failed, unix.EMFILE) || !strings.Contains(failed.Error(), "presentation pipeline broken") {
+		t.Fatalf("failed release: %v", failed)
+	}
+	for _, id := range []uint64{out.Buffer, 999} {
+		if err := tg.Released(id); err != failed {
+			t.Fatalf("Released(%d) after the failure: %v", id, err)
+		}
+	}
+	var next Output
+	if ok, err := tg.Draw(fill(red, 16, 16), 1, &next); ok || err != failed {
+		t.Fatalf("Draw after the failure: %v %v", ok, err)
 	}
 }

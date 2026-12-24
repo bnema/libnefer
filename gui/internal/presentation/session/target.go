@@ -364,8 +364,8 @@ func (t *Target) submit(b *buffers.Buffer, slot *Slot, display []layout.Command,
 	return true, nil
 }
 
-// fail records an error after Submit: the buffer cannot go back to Available
-// and every later Draw returns this error.
+// fail records an error that leaves a buffer unable to go back to Available,
+// after Submit or a signaled release: every later Draw and Released returns it.
 func (t *Target) fail(err error) error {
 	t.broken = fmt.Errorf("session: presentation pipeline broken: %w", err)
 	return t.broken
@@ -394,13 +394,18 @@ func (t *Target) fill(out *Output, slot *Slot, acquire, release uint64) {
 // wait is installed.
 func (t *Target) Released(id uint64) error {
 	slot := t.Slots[id]
-	if slot == nil {
-		return nil // retired: its descriptors are gone
-	}
 	// Drain first: a notification that lands after the drain is seen by the
 	// Signaled check below or leaves the eventfd readable for a later no-op call.
-	if err := drainEventFD(slot.ReleaseFD); err != nil {
-		return err
+	if slot != nil {
+		if err := drainEventFD(slot.ReleaseFD); err != nil {
+			return err
+		}
+	}
+	if t.broken != nil {
+		return t.broken
+	}
+	if slot == nil {
+		return nil // retired: its descriptors are gone
 	}
 	b := slot.Buffer
 	if b.State != buffers.CompositorOwned {
@@ -444,6 +449,17 @@ func (t *Target) release(slot *Slot, point uint64) error {
 	if err := t.Pool.Signal(b, point); err != nil {
 		return err
 	}
+	// The point is taken: no later call would redo what fails from here on.
+	if err := t.reuse(slot, point); err != nil {
+		return t.fail(err)
+	}
+	return nil
+}
+
+// reuse makes a buffer whose release point signaled drawable again, or retires
+// it when its generation is gone.
+func (t *Target) reuse(slot *Slot, point uint64) error {
+	b := slot.Buffer
 	if b.Generation == t.Pool.Generation {
 		fd, err := t.Node.ReleaseFence(slot.ReleaseHandle, point)
 		if err != nil {
