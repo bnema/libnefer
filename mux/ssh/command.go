@@ -22,7 +22,10 @@ type CommandOptions struct {
 	// default. ssh counts whole seconds: the fraction is dropped and a shorter
 	// timeout becomes one second.
 	ConnectTimeout time.Duration
-	// KnownHostsFile replaces the user's known hosts file, if not empty.
+	// KnownHostsFile replaces the user's known hosts files with this one, if
+	// not empty. It is one path, spaces and "%" included. As in ssh_config, a
+	// leading "~" is a home directory and "${NAME}" is an environment variable,
+	// which ssh offers no way to escape.
 	KnownHostsFile string
 }
 
@@ -36,13 +39,25 @@ func RemoteCommand(target string, o CommandOptions, argv ...string) Command {
 		args = append(args, "-o", "ConnectTimeout="+strconv.Itoa(seconds))
 	}
 	if o.KnownHostsFile != "" {
-		args = append(args, "-o", "UserKnownHostsFile="+o.KnownHostsFile)
+		args = append(args, "-o", "UserKnownHostsFile="+configPath(o.KnownHostsFile))
 	}
 	words := make([]string, len(argv))
 	for i, word := range argv {
 		words[i] = shellQuote(word)
 	}
 	return Command{Path: "ssh", Args: append(args, "--", target, strings.Join(words, " "))}
+}
+
+var configEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
+// configPath writes path as one value of an ssh option, which ssh splits on
+// spaces and where "%" starts a token. A plain path is unchanged.
+func configPath(path string) string {
+	path = strings.ReplaceAll(path, "%", "%%")
+	if !strings.ContainsAny(path, " \t\r\n\f\v\"'\\#") {
+		return path
+	}
+	return `"` + configEscaper.Replace(path) + `"`
 }
 
 // quoteEscaper leaves the single quotes around a quote or a backslash, which is

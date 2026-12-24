@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,25 @@ func TestRemoteCommandTrustOptions(t *testing.T) {
 	joined := strings.Join(cmd.Args, " ")
 	for _, forbidden := range []string{"StrictHostKeyChecking", "BatchMode", "ProxyCommand"} {
 		require.NotContains(t, joined, forbidden)
+	}
+}
+
+// ssh reads back the known hosts file as one literal path.
+// real I/O: spawns real subprocesses.
+func TestRemoteCommandKnownHostsFileIsOnePath(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("ssh is not installed")
+	}
+	for _, path := range []string{
+		"/tmp/known_hosts", "/tmp/a b/known_hosts", "/tmp/a\tb", `/tmp/a"b`, "/tmp/a'b", `/tmp/a\b`,
+		`/tmp/a\ b`, `/tmp/a\`, "/tmp/%h/%%/100%", "/tmp/a#b", "/tmp/a #b", "/tmp/a=b", "/tmp/$HOME",
+	} {
+		t.Run(path, func(t *testing.T) {
+			cmd := RemoteCommand("host", CommandOptions{KnownHostsFile: path})
+			out, err := exec.Command(cmd.Path, append([]string{"-F", "/dev/null", "-G"}, cmd.Args...)...).CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			require.Contains(t, string(out), "\nuserknownhostsfile "+path+"\n")
+		})
 	}
 }
 
