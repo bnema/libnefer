@@ -54,7 +54,7 @@ func TestRejectedCommands(t *testing.T) {
 		{"file transport", "a=t,t=f", "AAAA", "ENOTSUP", ErrUnsupported},
 		{"unknown compression", "a=t,o=x", "AAAA", "ENOTSUP", ErrUnsupported},
 		{"animation frame", "a=f", "", "ENOTSUP", ErrUnsupported},
-		{"composition", "a=a", "", "ENOTSUP", ErrUnsupported},
+		{"animation control", "a=a", "", "ENOTSUP", ErrUnsupported},
 		{"put with payload", "a=p", "AAAA", "EINVAL", ErrInvalidCommand},
 		{"delete with payload", "a=d", "AAAA", "", ErrInvalidCommand},
 		{"put of unknown image", "a=p", "", "ENOENT", ErrImageNotFound},

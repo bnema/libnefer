@@ -2,4 +2,8 @@
 // adapter. It parses APC graphics commands independently of terminal text
 // state and applies accepted image and placement operations to a graphics
 // scene.
+//
+// Current limits: d=a and d=A also reach placements scrolled off the screen.
+// When placements on screen fill a quota, a new image is refused instead of
+// evicting them.
 package kittygraphics
