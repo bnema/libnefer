@@ -440,7 +440,7 @@ func TestPlacementFailureEmitsStableProtocolError(t *testing.T) {
 	if _, err := session.Feed(apc("a=t,i=1,f=32,s=1,v=1,q=2", "AQIDBA")); err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Feed(apc("a=p,i=1,p=7,w=2,q=0", ""))
+	result, err := session.Feed(apc("a=p,i=1,p=7,x=2,q=0", ""))
 	if !errors.Is(err, graphics.ErrInvalidPlacement) {
 		t.Fatalf("placement error = %v", err)
 	}
@@ -506,7 +506,7 @@ func TestFailedDisplayedImageReplacementPreservesOldPlacement(t *testing.T) {
 		t.Fatal("original placement mapping missing")
 	}
 
-	result, err := session.Feed(apc("a=T,i=1,f=32,s=1,v=1,w=2,q=0", "AQIDBA"))
+	result, err := session.Feed(apc("a=T,i=1,f=32,s=1,v=1,x=1,q=0", "AQIDBA"))
 	if !errors.Is(err, graphics.ErrInvalidPlacement) {
 		t.Fatalf("replacement placement error = %v", err)
 	}

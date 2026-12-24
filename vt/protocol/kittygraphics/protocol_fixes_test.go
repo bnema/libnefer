@@ -2,6 +2,7 @@ package kittygraphics
 
 import (
 	"encoding/base64"
+	"errors"
 	"testing"
 
 	"bnema.dev/libnefer/vt/graphics"
@@ -186,5 +187,30 @@ func TestUnsupportedReplacementKeepsOldImage(t *testing.T) {
 				t.Fatal("old placement is gone")
 			}
 		})
+	}
+}
+
+// A source rectangle which passes the image edge shows the part inside it.
+func TestSourceRectIsClampedToTheImage(t *testing.T) {
+	for _, tt := range []struct {
+		keys string
+		want graphics.PixelRect
+	}{
+		{"w=9", graphics.PixelRect{Width: 4, Height: 2}},
+		{"x=3,y=1,w=9,h=9", graphics.PixelRect{X: 3, Y: 1, Width: 1, Height: 1}},
+	} {
+		scene := graphics.NewScene(graphics.Limits{})
+		s := NewSession(scene)
+		mustSend(t, s, "a=T,i=1,f=32,s=4,v=2,"+tt.keys, rgba(8))
+		got := scene.Snapshot().Placements()[0]
+		if got.Source() != tt.want || got.Destination().Width != tt.want.Width || got.Destination().Height != tt.want.Height {
+			t.Errorf("%s: placement = %#v, want source %#v", tt.keys, got, tt.want)
+		}
+	}
+	for _, keys := range []string{"x=4", "y=2", "x=9,w=1"} {
+		s := NewSession(graphics.NewScene(graphics.Limits{}))
+		if _, err := send(s, "a=T,i=1,f=32,s=4,v=2,"+keys, rgba(8)); !errors.Is(err, graphics.ErrInvalidPlacement) {
+			t.Errorf("%s: error = %v", keys, err)
+		}
 	}
 }
