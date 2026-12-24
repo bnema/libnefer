@@ -58,8 +58,8 @@ func (a *glyphAtlas) Close() {
 	}
 }
 
-func (d *Device) newGlyphAtlas() (a *glyphAtlas, err error) {
-	a = &glyphAtlas{device: d}
+func (d *Device) newGlyphAtlas() (_ *glyphAtlas, err error) {
+	a := &glyphAtlas{device: d}
 	defer func() {
 		if err != nil {
 			a.Close()

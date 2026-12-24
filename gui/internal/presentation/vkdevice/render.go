@@ -59,8 +59,8 @@ type frameScratch struct {
 	mapped     unsafe.Pointer
 }
 
-func (d *Device) NewFrame(img *Image) (f *Frame, err error) {
-	f = &Frame{device: d}
+func (d *Device) NewFrame(img *Image) (_ *Frame, err error) {
+	f := &Frame{device: d}
 	defer func() {
 		if err != nil {
 			f.Close()

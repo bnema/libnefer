@@ -22,11 +22,11 @@ type Readback struct {
 	region        vulkan.BufferImageCopy // reused: bindings heap-allocate pointer arguments
 }
 
-func (d *Device) NewReadback(width, height int32) (r *Readback, err error) {
+func (d *Device) NewReadback(width, height int32) (_ *Readback, err error) {
 	if width <= 0 || height <= 0 || uint64(width)*uint64(height) > math.MaxInt/4 {
 		return nil, fmt.Errorf("invalid readback dimensions %dx%d", width, height)
 	}
-	r = &Readback{device: d, width: width, height: height}
+	r := &Readback{device: d, width: width, height: height}
 	defer func() {
 		if err != nil {
 			r.Close()

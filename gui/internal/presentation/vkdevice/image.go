@@ -25,15 +25,16 @@ type Image struct {
 	device         *Device
 }
 
-func (d *Device) AllocateImage(width, height int32, selected Modifier) (img *Image, err error) {
+func (d *Device) AllocateImage(width, height int32, selected Modifier) (_ *Image, err error) {
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("invalid DMA-BUF image dimensions")
 	}
-	img = &Image{device: d, FD: -1}
+	// The result is unnamed: "return nil, err" must not hide the image from
+	// this cleanup.
+	img := &Image{device: d, FD: -1}
 	defer func() {
 		if err != nil {
 			img.Close()
-			img = nil
 		}
 	}()
 	modifier := selected.Value

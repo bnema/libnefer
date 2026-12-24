@@ -85,8 +85,8 @@ func (c *imageCache) dispose(entries []*imageEntry) {
 		}
 	}
 }
-func (d *Device) newImageCache() (c *imageCache, err error) {
-	c = &imageCache{device: d, policy: newImageCachePolicy(), textures: make(map[*imageEntry]*gpuImage), done: make(map[uint64]bool), inflight: make(map[*Frame]struct{})}
+func (d *Device) newImageCache() (_ *imageCache, err error) {
+	c := &imageCache{device: d, policy: newImageCachePolicy(), textures: make(map[*imageEntry]*gpuImage), done: make(map[uint64]bool), inflight: make(map[*Frame]struct{})}
 	c.policy.maxDimension = d.imageDimension
 	defer func() {
 		if err != nil {
@@ -253,9 +253,9 @@ type imageCopy struct {
 	width, height uint32
 }
 
-func (c *imageCache) create(source image.Image, slot int) (t *gpuImage, err error) {
+func (c *imageCache) create(source image.Image, slot int) (_ *gpuImage, err error) {
 	d := c.device
-	t = &gpuImage{Texture: ImageTexture{Set: c.sets[slot]}}
+	t := &gpuImage{Texture: ImageTexture{Set: c.sets[slot]}}
 	defer func() {
 		if err != nil {
 			c.destroy(t)

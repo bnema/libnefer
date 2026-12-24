@@ -56,11 +56,11 @@ type Pipeline struct {
 // fixes the Vulkan viewport and scissor to the image size: the pinned Vulkan
 // binding does not expose vkCmdSetViewport/Scissor, so resize builds a new
 // pipeline rather than recording unsupported dynamic-state calls.
-func (d *Device) NewListPipeline(width, height int32) (p *Pipeline, err error) {
+func (d *Device) NewListPipeline(width, height int32) (_ *Pipeline, err error) {
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("invalid render area %dx%d", width, height)
 	}
-	p = &Pipeline{device: d}
+	p := &Pipeline{device: d}
 	defer func() {
 		if err != nil {
 			p.Close()
