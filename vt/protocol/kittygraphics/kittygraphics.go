@@ -335,12 +335,13 @@ const MaxKittyID = uint64(^uint32(0))
 // Feed and query methods serially; the mutex also makes read-only mapping
 // access safe while a caller publishes a snapshot.
 type Session struct {
-	mu            sync.Mutex
-	scene         *graphics.Scene
-	limits        Limits
-	parser        *Parser
-	images        map[uint64]graphics.AssetID
-	imageNumbers  map[uint64]uint64
+	mu     sync.Mutex
+	scene  *graphics.Scene
+	limits Limits
+	parser *Parser
+	images map[uint64]graphics.AssetID
+	// imageNumbers lists the live images of each number, newest last.
+	imageNumbers  map[uint64][]uint64
 	placements    map[placementKey]graphics.PlacementID
 	children      map[uint64]Child
 	nextChild     uint64
@@ -375,7 +376,7 @@ func NewSession(scene *graphics.Scene, config ...Limits) *Session {
 		limits:        l,
 		parser:        NewParser(l),
 		images:        make(map[uint64]graphics.AssetID),
-		imageNumbers:  make(map[uint64]uint64),
+		imageNumbers:  make(map[uint64][]uint64),
 		placements:    make(map[placementKey]graphics.PlacementID),
 		children:      make(map[uint64]Child),
 		nextChild:     1,

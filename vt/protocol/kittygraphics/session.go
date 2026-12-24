@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 
 	"bnema.dev/libnefer/vt/graphics"
@@ -543,7 +544,7 @@ func (s *Session) commitUpload(value upload, display bool) ([][]byte, *Mutation,
 		s.images[value.imageID] = assetID
 	}
 	if value.controls.HasImageNumber {
-		s.imageNumbers[value.controls.ImageNumber] = value.imageID
+		s.imageNumbers[value.controls.ImageNumber] = append(s.imageNumbers[value.controls.ImageNumber], value.imageID)
 	}
 	childID := s.nextChild
 	s.nextChild++
@@ -563,8 +564,8 @@ func (s *Session) commitUpload(value upload, display bool) ([][]byte, *Mutation,
 			if persistent {
 				delete(s.images, value.imageID)
 			}
-			if value.controls.HasImageNumber && s.imageNumbers[value.controls.ImageNumber] == value.imageID {
-				delete(s.imageNumbers, value.controls.ImageNumber)
+			if value.controls.HasImageNumber {
+				s.dropImageNumbers()
 			}
 			delete(s.children, childID)
 			failureResponses, _, failureErr := s.failure(value.controls, value.imageID, placeErr)
@@ -1024,7 +1025,7 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 			return s.failure(c, responseID, err)
 		}
 		s.images = make(map[uint64]graphics.AssetID)
-		s.imageNumbers = make(map[uint64]uint64)
+		s.imageNumbers = make(map[uint64][]uint64)
 		s.placements = make(map[placementKey]graphics.PlacementID)
 		s.children = make(map[uint64]Child)
 		return s.success(c, responseID), &Mutation{Kind: MutationClear}, nil
@@ -1081,11 +1082,7 @@ func (s *Session) removeMappingsForAsset(asset graphics.AssetID) {
 			delete(s.images, imageID)
 		}
 	}
-	for imageNumber, imageID := range s.imageNumbers {
-		if mapped, ok := s.images[imageID]; !ok || mapped == asset {
-			delete(s.imageNumbers, imageNumber)
-		}
-	}
+	s.dropImageNumbers()
 	if s.scene != nil {
 		snapshot := s.scene.Snapshot()
 		for placementID, mapped := range s.placements {
@@ -1099,6 +1096,21 @@ func (s *Session) removeMappingsForAsset(asset graphics.AssetID) {
 		if child.AssetID == asset {
 			delete(s.children, childID)
 		}
+	}
+}
+
+// dropImageNumbers forgets the numbers of images which are no longer mapped.
+func (s *Session) dropImageNumbers() {
+	for number, ids := range s.imageNumbers {
+		ids = slices.DeleteFunc(ids, func(id uint64) bool {
+			_, ok := s.images[id]
+			return !ok
+		})
+		if len(ids) == 0 {
+			delete(s.imageNumbers, number)
+			continue
+		}
+		s.imageNumbers[number] = ids
 	}
 }
 
@@ -1127,10 +1139,11 @@ func (s *Session) resolveImage(c Controls) (uint64, graphics.AssetID, bool) {
 		return c.ImageID, asset, ok
 	}
 	if c.HasImageNumber {
-		imageID, ok := s.imageNumbers[c.ImageNumber]
-		if !ok {
+		ids := s.imageNumbers[c.ImageNumber]
+		if len(ids) == 0 {
 			return 0, graphics.AssetID{}, false
 		}
+		imageID := ids[len(ids)-1]
 		asset, ok := s.images[imageID]
 		return imageID, asset, ok
 	}

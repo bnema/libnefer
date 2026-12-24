@@ -112,3 +112,21 @@ func TestRejectedContinuationAnswersTheUpload(t *testing.T) {
 		})
 	}
 }
+
+// I= refers to the newest image with that number, so an older one is reachable
+// again once the newer one is gone.
+func TestImageNumberFallsBackToOlderImage(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{}))
+	for range 3 {
+		mustSend(t, s, "a=t,I=9,f=32,s=1,v=1", rgba(1))
+	}
+	for _, want := range []string{"\x1b_Gi=3,I=9;OK\x1b\\", "\x1b_Gi=2,I=9;OK\x1b\\", "\x1b_Gi=1,I=9;OK\x1b\\"} {
+		if got, err := send(s, "a=p,I=9", ""); got != want {
+			t.Fatalf("put = %q, %v; want %q", got, err, want)
+		}
+		mustSend(t, s, "a=d,d=I,I=9", "")
+	}
+	if _, err := send(s, "a=p,I=9", ""); err == nil {
+		t.Fatal("put of a deleted image number succeeded")
+	}
+}
