@@ -1,0 +1,50 @@
+// Package ssh reaches a remote host through the OpenSSH client. It builds the
+// command line and reads what the client writes to standard error. Host keys,
+// authentication and proxies stay with the user's OpenSSH configuration.
+package ssh
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Command is a program and its arguments, to run without a shell.
+type Command struct {
+	Path string
+	Args []string
+}
+
+// CommandOptions are the ssh options a caller can set.
+type CommandOptions struct {
+	// ConnectTimeout limits the connection attempt. Zero or less keeps the ssh
+	// default. ssh counts whole seconds: the fraction is dropped and a shorter
+	// timeout becomes one second.
+	ConnectTimeout time.Duration
+	// KnownHostsFile replaces the user's known hosts file, if not empty.
+	KnownHostsFile string
+}
+
+// RemoteCommand returns the ssh command that runs argv on target without a
+// remote terminal. The remote shell receives every word of argv as one literal
+// word. The target follows "--", so ssh never reads it as an option.
+func RemoteCommand(target string, o CommandOptions, argv ...string) Command {
+	args := []string{"-T"}
+	if o.ConnectTimeout > 0 {
+		seconds := max(int(o.ConnectTimeout/time.Second), 1)
+		args = append(args, "-o", "ConnectTimeout="+strconv.Itoa(seconds))
+	}
+	if o.KnownHostsFile != "" {
+		args = append(args, "-o", "UserKnownHostsFile="+o.KnownHostsFile)
+	}
+	words := make([]string, len(argv))
+	for i, word := range argv {
+		words[i] = shellQuote(word)
+	}
+	return Command{Path: "ssh", Args: append(args, "--", target, strings.Join(words, " "))}
+}
+
+// shellQuote quotes s as one word of a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
