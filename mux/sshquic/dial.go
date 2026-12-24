@@ -70,7 +70,7 @@ type Options struct {
 	// one readiness line on standard output, then exits within 15 s and leaves
 	// the server running. Its standard input is empty.
 	Command ssh.Command
-	// Host is the ssh target, such as "user@host". Dial connects to this host
+	// Host is the ssh target, such as "user@host" or "ssh://user@host:port". Dial connects to this host
 	// when the address given in the readiness is absent or does not answer. It is
 	// resolved without the ssh configuration, so an alias defined there is not
 	// known.
@@ -197,10 +197,14 @@ func kill(cmd *exec.Cmd) {
 }
 
 // peerAddr returns the address of port on the host of an ssh target. It drops
-// the user, the ssh port, and the brackets of an IPv6 address.
+// the user, the ssh port, the brackets of an IPv6 address and the "ssh://" that
+// ssh accepts before all of them.
 func peerAddr(target string, port int) (string, error) {
 	if port <= 0 || port > 65535 {
 		return "", fmt.Errorf("invalid bootstrap port %d", port)
+	}
+	if rest, ok := strings.CutPrefix(target, "ssh://"); ok {
+		target = strings.TrimSuffix(rest, "/")
 	}
 	host := target[strings.LastIndexByte(target, '@')+1:]
 	if h, _, err := net.SplitHostPort(host); err == nil {
