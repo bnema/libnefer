@@ -139,3 +139,22 @@ func TestAllocListerDispatch(t *testing.T) {
 	require.Zero(t, testing.AllocsPerRun(50, step))
 	require.Len(t, l.Toplevels(), 2)
 }
+// The protocol applies a handle's properties atomically at its done event:
+// another toplevel closing must not publish half of an update.
+func TestListerKeepsUpdateUntilItsDone(t *testing.T) {
+	_, srv, l, list := connectLister(t)
+	announce(srv, list, handleOne, "editor", "old", "1")
+	announce(srv, list, handleTwo, "other", "B", "2")
+	awaitToplevels(t, l, 2)
+
+	srv.write(frame(handleOne, opHTitle, appendStr(nil, "new"))) // no done yet
+	srv.write(frame(handleTwo, opHClosed, nil))
+	got := awaitToplevels(t, l, 1)
+	require.Equal(t, "old", got[0].Title)
+
+	srv.write(frame(handleOne, opHDone, nil))
+	eventually(t, func() bool {
+		require.NoError(t, l.Dispatch())
+		return l.Toplevels()[0].Title == "new"
+	}, "the update is published at done")
+}

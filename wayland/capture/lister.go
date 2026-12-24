@@ -32,7 +32,8 @@ type op struct {
 type entry struct {
 	seq     uint32
 	handle  *extforeigntoplevellist.ExtForeignToplevelHandle
-	pending Toplevel // double-buffered: published at done
+	pending Toplevel // properties received so far
+	current Toplevel // pending as of the last done: what is published
 	live    bool     // a done event published it
 }
 
@@ -159,6 +160,7 @@ func (l *Lister) Dispatch() error {
 			e.pending.Identifier = o.s
 		case opDone:
 			e.pending.ID = e.seq
+			e.current = e.pending
 			e.live = true
 			publish = true
 		case opClosed:
@@ -177,7 +179,7 @@ func (l *Lister) Dispatch() error {
 		l.view = l.view[:0]
 		for i := range l.entries {
 			if l.entries[i].live {
-				l.view = append(l.view, l.entries[i].pending)
+				l.view = append(l.view, l.entries[i].current)
 			}
 		}
 	}
