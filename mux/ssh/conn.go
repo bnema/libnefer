@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"sync"
@@ -183,9 +184,10 @@ func (c *Conn) closeStreams() error {
 	if c.close != nil {
 		closeErr = c.close()
 	}
-	// Waiting for a child closes its pipes, so they can be closed already.
+	// Waiting for a child closes its pipes, and r and w can be one connection,
+	// so a stream can be closed already.
 	for _, err := range []error{closeErr, readErr, writeErr} {
-		if err != nil && !errors.Is(err, os.ErrClosed) {
+		if err != nil && !errors.Is(err, os.ErrClosed) && !errors.Is(err, net.ErrClosed) {
 			return err
 		}
 	}

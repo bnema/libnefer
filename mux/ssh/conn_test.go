@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -347,6 +348,17 @@ func TestDialCloseTerminatesProcess(t *testing.T) {
 	require.Error(t, <-sent)
 	// A second Close returns the same result.
 	require.ErrorIs(t, c.Close(), ErrExit)
+}
+
+// One connection can be both streams.
+// real I/O: a TCP connection on the loopback interface.
+func TestConnCloseSharedStream(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	require.NoError(t, err)
+	require.NoError(t, NewConn(conn, conn, nil).Close())
 }
 
 func TestConnEOFEndsReceive(t *testing.T) {
