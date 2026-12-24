@@ -245,6 +245,9 @@ func (s *Screen) Write(data []byte) {
 				continue
 			}
 			if partial {
+				if len(data) > 1 && data[1] != '[' {
+					s.lastPrinted = 0 // it cannot become REP
+				}
 				limit := maxEscapeBufferLen
 				if isKittyEscapePrefix(data) {
 					limit = maxKittyEscapeBufferLen
@@ -254,7 +257,7 @@ func (s *Screen) Write(data []byte) {
 				} else if isKittyEscapePrefix(data) {
 					s.abortKittyPendingDisplay()
 					s.kittyDiscard = true
-					s.kittyDiscardEscaped = false
+					s.kittyDiscardEscaped = data[len(data)-1] == 0x1b
 				}
 				return
 			}
@@ -291,7 +294,7 @@ func isKittyEscapeContinuation(prefix, data []byte) bool {
 		return true
 	}
 	if len(prefix) == 1 {
-		return data[0] == '_'
+		return len(data) > 1 && data[0] == '_' && data[1] == 'G'
 	}
 	if len(prefix) == 2 {
 		return data[0] == 'G'
