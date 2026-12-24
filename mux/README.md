@@ -85,6 +85,9 @@ if err != nil {
 defer conn.Close()
 ```
 
+The remote words reach a POSIX shell or fish literally. `KnownHostsFile` is one
+path, in which `ssh` still expands a leading `~` and `${NAME}`.
+
 With `sshquic`, SSH only starts the server and carries one-time credentials. The
 traffic then goes directly to the remote host over QUIC, on a free UDP port that
 its firewall must let through. On the local side:
@@ -103,8 +106,8 @@ if err != nil {
 defer conn.Close()
 ```
 
-Give `ctx` a deadline: a remote command that prints its credentials and then
-hangs blocks `Dial` until `ctx` ends.
+Without a deadline in `ctx`, `Dial` waits up to 30 s for the credentials, a time
+that includes an SSH login prompt, then up to 15 s for the command to exit.
 
 On the remote side, `app serve-start` leaves a server running in the background:
 
@@ -130,8 +133,26 @@ if err != nil {
 	return err
 }
 fmt.Printf("%s\n", line)
-conn, err := server.Accept(ctx)
+conn, err := server.Accept(ctx) // stops listening once the client is connected
+if err != nil {
+	return err
+}
+defer func() {
+	conn.Close()
+	// The last messages are still being sent. If the process exited now, they
+	// would be lost.
+	closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	conn.WaitClosed(closeCtx)
+}()
 ```
+
+Neither `Send` nor `WaitClosed` proves that the peer has read a message: when that
+matters, have the peer answer.
+
+`quic.Conn` returns `io.EOF` when the peer closed the connection between two
+messages, `io.ErrUnexpectedEOF` when a message was cut, and `quic.ErrLost` after a
+timeout or a network failure.
 
 Your application keeps these responsibilities:
 
@@ -139,8 +160,12 @@ Your application keeps these responsibilities:
   configuration. `quic` only checks the credentials you carry, so never send a
   `Readiness` over an insecure channel.
 - **Logs:** errors never contain credentials or remote text. `sshquic.Error.Stderr`
-  does hold remote text; `ssh.Classify` turns it into a known cause. `ssh` logs
-  remote text only to the `Logger` you give it.
+  does hold remote text; `sshquic.Error.Failure` is the known cause. `ssh` logs
+  remote text only to the `Logger` you give it. An `ssh.Stderr` keeps the last
+  4 KiB of clean text, and its `String` returns the last 512 bytes.
+- **Terminal:** `quic-go` can write a warning about UDP buffers with the standard
+  `log` package, which would damage a full-screen interface. Set
+  `QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING=true` in the environment to turn it off.
 - **Names:** the remote commands, their exit codes, the protocol and the server
   name are yours.
 

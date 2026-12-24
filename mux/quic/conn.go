@@ -6,6 +6,11 @@
 // NewServer makes the certificate and one-time credentials. The application
 // carries them to the client in a Readiness, over a channel that is already
 // secure, and the client passes it to Dial.
+//
+// quic-go writes a warning with the standard log package, once per process, when
+// the system does not allow large enough UDP buffers. A program that draws on the
+// terminal can turn it off by setting QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING=true
+// in its environment, or redirect the log package. This package does neither.
 package quic
 
 import (
