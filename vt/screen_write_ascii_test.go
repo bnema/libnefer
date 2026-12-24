@@ -238,5 +238,12 @@ func TestPutASCIITakesOnlyPlainRuns(t *testing.T) {
 			require.Equal(t, tt.want, s.putASCII([]byte(tt.text)))
 		})
 	}
-	require.Zero(t, NewScreen(0, 0).putASCII([]byte("a")))
+}
+
+func TestWriteASCIIToAScreenWithoutCells(t *testing.T) {
+	for _, size := range [][2]int{{0, 0}, {8, 0}, {0, 3}} {
+		s := NewScreen(size[0], size[1])
+		require.NotPanics(t, func() { s.Write([]byte("ab")) }, "%v", size)
+		require.Zero(t, s.Col, "%v", size)
+	}
 }

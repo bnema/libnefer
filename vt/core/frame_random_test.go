@@ -139,6 +139,13 @@ func TestFrameRandomWritesKeepExactReferences(t *testing.T) {
 	}
 }
 
+func TestWriteASCIIPanicsOutsideTheFrame(t *testing.T) {
+	f := NewFrame(3, 2)
+	for _, at := range [][2]int{{3, 0}, {-1, 0}, {0, 2}, {0, -1}} {
+		require.Panics(t, func() { f.WriteASCII(at[0], at[1], []byte("a"), DefaultStyle()) }, "%v", at)
+	}
+}
+
 func TestWriteASCIIDoesNotAllocate(t *testing.T) {
 	f := NewFrame(80, 1)
 	text := []byte("the quick brown fox jumps over the lazy dog")

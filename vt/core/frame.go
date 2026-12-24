@@ -401,7 +401,8 @@ func (f Frame) WriteRow(y, x int, cells []Cell) int {
 
 // WriteASCII writes the printable ASCII that starts text from (x, y) in one
 // style and returns its length. It stops at the end of the row and before a wide
-// character, which the caller has to take apart.
+// character, which the caller has to take apart. It panics when (x, y) is outside
+// the frame.
 func (f Frame) WriteASCII(x, y int, text []byte, style Style) int {
 	start := f.offset(x, y)
 	row := f.page.cells[start : start+f.Width-x]
