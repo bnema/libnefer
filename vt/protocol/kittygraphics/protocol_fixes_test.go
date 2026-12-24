@@ -340,3 +340,25 @@ func TestDeleteDataOfMissingPlacement(t *testing.T) {
 		t.Fatal("image was freed")
 	}
 }
+
+// i with I, and an unknown format, are answered; other malformed keys are not.
+func TestRejectedKeysAreAnswered(t *testing.T) {
+	for _, tt := range []struct{ header, want string }{
+		{"a=t,i=1,I=2", "\x1b_Gi=1,I=2;EINVAL\x1b\\"},
+		{"a=d,i=1,I=2", "\x1b_Gi=1,I=2;EINVAL\x1b\\"},
+		{"a=t,i=1,I=2,q=2", ""},
+		{"a=t,f=8,i=1", "\x1b_Gi=1;EINVAL\x1b\\"},
+		{"a=q,i=1,f=8", "\x1b_Gi=1;EINVAL\x1b\\"},
+		{"a=t,f=8,i=1,q=2", ""},
+		{"a=t,f=8", ""},
+		{"a=t,i=1,f=x", ""},
+		{"a=t,i=1,q=7", ""},
+		{"a=t,i=1,f=8,s=x", ""},
+	} {
+		scene := graphics.NewScene(graphics.Limits{})
+		got, err := send(NewSession(scene), tt.header, rgba(1))
+		if err == nil || got != tt.want || scene.Usage() != (graphics.Usage{}) {
+			t.Errorf("%s: response = %q, %v; want %q", tt.header, got, err, tt.want)
+		}
+	}
+}

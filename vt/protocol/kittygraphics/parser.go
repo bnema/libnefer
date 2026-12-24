@@ -150,7 +150,7 @@ func (p *Parser) errorEvent() Event {
 func (p *Parser) commandEvent() Event {
 	command, err := ParseCommand(p.apc, p.limits)
 	if err != nil {
-		return Event{Kind: EventError, Err: err}
+		return Event{Kind: EventError, Command: command, Err: err}
 	}
 	return Event{Kind: EventCommand, Command: command}
 }
@@ -177,7 +177,7 @@ func parseCommand(body []byte, copyPayload bool, config []Limits) (Command, erro
 	}
 	controls, err := parseControls(body[:controlEnd])
 	if err != nil {
-		return Command{}, err
+		return Command{Controls: controls}, err
 	}
 	payload := body[payloadStart:]
 	if uint64(len(payload)) > l.MaxPayloadBytes {

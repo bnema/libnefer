@@ -634,3 +634,15 @@ func TestScreenKittyScrollbackEvictsOffscreenAssetsOnBudgetPressure(t *testing.T
 	visible := screen.GraphicsSnapshot().VisiblePixelFragments(graphics.PixelRect{Width: 100, Height: 80})
 	require.Len(t, visible, 1, "newest live screenshot must remain visible after evicting scrolled-off history")
 }
+
+func TestScreenKittyAnswersRejectedKeys(t *testing.T) {
+	screen := NewScreen(8, 3)
+	var responses []string
+	screen.OnResponse = func(response []byte) { responses = append(responses, string(response)) }
+
+	screen.Write([]byte("\x1b_Ga=t,i=1,I=2;\x1b\\"))
+	screen.Write([]byte("\x1b_Ga=t,f=8,i=3;AAAA\x1b\\"))
+	screen.Write([]byte("\x1b_Ga=t,i=4,s=x;AAAA\x1b\\"))
+
+	require.Equal(t, []string{"\x1b_Gi=1,I=2;EINVAL\x1b\\", "\x1b_Gi=3;EINVAL\x1b\\"}, responses)
+}

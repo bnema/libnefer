@@ -116,6 +116,11 @@ func (s *Session) Feed(data []byte) (Result, error) {
 		result.Events = append(result.Events, event)
 		if event.Kind == EventError {
 			s.upload = nil
+			// The parser keeps the controls of a command it wants answered.
+			if event.Command.Controls != (Controls{}) {
+				responses, _, _ := s.apply(event.Command)
+				result.Responses = append(result.Responses, responses...)
+			}
 			continue
 		}
 		if event.Kind != EventCommand {
@@ -389,6 +394,15 @@ func (s *Session) apply(command Command) ([][]byte, *Mutation, error) {
 	action := c.Action
 	if !c.HasAction {
 		action = ActionTransmit
+	}
+	if c.HasImageID && c.HasImageNumber {
+		// Answered whatever the action, a delete included.
+		reply := c
+		reply.HasAction = false
+		return s.failure(reply, c.ImageID, ErrInvalidCommand)
+	}
+	if c.HasFormat && !c.Format.Valid() {
+		return s.failure(c, controlsImageID(c), ErrInvalidCommand)
 	}
 	if c.HasCompression && c.Compression != CompressionZlib {
 		return s.failure(c, controlsImageID(c), ErrUnsupported)

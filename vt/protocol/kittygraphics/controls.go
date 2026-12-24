@@ -4,7 +4,9 @@ import (
 	"fmt"
 )
 
-// ParseControls parses the comma-separated control header of an APC.
+// ParseControls parses the comma-separated control header of an APC. For
+// errors the terminal answers, i used with I and an unknown format, it returns
+// the parsed Controls with the error. Otherwise an error comes with none.
 func ParseControls(header []byte) (Controls, error) { return parseControls(header) }
 
 // ParseHeader is an alias for ParseControls.
@@ -39,9 +41,6 @@ func parseControls(header []byte) (Controls, error) {
 	if c.HasAction && !c.Action.Valid() {
 		return Controls{}, fmt.Errorf("%w: %q", ErrUnknownAction, c.Action)
 	}
-	if c.HasImageID && c.HasImageNumber {
-		return Controls{}, fmt.Errorf("%w: image id and image number are mutually exclusive", ErrInvalidCommand)
-	}
 	if c.HasQuiet && c.Quiet > QuietAll {
 		return Controls{}, fmt.Errorf("%w: quiet=%d", ErrInvalidCommand, c.Quiet)
 	}
@@ -50,6 +49,12 @@ func parseControls(header []byte) (Controls, error) {
 	}
 	if c.HasCursor && c.Cursor > 1 {
 		return Controls{}, fmt.Errorf("%w: C=%d", ErrInvalidCommand, c.Cursor)
+	}
+	if c.HasImageID && c.HasImageNumber {
+		return c, fmt.Errorf("%w: image id and image number are mutually exclusive", ErrInvalidCommand)
+	}
+	if c.HasFormat && !c.Format.Valid() {
+		return c, fmt.Errorf("%w: f=%d", ErrInvalidCommand, c.Format)
 	}
 	return c, nil
 }
@@ -75,11 +80,9 @@ func parseControl(c *Controls, key byte, value []byte) error {
 		if err != nil {
 			return fieldError(key, err)
 		}
-		f := Format(n)
-		if !f.Valid() {
-			return fmt.Errorf("%w: f=%d", ErrInvalidCommand, n)
-		}
-		c.Format, c.HasFormat = f, true
+		// An unknown format is rejected once every key is read, so that the
+		// reply can name the image.
+		c.Format, c.HasFormat = Format(n), true
 	case ControlImageID:
 		return setID(&c.ImageID, &c.HasImageID, key, value)
 	case ControlImageNumber:

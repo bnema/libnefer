@@ -498,7 +498,11 @@ func (s *Screen) dispatchKittyGraphics(apc []byte) {
 	command, err := kittygraphics.ParseAPCBorrowed(apc)
 	if err != nil {
 		s.abortKittyPendingDisplay()
-		return
+		// The parser keeps the controls of a command it wants answered, and
+		// the session rejects it again with the reply.
+		if command.Controls == (kittygraphics.Controls{}) {
+			return
+		}
 	}
 	if s.graphics == nil {
 		s.graphics = newScreenGraphicsState()
