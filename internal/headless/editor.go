@@ -20,19 +20,17 @@ import (
 	"bnema.dev/libnefer/session"
 )
 
-// MinColours is the least number of distinct colours of a screen that shows
-// text: an empty terminal has only its background and cursor.
-const MinColours = 32
-
 // signalTimeout bounds each wait on the compositor or on nvim.
 const signalTimeout = 20 * time.Second
 
 // Proof is the result of RunProof.
 type Proof struct {
-	Saved           string
-	Shot            []byte
-	Colours         int
-	BaselineColours int
+	Saved string
+	// Shot shows the editor with the typed text.
+	Shot []byte
+	// Colours counts the distinct colours of Shot, and BaselineColours those of
+	// the same editor before the text: drawn text adds some.
+	Colours, BaselineColours int
 }
 
 func validPath(p string) error {
@@ -172,16 +170,43 @@ func shot(ctx context.Context, c *control.Client) ([]byte, int, error) {
 	return shots[0].PNG, n, err
 }
 
+// shotAbove captures until the screen has more than colours distinct colours:
+// a program can be ready before the terminal has drawn it. After signalTimeout
+// it returns the last capture, for the caller to judge.
+func shotAbove(ctx context.Context, c *control.Client, colours int) ([]byte, int, error) {
+	for deadline := time.Now().Add(signalTimeout); ; {
+		png, n, err := shot(ctx, c)
+		if err != nil || n > colours || time.Now().After(deadline) {
+			return png, n, err
+		}
+	}
+}
+
+// shotStable captures until two captures in a row have the same number of
+// colours, above colours: the screen is then fully drawn. After signalTimeout it
+// returns the last count.
+func shotStable(ctx context.Context, c *control.Client, colours int) (int, error) {
+	last := colours
+	for deadline := time.Now().Add(signalTimeout); ; {
+		_, n, err := shot(ctx, c)
+		if err != nil || (n > colours && n == last) || time.Now().After(deadline) {
+			return n, err
+		}
+		last = n
+	}
+}
+
 // RunProof opens nvim, types marker, captures the screen, saves and quits.
-// It does not judge the colour counts.
+// It does not judge the colour counts. The marker needs several different
+// letters: a lone dot adds too few colours to be noticed.
 func RunProof(ctx context.Context, c *control.Client, s *session.Session, marker string) (Proof, error) {
 	var p Proof
 	if err := waitOutput(ctx, s); err != nil {
 		return p, fmt.Errorf("headless: waiting for an output: %w", err)
 	}
-	var err error
-	if _, p.BaselineColours, err = shot(ctx, c); err != nil {
-		return p, fmt.Errorf("headless: baseline shot: %w", err)
+	_, empty, err := shot(ctx, c)
+	if err != nil {
+		return p, fmt.Errorf("headless: empty shot: %w", err)
 	}
 	file := filepath.Join(s.Root, "proof.txt")
 	ed, err := OpenEditor(ctx, c, s, "nvh-ed", file)
@@ -189,26 +214,25 @@ func RunProof(ctx context.Context, c *control.Client, s *session.Session, marker
 		return p, fmt.Errorf("headless: open editor: %w", err)
 	}
 	defer func() { _ = ed.Close() }()
+	if p.BaselineColours, err = shotStable(ctx, c, empty); err != nil {
+		return p, fmt.Errorf("headless: baseline shot: %w", err)
+	}
 	// nvim starts in normal mode: "i" enters insert mode.
 	if _, err = c.Type(ctx, "i"+marker); err != nil {
 		return p, fmt.Errorf("headless: type marker: %w", err)
 	}
-	// Ctrl+C rather than Escape: see OpenEditor.
-	if _, err = c.Key(ctx, "Ctrl+c"); err != nil {
-		return p, fmt.Errorf("headless: leave insert mode: %w", err)
+	// Ctrl+\ Ctrl+N leaves insert mode once the text is read. Escape can be lost,
+	// see OpenEditor, and Ctrl+C discards the text that nvim has not read yet.
+	for _, key := range []string{"Ctrl+backslash", "Ctrl+n"} {
+		if _, err = c.Key(ctx, key); err != nil {
+			return p, fmt.Errorf("headless: leave insert mode: %w", err)
+		}
 	}
 	if err := ed.wait(ctx, "normal"); err != nil {
 		return p, fmt.Errorf("headless: leave insert mode: %w", err)
 	}
-	// nvim has the text; the terminal may not have drawn it yet. Capture until
-	// it shows, and leave the verdict on the last capture to the caller.
-	for deadline := time.Now().Add(signalTimeout); ; {
-		if p.Shot, p.Colours, err = shot(ctx, c); err != nil {
-			return p, fmt.Errorf("headless: editor shot: %w", err)
-		}
-		if p.Colours >= MinColours || time.Now().After(deadline) {
-			break
-		}
+	if p.Shot, p.Colours, err = shotAbove(ctx, c, p.BaselineColours); err != nil {
+		return p, fmt.Errorf("headless: editor shot: %w", err)
 	}
 	if _, err = c.Type(ctx, ":wq"); err != nil {
 		return p, fmt.Errorf("headless: save and quit: %w", err)

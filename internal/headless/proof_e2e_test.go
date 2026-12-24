@@ -68,8 +68,7 @@ func TestProofSuccess(t *testing.T) {
 	p, err := RunProof(ctx, c, s, marker)
 	require.NoError(t, err)
 	assert.Equal(t, marker+"\n", p.Saved)
-	assert.GreaterOrEqual(t, p.Colours, MinColours)
-	assert.Greater(t, p.Colours, p.BaselineColours)
+	assert.Greater(t, p.Colours, p.BaselineColours, "the capture shows the text")
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
 		assert.NoDirExists(t, filepath.Join(rt, "neferwl", "sessions", s.ID))
 	}

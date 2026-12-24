@@ -44,9 +44,9 @@ ratios, so the load of the machine does not decide the result:
 
 | Workload | Compared with | Usual ratio | Gate |
 |---|---|---:|---:|
-| 120×40 snapshot | bare elements | 1.5 to 2.5 | < 4 |
+| 120×40 snapshot | bare elements | 1.4 to 2.5 | < 4 |
 | 240×80 snapshot | bare elements | 1.8 to 2.8 | < 4 |
-| One 120-column row | a 120×40 snapshot | 0.04 to 0.07 | < 0.25 |
+| One 120-column row | a 120×40 snapshot | 0.03 to 0.07 | < 0.25 |
 
 The final frame must hold exactly 19,200 cells in 80 rows. The times behind the
 ratios are in the JSON report. The gate finds large slowdowns; the functional

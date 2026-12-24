@@ -67,7 +67,7 @@ func run() (code int) {
 	})
 	fmt.Println(string(line))
 	// RunProof has already verified the saved text.
-	if p.Colours < headless.MinColours || p.Colours <= p.BaselineColours {
+	if p.Colours <= p.BaselineColours {
 		fmt.Fprintln(os.Stderr, "proof failed: unexpected colour counts")
 		return 1
 	}
