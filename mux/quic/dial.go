@@ -131,7 +131,7 @@ func newDialer(addr string, config Config, fingerprint []byte, timeout time.Dura
 // dial tries the preferred address, then each resolved one, until a server with
 // the right fingerprint answers. If none does, it returns a *DialError.
 func (d dialer) dial(ctx context.Context) (*Conn, error) {
-	if err := d.config.validate(); err != nil {
+	if err := d.config.Validate(); err != nil {
 		return nil, err
 	}
 	if len(d.fingerprint) != sha256.Size {

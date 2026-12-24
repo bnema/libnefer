@@ -2,8 +2,15 @@ package sshquic
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -15,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	quicgo "github.com/quic-go/quic-go"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/quic"
@@ -155,6 +163,8 @@ func TestPeerAddr(t *testing.T) {
 		{target: "user@host:22", port: 2222, want: "host:2222"},
 		{target: "host", port: 1, want: "host:1"},
 		{target: "user@[::1]", port: 7, want: "[::1]:7"},
+		{target: "user@fe80::1%lo", port: 7, want: "[fe80::1%lo]:7"},
+		{target: "a@b@host", port: 7, want: "host:7"},
 		{target: "host", port: 0, wantErr: true},
 		{target: "host", port: 65536, wantErr: true},
 		{target: "user@", port: 7, wantErr: true},
@@ -296,6 +306,34 @@ func TestDialHelperFailsAfterReadiness(t *testing.T) {
 	helper.requireGone(t)
 }
 
+// real I/O: real processes.
+func TestBootstrapBoundsTheExit(t *testing.T) {
+	_, readiness := dialTestServer(t)
+	line := dialTestLine(t, readiness)
+	o := Options{Host: "127.0.0.1", QUIC: dialTestConfig}
+
+	t.Run("a command that stays is killed", func(t *testing.T) {
+		helper := newDialHelper(t, line, `ready; started $$; exec sleep 60`)
+		o.Command = helper.command
+		start := time.Now()
+		_, err := bootstrap(context.Background(), o, 200*time.Millisecond)
+		require.Less(t, time.Since(start), 10*time.Second)
+		requireDialError(t, err, StageBootstrap, "reap bootstrap", readiness)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		helper.requireGone(t)
+	})
+
+	// The limit ends here while the standard error is still held.
+	t.Run("a command that exits is not", func(t *testing.T) {
+		helper := newDialHelper(t, line, `sleep 60 & started $!; ready`)
+		o.Command = helper.command
+		got, err := bootstrap(context.Background(), o, outputDelay/2)
+		require.NoError(t, syscall.Kill(helper.pid(t), syscall.SIGKILL))
+		require.NoError(t, err)
+		require.Equal(t, readiness.Port, got.Port)
+	})
+}
+
 func TestDialRejectsExpiredReadiness(t *testing.T) {
 	readiness := quic.Readiness{
 		Version:     1,
@@ -372,6 +410,38 @@ func TestDialReportsQUICFailure(t *testing.T) {
 	helper.requireGone(t)
 }
 
+// real I/O: a real process and real QUIC UDP sockets.
+func TestDialErrorHasNoPeerText(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	require.NoError(t, err)
+	ln, err := quicgo.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: private}},
+		NextProtos:   []string{dialTestConfig.Protocol},
+	}, &quicgo.Config{MaxIncomingStreams: -1})
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	go func() {
+		if conn, err := ln.Accept(context.Background()); err == nil {
+			_ = conn.CloseWithError(42, "\x1b[31mpeer text")
+		}
+	}()
+
+	_, readiness := dialTestServer(t)
+	readiness.Port = ln.Addr().(*net.UDPAddr).Port
+	readiness.Fingerprint = fmt.Sprintf("%x", sha256.Sum256(der))
+	helper := newDialHelper(t, dialTestLine(t, readiness), `ready`)
+	_, err = Dial(context.Background(), Options{Command: helper.command, Host: "127.0.0.1", QUIC: dialTestConfig})
+	requireDialError(t, err, StageDial, "dial bootstrap QUIC", readiness)
+	require.NotContains(t, err.Error(), "peer text")
+	var appErr *quicgo.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	require.EqualValues(t, 42, appErr.ErrorCode)
+	require.Empty(t, appErr.ErrorMessage)
+}
+
 func TestDialRefusesHostWithoutName(t *testing.T) {
 	_, readiness := dialTestServer(t)
 	helper := newDialHelper(t, dialTestLine(t, readiness), `ready`)
@@ -406,8 +476,10 @@ func TestDialRefusesInvalidOptions(t *testing.T) {
 	require.ErrorIs(t, err, ssh.ErrCommand)
 	for _, o := range []Options{
 		{Command: helper.command},
-		{Command: helper.command, Host: "127.0.0.1", ReadyTimeout: -1},
-		{Command: helper.command, Host: "127.0.0.1", DialTimeout: -1},
+		{Command: helper.command, Host: "127.0.0.1", QUIC: dialTestConfig, ReadyTimeout: -1},
+		{Command: helper.command, Host: "127.0.0.1", QUIC: dialTestConfig, DialTimeout: -1},
+		{Command: helper.command, Host: "127.0.0.1"},
+		{Command: helper.command, Host: "127.0.0.1", QUIC: quic.Config{Protocol: "test/1", ServerName: "x", MaxIdleTimeout: -1}},
 	} {
 		_, err := Dial(context.Background(), o)
 		require.Error(t, err)

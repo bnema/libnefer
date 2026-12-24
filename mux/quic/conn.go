@@ -70,7 +70,8 @@ type Config struct {
 	HandshakeIdleTimeout time.Duration
 }
 
-func (c Config) validate() error {
+// Validate reports a configuration that NewServer and Dial refuse.
+func (c Config) Validate() error {
 	switch {
 	case c.Protocol == "":
 		return errProtocol

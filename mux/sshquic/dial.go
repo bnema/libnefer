@@ -23,6 +23,10 @@ const (
 	// outputDelay limits how long the wait for a finished command keeps reading
 	// its standard error, which a process it started can hold open.
 	outputDelay = 2 * time.Second
+	// exitTimeout is how long the command has to exit once its readiness is read.
+	// The credentials live 15 s from their creation, which is earlier, so they
+	// have expired by then, whatever the two clocks say.
+	exitTimeout = 15 * time.Second
 	// killTimeout bounds the wait for a killed command.
 	killTimeout = 30 * time.Second
 )
@@ -63,8 +67,8 @@ func (e *Error) Unwrap() error { return e.Err }
 // Options describe the connection to open.
 type Options struct {
 	// Command starts the remote server, usually an ssh.RemoteCommand. It prints
-	// one readiness line on standard output, then exits and leaves the server
-	// running. Its standard input is empty.
+	// one readiness line on standard output, then exits within 15 s and leaves
+	// the server running. Its standard input is empty.
 	Command ssh.Command
 	// Host is the ssh target, such as "user@host". Dial connects to this host
 	// when the address given in the readiness is absent or does not answer. It is
@@ -83,8 +87,9 @@ type Options struct {
 // remote server. ctx bounds the whole call, and does not affect the connection
 // once Dial has returned.
 //
-// The command has always ended when Dial returns. It is left to exit by itself
-// after a valid readiness line, unless ctx ends first, and is killed otherwise.
+// The command has always ended when Dial returns. After a valid readiness line it
+// has 15 s to exit by itself, unless ctx ends first; the credentials would have
+// expired by then. It is killed otherwise.
 // Every failure is an *Error, except invalid options, which are refused before
 // anything starts.
 func Dial(ctx context.Context, o Options) (*quic.Conn, error) {
@@ -96,7 +101,10 @@ func Dial(ctx context.Context, o Options) (*quic.Conn, error) {
 	case o.ReadyTimeout < 0 || o.DialTimeout < 0:
 		return nil, errors.New("sshquic: negative timeout")
 	}
-	readiness, err := bootstrap(ctx, o)
+	if err := o.QUIC.Validate(); err != nil {
+		return nil, err
+	}
+	readiness, err := bootstrap(ctx, o, exitTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -111,8 +119,9 @@ func Dial(ctx context.Context, o Options) (*quic.Conn, error) {
 	return conn, nil
 }
 
-// bootstrap runs the command to its end and returns the readiness it printed.
-func bootstrap(ctx context.Context, o Options) (quic.Readiness, error) {
+// bootstrap runs the command to its end, at most exitLimit after its readiness,
+// which it returns.
+func bootstrap(ctx context.Context, o Options, exitLimit time.Duration) (quic.Readiness, error) {
 	stderr := ssh.NewStderr(0)
 	cmd := exec.CommandContext(ctx, o.Command.Path, o.Command.Args...)
 	cmd.Stderr = stderr
@@ -150,31 +159,45 @@ func bootstrap(ctx context.Context, o Options) (quic.Readiness, error) {
 	}
 	// The command may still be detaching the server, so it is not killed. The
 	// server can keep the standard error open: that is not a failure.
-	if err := cmd.Wait(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+	if err := waitExit(cmd, exitLimit); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return failed("reap bootstrap", err)
 	}
 	return readiness, nil
 }
 
-// kill ends a started command and waits for it. The wait is bounded, because a
-// process blocked in the kernel does not die at once.
-func kill(cmd *exec.Cmd) {
-	_ = cmd.Process.Kill()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = cmd.Wait()
-	}()
-	timer := time.NewTimer(killTimeout)
+// waitExit waits for cmd and kills it after limit. A command that exited in time
+// is never reported as late, even if its standard error is still held.
+func waitExit(cmd *exec.Cmd, limit time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
-	case <-done:
+	case err := <-done:
+		return err
 	case <-timer.C:
+	}
+	exited := cmd.Process.Kill() != nil // it was already waited for
+	timer.Reset(killTimeout)
+	select {
+	case err := <-done:
+		if exited || err == nil || errors.Is(err, exec.ErrWaitDelay) {
+			return err
+		}
+		return fmt.Errorf("the command did not exit: %w: %w", context.DeadlineExceeded, err)
+	case <-timer.C:
+		return fmt.Errorf("the command did not end when killed: %w", context.DeadlineExceeded)
 	}
 }
 
+// kill ends a started command and waits for it. The wait is bounded, because a
+// process blocked in the kernel does not die at once.
+func kill(cmd *exec.Cmd) {
+	_ = waitExit(cmd, 0)
+}
+
 // peerAddr returns the address of port on the host of an ssh target. It drops
-// the user, the ssh port and the brackets of an IPv6 address.
+// the user, the ssh port, and the brackets of an IPv6 address.
 func peerAddr(target string, port int) (string, error) {
 	if port <= 0 || port > 65535 {
 		return "", fmt.Errorf("invalid bootstrap port %d", port)

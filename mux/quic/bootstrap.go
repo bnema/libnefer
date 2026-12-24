@@ -220,7 +220,7 @@ func NewServer(c Config) (*Server, Readiness, error) {
 	if c.HandshakeIdleTimeout == 0 {
 		c.HandshakeIdleTimeout = authBudget
 	}
-	if err := c.validate(); err != nil {
+	if err := c.Validate(); err != nil {
 		return nil, Readiness{}, err
 	}
 	cert, pin, err := generateCert(c.ServerName)

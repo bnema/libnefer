@@ -33,7 +33,7 @@ type listener struct {
 // listen binds addr, or a loopback port when addr is empty. A zero maxPending
 // selects defaultMaxPending.
 func listen(addr string, cert tls.Certificate, config Config, maxPending int) (*listener, error) {
-	if err := config.validate(); err != nil {
+	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	return listenQUIC(addr, serverTLSConfig(cert, config.Protocol), serverQUICConfig(config), maxPending)
