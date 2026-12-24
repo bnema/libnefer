@@ -31,6 +31,9 @@ type sealedPage struct {
 	observedOnce    bool
 	incompressible  bool
 	restores        uint64
+	// viewed reports that a view has captured the page, which is then never
+	// written again. It belongs to the owner of the History, not to mu.
+	viewed bool
 }
 
 func newSealedPage(frame renderer.Frame) *sealedPage {
@@ -201,13 +204,14 @@ func (p *sealedPage) compressIfIdle() (bool, error) {
 // CompressIdle visits at most maxPages sealed pages. Call it from the history
 // owner's idle scheduler, never concurrently with append/eviction. A page must
 // remain unread across two visits; the newest sealed chunk and mutable tail are
-// kept hot, though unused mutable-tail capacity is released. There are no
-// internal goroutines, clocks, pooling or mmap mappings.
+// kept hot, though unused mutable-tail capacity and the spare page are released.
+// There are no internal goroutines, clocks or mmap mappings.
 func (h *History) CompressIdle(maxPages int) (int, error) {
 	if h == nil {
 		return 0, nil
 	}
 	h.trimIdleTail()
+	h.spare = renderer.Frame{}
 	if maxPages <= 0 || len(h.chunks) < 2 {
 		return 0, nil
 	}

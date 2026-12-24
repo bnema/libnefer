@@ -93,6 +93,30 @@ func NewFrame(width, height int) Frame {
 	return Frame{Width: width, Height: height, page: page}
 }
 
+// Reset makes f blank, as NewFrame does, and keeps its storage. Every Frame that
+// shares the page of f sees it: call it only on a frame you own exclusively.
+func (f Frame) Reset() {
+	p := f.page
+	if p == nil {
+		return
+	}
+	clear(p.styleIndex)
+	p.styleIndex[DefaultStyle()] = 0
+	*p = cellPage{
+		cells:      p.cells,
+		rows:       p.rows,
+		styles:     append(p.styles[:0], styleSlot{style: DefaultStyle(), refs: uint32(len(p.cells)), used: true}),
+		styleIndex: p.styleIndex,
+		styleCount: 1,
+	}
+	for i := range p.cells {
+		p.cells[i] = storedCell{rune: ' '}
+	}
+	for y := range p.rows {
+		p.rows[y] = uint32(y * f.Width)
+	}
+}
+
 // Clone returns an independent compact page preserving physical row rotation
 // and page-local style IDs.
 func (f Frame) Clone() Frame {

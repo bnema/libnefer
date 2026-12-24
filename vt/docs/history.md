@@ -72,7 +72,8 @@ call `history.CompressIdle(1)` on an idle timer to visit at most one old page pe
 call. The library does not start a timer or goroutine for you.
 
 A page is compressed only after two visits with no read between them. The newest
-sealed page and the unfinished tail stay uncompressed. Reading an older page
+sealed page and the unfinished tail stay uncompressed. The call also releases
+the evicted page that a full history keeps for its next one. Reading an older page
 restores it automatically. This changes memory use, not how many lines are kept.
 
 Restored pages are cached until later idle visits. Searches through `Range` and

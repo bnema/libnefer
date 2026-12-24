@@ -54,6 +54,9 @@ type History struct {
 	// eviction and no view has captured it since. Eviction may then advance it
 	// in place instead of allocating a new wrapper per evicted row.
 	privateHead *HistoryChunk
+	// spare is the frame of the last evicted page that no view has seen, or an
+	// empty frame. The next page of its size uses it again; see keepSpare.
+	spare renderer.Frame
 }
 
 // HistoryChunk is an immutable compact slab of equal-width history rows. Its
@@ -72,7 +75,7 @@ type HistoryChunk struct {
 }
 
 func newHistoryChunks(rows [][]renderer.Cell, bounds []LineBound, rowIDs []RowID) []*HistoryChunk {
-	return newHistoryChunksScratch(rows, bounds, rowIDs, nil)
+	return newHistoryChunksScratch(rows, bounds, rowIDs, nil, nil)
 }
 
 // maxRetainedStyleScratch bounds the style-set capacity kept between uses so
@@ -83,8 +86,9 @@ const maxRetainedStyleScratch = 1024
 // map (scratch may be nil) reused, cleared, across chunks instead of allocating
 // one per chunk. The map is replaced before any reuse if the previous chunk
 // grew it past maxRetainedStyleScratch, and dropped on return if the last one
-// did, so one high-cardinality chunk cannot pin a large map.
-func newHistoryChunksScratch(rows [][]renderer.Cell, bounds []LineBound, rowIDs []RowID, scratch *map[renderer.Style]int) []*HistoryChunk {
+// did, so one high-cardinality chunk cannot pin a large map. A chunk of the size
+// of *spare (which may be nil) takes its frame, and leaves an empty one.
+func newHistoryChunksScratch(rows [][]renderer.Cell, bounds []LineBound, rowIDs []RowID, scratch *map[renderer.Style]int, spare *renderer.Frame) []*HistoryChunk {
 	var local map[renderer.Style]int
 	if scratch == nil {
 		scratch = &local
@@ -104,7 +108,13 @@ func newHistoryChunksScratch(rows [][]renderer.Cell, bounds []LineBound, rowIDs 
 		for end < limit && len(rows[end]) == width {
 			end++
 		}
-		frame := renderer.NewFrame(width, end-start)
+		var frame renderer.Frame
+		if spare != nil && spare.Width == width && spare.Height == end-start {
+			frame, *spare = *spare, renderer.Frame{}
+			frame.Reset()
+		} else {
+			frame = renderer.NewFrame(width, end-start)
+		}
 		if *scratch == nil || len(*scratch) > maxRetainedStyleScratch {
 			*scratch = make(map[renderer.Style]int)
 		} else {
@@ -626,6 +636,7 @@ func (h *History) evictOldest() (scratchClobbered bool) {
 				h.privateHead = nil
 			}
 			h.logicalBytes -= oldBytes
+			h.keepSpare(chunk.page)
 			copy(h.chunks, h.chunks[1:])
 			h.chunks[len(h.chunks)-1] = nil
 			h.chunks = h.chunks[:len(h.chunks)-1]
@@ -663,6 +674,30 @@ func (h *History) evictOldest() (scratchClobbered bool) {
 	return true
 }
 
+// keepSpare keeps the frame of an evicted page for the next seal, unless a view
+// may still read it. No other goroutine knows a page without view, so its frame
+// is read without the page lock. The spare is bounded: a wide page, or one with
+// many styles, is released, and so are payloads, which hold strings.
+func (h *History) keepSpare(page *sealedPage) {
+	if page.viewed {
+		return
+	}
+	frame := page.frame // empty when the page is compressed
+	if frame.Height == 0 || frame.Width*frame.Height > maxRetainedTailCells ||
+		frame.StyleCount() > maxRetainedStyleScratch || frame.HasPayloads() {
+		return
+	}
+	h.spare = frame
+}
+
+// markViewed keeps the pages of chunks from being used again. Each chunk that
+// leaves History goes through it.
+func markViewed(chunks []*HistoryChunk) {
+	for _, chunk := range chunks {
+		chunk.page.viewed = true
+	}
+}
+
 // SealAndView rotates the mutable tail into an immutable chunk, then captures
 // the sealed chunks by identity. Callers must synchronize access to History.
 func (h *History) SealAndView() HistoryView {
@@ -674,7 +709,7 @@ func (h *History) SealAndView() HistoryView {
 
 func (h *History) tailViewChunks() []*HistoryChunk {
 	if h.cachedTail == nil && len(h.tail) > 0 {
-		h.cachedTail = newHistoryChunksScratch(h.tail, h.tailBounds, h.tailIDs, &h.styleRowScratch)
+		h.cachedTail = newHistoryChunksScratch(h.tail, h.tailBounds, h.tailIDs, &h.styleRowScratch, &h.spare)
 	}
 	return h.cachedTail
 }
@@ -694,6 +729,7 @@ func (h *History) View() HistoryView {
 	if len(h.tail) > 0 {
 		chunks = append(chunks, h.tailViewChunks()...)
 	}
+	markViewed(chunks)
 	return HistoryView{chunks: chunks, rows: h.rows, cells: h.cells, logicalBytes: h.logicalBytes, nextRowID: h.nextRowID}
 }
 
@@ -707,6 +743,7 @@ func (h *History) SnapshotView() HistorySnapshotView {
 		return HistorySnapshotView{nextRowID: h.nextRowID}
 	}
 	h.privateHead = nil
+	markViewed(h.chunks)
 	tailChunks := newHistoryChunks(h.tail, h.tailBounds, h.tailIDs)
 	return HistorySnapshotView{
 		chunks: append([]*HistoryChunk(nil), h.chunks...),

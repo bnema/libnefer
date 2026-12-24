@@ -21,7 +21,8 @@ Rows returned by public extraction methods are copies. For a writable
 A plain Go assignment of a `Frame` shares its storage; use `Clone()` when you need
 an independent grid. `CopyFrom` reuses the destination's storage, so every
 `Frame` assigned from it sees the overwrite: call it only on a frame you own
-exclusively. `core.RowsEqualAt` compares rows of two frames without copying.
+exclusively. The same holds for `Reset`, which blanks a frame and keeps its
+storage. `core.RowsEqualAt` compares rows of two frames without copying.
 
 ## Callbacks
 

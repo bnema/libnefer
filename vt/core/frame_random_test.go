@@ -57,7 +57,7 @@ func TestFrameRandomWritesKeepExactReferences(t *testing.T) {
 		canonical := func(c Cell) Cell { c.Style = c.Style.Canonical(); return c }
 		for step := range 300 {
 			x, y := r.Intn(width), r.Intn(height)
-			op := r.Intn(7)
+			op := r.Intn(8)
 			switch op {
 			case 0:
 				c := cell()
@@ -111,6 +111,15 @@ func TestFrameRandomWritesKeepExactReferences(t *testing.T) {
 				for range n {
 					grid = append(grid, NewFrame(width, 1).Row(0))
 				}
+			case 7:
+				if r.Intn(8) != 0 {
+					continue
+				}
+				f.Reset()
+				for y := range grid {
+					grid[y] = NewFrame(width, 1).Row(0)
+				}
+				require.Equal(t, NewFrame(width, height).LogicalBytes(), f.LogicalBytes(), "seed %d step %d", seed, step)
 			}
 			msg := fmt.Sprintf("seed %d step %d operation %d", seed, step, op)
 			requireExactReferences(t, f, msg)

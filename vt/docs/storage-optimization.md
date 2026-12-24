@@ -3,7 +3,7 @@
 ## Decision
 
 Keep Go-owned slices/maps, 256-row default chunks and standard-library zlib.
-Do not add pooling, mmap/decommit, SIMD or physical page alignment. Accept one
+Do not add mmap/decommit, SIMD or physical page alignment. Accept one
 measured allocation fix: bound initial mutable-tail capacity by the actual
 `width × ChunkRows`, in addition to the existing byte/preallocation ceilings.
 
@@ -49,8 +49,9 @@ latency or claiming a precise speedup.
 | --- | --- | --- |
 | Geometry-bounded tail preallocation | Accepted | Large reproducible allocation reduction for small chunks; no ownership changes. |
 | Change default logical chunk rows | Rejected for now | Corrected throughput samples overlap. 256 rows uses fewer allocations/dictionaries than smaller chunks. |
-| Pool tail/page memory | Not justified yet | The immediate cause was excessive requested capacity. Sealed pages may outlive History through borrowed views, making recycling ownership-sensitive; pools can also retain cold memory. |
-| Recycle the private mutable tail across seals | Accepted | Only History reads its tail: sealed chunks and views hold compact copies. Reusing that storage removed about 85% of the bytes allocated by `BenchmarkHistoryBuild10Kx120`. Retention is bounded: at most 128K cells (a default chunk up to 512 columns), and cleared cells, so payload strings are not pinned. Style scratch maps are dropped above 1,024 entries. Sealed pages are never pooled. |
+| Pool tail/page memory across histories | Not justified yet | The immediate cause was excessive requested capacity. Sealed pages may outlive History through borrowed views, making recycling ownership-sensitive; pools can also retain cold memory. |
+| Recycle the private mutable tail across seals | Accepted | Only History reads its tail: sealed chunks and views hold compact copies. Reusing that storage removed about 85% of the bytes allocated by `BenchmarkHistoryBuild10Kx120`. Retention is bounded: at most 128K cells (a default chunk up to 512 columns), and cleared cells, so payload strings are not pinned. Style scratch maps are dropped above 1,024 entries. |
+| Reuse one evicted page | Accepted | A full history drops a page for each one it seals. `History` keeps the frame of the last evicted page and writes the next page into it. A page that a view or a snapshot has captured is never reused. The spare is one page of at most 128K cells (2 MiB) and 1,024 styles, without payloads: about 440 KiB at 110 columns and 1.2 MiB at 300. `CompressIdle` releases it. |
 | mmap/decommit | Not justified | Go GC already releases dropped page references; no measured syscall/RSS benefit supports platform-specific backing, finalization and failure paths. |
 | SIMD | Not justified | The measured work is semantic cell writes and dictionary lookup, not a demonstrated bulk transform suited to SIMD. Native copy/clear remains the baseline. |
 | Fixed physical page alignment | Rejected | No measured benefit. Chunk rows are logical grouping, not an OS page-size commitment. |
