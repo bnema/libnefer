@@ -116,3 +116,43 @@ func TestSteadyStateAllocs(t *testing.T) {
 		}
 	}
 }
+
+// TestPaneSteadyScanAllocs pins the 0-alloc budget of a warmed Pane scan.
+func TestPaneSteadyScanAllocs(t *testing.T) {
+	if testing.Short() || raceEnabled {
+		t.Skip("allocation counts need a non-race, non-short run")
+	}
+	rows, title, _ := gridFixture(t, "claude", "working-interrupt", 160)
+	argv := []string{"claude"}
+	var p Pane
+	now := time.Unix(0, 0)
+	scan := func() {
+		p.Output(now)
+		now = now.Add(OutputQuiet)
+		step := p.Scan(now)
+		for step.Need != NeedNothing {
+			switch step.Need {
+			case NeedForeground:
+				step = p.Foreground(2, 1)
+			case NeedProcess:
+				step = p.Process(argv, "")
+			case NeedScreen:
+				for _, row := range rows {
+					p.Rows().BeginRow()
+					for _, r := range row {
+						p.Rows().WriteCell(r, false)
+					}
+					p.Rows().EndRow()
+				}
+				step = p.Screen(title)
+			}
+		}
+	}
+	scan()
+	if p.State() != Working {
+		t.Fatalf("state %v, want working", p.State())
+	}
+	if allocs := testing.AllocsPerRun(50, scan); allocs != 0 {
+		t.Errorf("%v allocs per scan, want 0", allocs)
+	}
+}

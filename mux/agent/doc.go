@@ -2,11 +2,23 @@
 // process identity and its rendered screen text. It knows Claude Code, Codex,
 // opencode and zut.
 //
-// The package is pure: it performs no I/O, reads no clock, and holds no
-// locks. The caller identifies the foreground process ([Identify]), copies
-// the rows ending at the lowest non-blank grid row ([Window]) into an
-// [Extractor], classifies the text with [Classify], and feeds the resulting
-// [Signal] to a per-pane [Tracker] together with the current time. The
-// Tracker debounces weak idle signals and reports state transitions and the
-// next deadline at which it must be resolved again.
+// The package is pure: it performs no I/O, reads no clock, starts no
+// goroutine and holds no lock.
+//
+// [Pane] follows one pane. Tell it about output with [Pane.Output], call
+// [Pane.Scan] once [Pane.Deadline] is reached, and give what each [Step] asks
+// for: the foreground process group, the arguments of its leader, the rows of
+// the screen. A scan reports state transitions and completed turns in its
+// [Update]. Whether a completed turn was seen is the caller's business.
+//
+// A Deadline exists only after output, or while a decision is pending: an idle
+// hold or the startup grace. The lifetimes of an identification
+// ([AgentRecheck], [NoneRecheckFirst]) set no Deadline: the process is read
+// again by the first scan after they expire. A process that execs an agent
+// prints, which makes a scan due; if that scan comes while "no agent" is still
+// valid and nothing is printed afterwards, the agent is found at the next
+// output.
+//
+// The parts of a Pane can be used alone: [Identify], [Window], [Extractor],
+// [Classify] and [Tracker].
 package agent

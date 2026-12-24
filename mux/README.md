@@ -49,6 +49,11 @@ foreground process and the last 16 rows of the screen, which you give it: it
 starts nothing and reads no clock. An agent is working, blocked on the user, or
 idle, and a turn that lasted 2 s or more ends with `Done`.
 
+An `agent.Pane` follows one pane. Report its output, scan when `Deadline` is
+reached, and give what the scan asks for: the foreground process group, the
+arguments of its leader, the rows of the screen. A pane whose program is no
+agent has no deadline until it prints again. See the package example.
+
 ## Run a program
 
 ```go
