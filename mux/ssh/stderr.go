@@ -1,7 +1,6 @@
 package ssh
 
 import (
-	"bytes"
 	"strings"
 	"sync"
 	"unicode"
@@ -15,97 +14,161 @@ const (
 	diagnosticLimit = 512
 )
 
-// Stderr keeps the start of what a child process writes to standard error. It
-// is safe for concurrent use, so it can be read while the child still runs.
+// Stderr keeps the end of what a child process writes to standard error, which
+// is where ssh says why it failed. It removes terminal escapes and control
+// characters as they arrive; newlines and tabs stay. It is safe for concurrent
+// use, so it can be read while the child still runs. The zero value keeps
+// 4 KiB.
 type Stderr struct {
 	mu    sync.Mutex
-	buf   bytes.Buffer
 	limit int
+	// ring holds the last clean bytes. It is full once it has wrapped, and
+	// next is then both its start and its end.
+	ring []byte
+	next int
+	full bool
+
+	// Where the input stands, across calls to Write.
+	state escapeState
+	part  [utf8.UTFMax]byte // start of a rune
+	parts int
 }
+
+// escapeState is the position of the input in a terminal escape sequence.
+type escapeState uint8
+
+const (
+	inText   escapeState = iota
+	inEscape             // after ESC
+	inCSI                // ESC [ ... final byte in 0x40-0x7E
+	inOSC                // ESC ] ... BEL or ST (ESC \)
+	inOSCEnd             // after an ESC inside an OSC
+)
 
 // NewStderr returns a Stderr that keeps at most limit bytes. A limit of zero or
 // less means 4 KiB.
-func NewStderr(limit int) *Stderr {
-	if limit <= 0 {
-		limit = defaultStderrLimit
-	}
-	return &Stderr{limit: limit}
-}
+func NewStderr(limit int) *Stderr { return &Stderr{limit: limit} }
 
-// Write keeps what fits under the limit and drops the rest. It always reports
-// the whole of p as written, so the child is never blocked.
+// Write keeps the last bytes up to the limit. It always reports the whole of p
+// as written, so the child is never blocked.
 func (s *Stderr) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The buffer never exceeds the limit, so the room is never negative.
-	_, _ = s.buf.Write(p[:min(len(p), s.limit-s.buf.Len())])
+	if s.ring == nil {
+		limit := s.limit
+		if limit <= 0 {
+			limit = defaultStderrLimit
+		}
+		s.ring = make([]byte, limit)
+	}
+	for _, c := range p {
+		s.accept(c)
+	}
 	return len(p), nil
 }
 
-// String returns at most 512 bytes of the captured text, without terminal
-// escapes, control characters or surrounding space. Newlines and tabs stay.
+// accept takes one byte of the input.
+func (s *Stderr) accept(c byte) {
+	switch s.state {
+	case inText:
+		s.text(c)
+	case inEscape:
+		switch c {
+		case '[':
+			s.state = inCSI
+		case ']':
+			s.state = inOSC
+		default: // two-byte or unknown escape: drop ESC and this byte
+			s.state = inText
+		}
+	case inCSI:
+		if c >= 0x40 && c <= 0x7e {
+			s.state = inText
+		}
+	case inOSC, inOSCEnd:
+		switch {
+		case c == 0x07 || (s.state == inOSCEnd && c == '\\'):
+			s.state = inText
+		case c == 0x1b:
+			s.state = inOSCEnd
+		default:
+			s.state = inOSC
+		}
+	}
+}
+
+// text takes one byte outside of escape sequences and keeps each complete
+// printable rune.
+func (s *Stderr) text(c byte) {
+	if s.parts > 0 && !utf8.RuneStart(c) {
+		s.part[s.parts] = c
+		s.parts++
+	} else {
+		s.parts = 0 // an unfinished rune is dropped
+		if c == 0x1b {
+			s.state = inEscape
+			return
+		}
+		s.part[0] = c
+		s.parts = 1
+	}
+	if !utf8.FullRune(s.part[:s.parts]) {
+		return
+	}
+	r, size := utf8.DecodeRune(s.part[:s.parts])
+	s.parts = 0
+	if r == utf8.RuneError && size == 1 {
+		return
+	}
+	if unicode.IsPrint(r) || r == '\t' || r == '\n' {
+		for _, b := range s.part[:size] {
+			s.ring[s.next] = b
+			s.next++
+			if s.next == len(s.ring) {
+				s.next, s.full = 0, true
+			}
+		}
+	}
+}
+
+// kept returns all the text in the ring, from a whole rune. The caller holds mu.
+func (s *Stderr) kept() string {
+	if !s.full {
+		return string(s.ring[:s.next])
+	}
+	text := string(s.ring[s.next:]) + string(s.ring[:s.next])
+	return fromRune(text)
+}
+
+// fromRune skips the end of a rune that was cut.
+func fromRune(text string) string {
+	for text != "" && !utf8.RuneStart(text[0]) {
+		text = text[1:]
+	}
+	return text
+}
+
+// String returns the last 512 bytes of the kept text at most, without
+// surrounding space. A shortened text starts on a line when it can.
 func (s *Stderr) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return sanitize(s.buf.String())
+	text := strings.TrimSpace(s.kept())
+	if cut := len(text) - diagnosticLimit; cut > 0 {
+		// From the byte before the cut, to see a cut already on a line start.
+		if _, line, found := strings.Cut(text[cut-1:], "\n"); found {
+			text = line
+		} else {
+			text = fromRune(text[cut:])
+		}
+	}
+	return strings.TrimSpace(text)
 }
 
-// sanitize strips terminal escapes and control bytes and truncates the result
-// to diagnosticLimit.
-func sanitize(raw string) string {
-	var b strings.Builder
-	b.Grow(min(len(raw), diagnosticLimit))
-	for i := 0; i < len(raw); {
-		if raw[i] == 0x1b {
-			i = skipEscape(raw, i+1)
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(raw[i:])
-		if r == utf8.RuneError && size == 1 {
-			i++
-			continue
-		}
-		if unicode.IsPrint(r) || r == '\t' || r == '\n' {
-			if b.Len()+size > diagnosticLimit {
-				break
-			}
-			b.WriteRune(r)
-		}
-		i += size
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// skipEscape returns the index just past the terminal escape sequence whose
-// byte after ESC is at i.
-func skipEscape(s string, i int) int {
-	if i >= len(s) {
-		return i
-	}
-	switch s[i] {
-	case '[': // CSI: ESC [ ... final byte in 0x40-0x7E
-		i++
-		for i < len(s) {
-			ch := s[i]
-			i++
-			if ch >= 0x40 && ch <= 0x7e {
-				break
-			}
-		}
-		return i
-	case ']': // OSC: ESC ] ... BEL or ST (ESC \)
-		i++
-		for i < len(s) {
-			if s[i] == 0x07 {
-				return i + 1
-			}
-			if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '\\' {
-				return i + 2
-			}
-			i++
-		}
-		return i
-	default: // two-byte or unknown escape: drop ESC and the next byte
-		return i + 1
-	}
+// Failure is Classify of all the kept text, which can be more than String
+// returns.
+func (s *Stderr) Failure() Failure {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Classify(s.kept())
 }

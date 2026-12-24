@@ -14,8 +14,8 @@ func TestStderrBoundsAndSanitizes(t *testing.T) {
 	written, err := sink.Write(input)
 	require.NoError(t, err)
 	require.Equal(t, len(input), written)
-	require.LessOrEqual(t, sink.buf.Len(), 16)
-	require.Equal(t, "okz", sink.String()[:3])
+	require.Len(t, sink.ring, 16)
+	require.Equal(t, strings.Repeat("z", 16), sink.String())
 	require.NotContains(t, sink.String(), "\x1b")
 	require.NotContains(t, sink.String(), "\x00")
 	require.LessOrEqual(t, len(sink.String()), diagnosticLimit)
@@ -23,14 +23,14 @@ func TestStderrBoundsAndSanitizes(t *testing.T) {
 	written, err = sink.Write([]byte("more"))
 	require.NoError(t, err)
 	require.Equal(t, 4, written)
-	require.Equal(t, 16, sink.buf.Len())
+	require.Equal(t, strings.Repeat("z", 12)+"more", sink.String())
 }
 
 func TestStderrDefaultLimits(t *testing.T) {
 	sink := NewStderr(0)
 	_, err := sink.Write([]byte(strings.Repeat("A", 20000)))
 	require.NoError(t, err)
-	require.Equal(t, defaultStderrLimit, sink.buf.Len())
+	require.Len(t, sink.ring, defaultStderrLimit)
 	require.Equal(t, strings.Repeat("A", diagnosticLimit), sink.String())
 }
 
