@@ -88,15 +88,27 @@ func TestRejectedCommands(t *testing.T) {
 	}
 }
 
-func TestPNGControlsMustMatchTheFile(t *testing.T) {
+// The size of a PNG comes from the file; s and v are ignored, and do not get a
+// large file past a limit.
+func TestPNGSizeComesFromTheFile(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString(pngBytes(t, 2, 3))
-	s := NewSession(graphics.NewScene(graphics.Limits{}))
-	for _, keys := range []string{"s=3", "v=2"} {
-		if _, err := send(s, "a=t,f=100,"+keys, data); !errors.Is(err, ErrInvalidPNG) {
-			t.Errorf("%s: error = %v", keys, err)
+	for _, keys := range []string{"s=3", "v=2", "s=9,v=9"} {
+		scene := graphics.NewScene(graphics.Limits{})
+		mustSend(t, NewSession(scene), "a=t,f=100,"+keys, data)
+		asset := scene.Snapshot().Assets()[0]
+		if asset.Width() != 2 || asset.Height() != 3 {
+			t.Errorf("%s: size = %dx%d", keys, asset.Width(), asset.Height())
+		}
+		for _, limits := range []Limits{{MaxDimension: 2}, {MaxDecodedPixels: 5}, {MaxDecodedBytes: 23}} {
+			s := NewSession(graphics.NewScene(graphics.Limits{}), limits)
+			// Only the header is whole, so a limit checked after decoding
+			// would report a broken PNG instead.
+			cut := base64.StdEncoding.EncodeToString(pngBytes(t, 3, 3)[:33])
+			if _, err := send(s, "a=t,f=100,s=1,v=1", cut); !errors.Is(err, ErrPayloadTooLarge) {
+				t.Errorf("%#v: error = %v", limits, err)
+			}
 		}
 	}
-	mustSend(t, s, "a=t,f=100,s=2,v=3", data)
 }
 
 // A transfer may be cut into any number of chunks; only the final m=0 chunk

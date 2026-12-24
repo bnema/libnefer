@@ -641,9 +641,6 @@ func imageGeometry(data []byte, format Format, c Controls, limits Limits) (int64
 		if !ok || !bytesOK || pixels > limits.MaxDecodedPixels || decodedBytes > limits.MaxDecodedBytes {
 			return 0, 0, ErrPayloadTooLarge
 		}
-		if c.HasWidth && c.Width != uint64(config.Width) || c.HasHeight && c.Height != uint64(config.Height) {
-			return 0, 0, fmt.Errorf("%w: PNG dimensions do not match controls", ErrInvalidPNG)
-		}
 		// Decode, rather than only DecodeConfig, so malformed/truncated IDAT
 		// data and CRC failures are rejected by the standard library.
 		if _, err := png.Decode(bytes.NewReader(data)); err != nil {
