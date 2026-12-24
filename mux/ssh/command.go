@@ -1,6 +1,7 @@
 // Package ssh reaches a remote host through the OpenSSH client. It builds the
-// command line and reads what the client writes to standard error. Host keys,
-// authentication and proxies stay with the user's OpenSSH configuration.
+// command line, exchanges messages with the remote command over its standard
+// input and output, and reads what the client writes to standard error. Host
+// keys, authentication and proxies stay with the user's OpenSSH configuration.
 package ssh
 
 import (

@@ -14,7 +14,6 @@ func TestStderrBoundsAndSanitizes(t *testing.T) {
 	written, err := sink.Write(input)
 	require.NoError(t, err)
 	require.Equal(t, len(input), written)
-	require.True(t, sink.overflow)
 	require.LessOrEqual(t, sink.buf.Len(), 16)
 	require.Equal(t, "okz", sink.String()[:3])
 	require.NotContains(t, sink.String(), "\x1b")

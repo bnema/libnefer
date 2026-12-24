@@ -18,10 +18,9 @@ const (
 // Stderr keeps the start of what a child process writes to standard error. It
 // is safe for concurrent use, so it can be read while the child still runs.
 type Stderr struct {
-	mu       sync.Mutex
-	buf      bytes.Buffer
-	limit    int
-	overflow bool // some output was dropped
+	mu    sync.Mutex
+	buf   bytes.Buffer
+	limit int
 }
 
 // NewStderr returns a Stderr that keeps at most limit bytes. A limit of zero or
@@ -39,9 +38,7 @@ func (s *Stderr) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// The buffer never exceeds the limit, so the room is never negative.
-	kept := min(len(p), s.limit-s.buf.Len())
-	s.overflow = s.overflow || kept < len(p)
-	_, _ = s.buf.Write(p[:kept])
+	_, _ = s.buf.Write(p[:min(len(p), s.limit-s.buf.Len())])
 	return len(p), nil
 }
 
