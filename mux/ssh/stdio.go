@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"sync"
@@ -43,11 +44,11 @@ func stdinPumpFor(file *os.File) *stdinPump {
 }
 
 func (p *stdinPump) run(r io.Reader) {
+	buf := make([]byte, 32*1024)
 	for {
-		buf := make([]byte, 32*1024)
 		n, err := r.Read(buf)
 		if n > 0 {
-			p.chunks <- readResult{data: buf[:n]}
+			p.chunks <- readResult{data: bytes.Clone(buf[:n])}
 		}
 		if err != nil {
 			p.chunks <- readResult{err: err}

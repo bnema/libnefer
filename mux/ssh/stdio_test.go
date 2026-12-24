@@ -43,6 +43,24 @@ func TestStdinPumpClosedReaderConsumesNothing(t *testing.T) {
 	}
 }
 
+// A chunk holds what was read, not a whole read buffer.
+func TestAllocStdinPumpChunks(t *testing.T) {
+	r, w := io.Pipe()
+	pump := &stdinPump{chunks: make(chan readResult, 1)}
+	go pump.run(r)
+	go func() {
+		for _, text := range []string{"abc", "def"} {
+			_, _ = w.Write([]byte(text))
+		}
+		_ = w.Close()
+	}()
+	first, second := <-pump.chunks, <-pump.chunks
+	require.Equal(t, "abc", string(first.data), "the next read must not overwrite it")
+	require.Equal(t, "def", string(second.data))
+	require.LessOrEqual(t, cap(first.data), 64)
+	require.ErrorIs(t, (<-pump.chunks).err, io.EOF)
+}
+
 func TestStdinPumpReadsAcrossChunksAndReportsTheEnd(t *testing.T) {
 	r, w := io.Pipe()
 	pump := &stdinPump{chunks: make(chan readResult, 1)}
