@@ -70,10 +70,10 @@ type Options struct {
 	// one readiness line on standard output, then exits within 15 s and leaves
 	// the server running. Its standard input is empty.
 	Command ssh.Command
-	// Host is the ssh target, such as "user@host" or "ssh://user@host:port". Dial connects to this host
-	// when the address given in the readiness is absent or does not answer. It is
-	// resolved without the ssh configuration, so an alias defined there is not
-	// known.
+	// Host is the ssh target, such as "user@host" or "ssh://user@host:port". Dial
+	// connects to this host when the address given in the readiness is absent or
+	// does not answer. It is resolved without the ssh configuration, so an alias
+	// defined there is not known.
 	Host string
 	// QUIC must have the Protocol of the remote server.
 	QUIC quic.Config
@@ -89,9 +89,8 @@ type Options struct {
 //
 // The command has always ended when Dial returns. After a valid readiness line it
 // has 15 s to exit by itself, unless ctx ends first; the credentials would have
-// expired by then. It is killed otherwise.
-// Every failure is an *Error, except invalid options, which are refused before
-// anything starts.
+// expired by then. It is killed otherwise. Every failure is an *Error, except
+// invalid options, which are refused before anything starts.
 func Dial(ctx context.Context, o Options) (*quic.Conn, error) {
 	switch {
 	case o.Command.Path == "":

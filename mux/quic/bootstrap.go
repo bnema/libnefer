@@ -277,8 +277,7 @@ func hash(secret []byte) []byte {
 
 // Accept waits for the client and returns its connection. It then stops
 // listening. It fails with ErrExpired when the credentials expire, or with the
-// error of ctx. The credentials
-// work once: a second Accept can only fail.
+// error of ctx. The credentials work once: a second Accept can only fail.
 //
 // Up to four clients authenticate at the same time, each within 3 seconds. A
 // fifth one takes the place of the oldest after at most half a second. The first
