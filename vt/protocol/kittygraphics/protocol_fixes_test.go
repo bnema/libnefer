@@ -229,3 +229,41 @@ func TestRetransmissionKeepsImageNumber(t *testing.T) {
 		t.Fatalf("put after resending the older one = %q, %v", got, err)
 	}
 }
+
+// The byte limit, not the chunk count, decides how large an image may be.
+func TestFullHDImageInProtocolSizedChunks(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{})
+	s := NewSession(scene)
+	payload := rgba(1920 * 1080)
+	header := "a=T,i=1,f=32,s=1920,v=1080,"
+	for len(payload) > 4096 {
+		mustSend(t, s, header+"m=1", payload[:4096])
+		payload, header = payload[4096:], ""
+	}
+	mustSend(t, s, "m=0", payload)
+	if got := scene.Usage(); got.Assets != 1 || got.EncodedBytes != 1920*1080*4 {
+		t.Fatalf("usage = %#v", got)
+	}
+}
+
+// A pending transfer keeps its bytes and nothing per chunk, and a flood of
+// tiny chunks still ends.
+func TestTinyChunksKeepOnlyTheirBytes(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{}))
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1,m=1", "")
+	chunks := uint64(1)
+	for range 10000 {
+		mustSend(t, s, "m=1", "")
+		mustSend(t, s, "m=1", "A")
+		chunks += 2
+	}
+	if len(s.upload.payload) != 10000 || cap(s.upload.payload) > 20000 {
+		t.Fatalf("kept %d/%d bytes", len(s.upload.payload), cap(s.upload.payload))
+	}
+	for ; chunks < DefaultMaxChunks; chunks++ {
+		mustSend(t, s, "m=1", "")
+	}
+	if _, err := send(s, "m=1", ""); !errors.Is(err, ErrTooManyChunks) || s.upload != nil {
+		t.Fatalf("error = %v", err)
+	}
+}

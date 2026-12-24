@@ -38,7 +38,10 @@ const (
 	// decoding. The graphics scene applies its own encoded-byte budget too.
 	DefaultMaxPayloadBytes = uint64(24 << 20)
 	DefaultMaxUploadBytes  = uint64(16 << 20)
-	DefaultMaxChunks       = uint64(1024)
+	// DefaultMaxChunks is high enough that the byte limits decide the size of
+	// an image sent in chunks of 256 bytes or more; the protocol maximum is
+	// 4096. A chunk costs no memory beyond its payload.
+	DefaultMaxChunks       = uint64(1 << 16)
 	DefaultMaxPixels       = uint64(128 << 20)
 	DefaultMaxDecodedBytes = uint64(256 << 20)
 	DefaultMaxDimension    = uint64(1 << 20)
