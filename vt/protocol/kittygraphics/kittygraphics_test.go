@@ -444,7 +444,7 @@ func TestPlacementFailureEmitsStableProtocolError(t *testing.T) {
 	if !errors.Is(err, graphics.ErrInvalidPlacement) {
 		t.Fatalf("placement error = %v", err)
 	}
-	if got := result.Bytes(); string(got) != "\x1b_Gi=1;EINVAL\x1b\\" {
+	if got := result.Bytes(); string(got) != "\x1b_Gi=1,p=7;EINVAL\x1b\\" {
 		t.Fatalf("placement response = %q", got)
 	}
 	if len(result.Mutations) != 0 || scene.Usage().Placements != 0 {

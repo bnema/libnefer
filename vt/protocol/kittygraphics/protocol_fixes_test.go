@@ -130,3 +130,19 @@ func TestImageNumberFallsBackToOlderImage(t *testing.T) {
 		t.Fatal("put of a deleted image number succeeded")
 	}
 }
+
+// A response names the placement id when the command gave one.
+func TestResponseCarriesPlacementID(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{}))
+	mustSend(t, s, "a=t,i=99,f=32,s=1,v=1", rgba(1))
+	for _, tt := range []struct{ header, payload, want string }{
+		{"a=p,i=99,p=17", "", "\x1b_Gi=99,p=17;OK\x1b\\"},
+		{"a=p,i=99,p=18,x=5", "", "\x1b_Gi=99,p=18;EINVAL\x1b\\"},
+		{"a=p,i=99,p=0", "", "\x1b_Gi=99;OK\x1b\\"},
+		{"a=T,I=13,p=4,f=32,s=1,v=1", rgba(1), "\x1b_Gi=1,I=13,p=4;OK\x1b\\"},
+	} {
+		if got, _ := send(s, tt.header, tt.payload); got != tt.want {
+			t.Errorf("%s: response = %q, want %q", tt.header, got, tt.want)
+		}
+	}
+}

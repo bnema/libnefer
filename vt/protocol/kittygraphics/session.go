@@ -1234,13 +1234,17 @@ func responseRequested(c Controls) bool {
 }
 
 func makeControlResponse(c Controls, imageID uint64, code string) []byte {
-	if !c.HasImageNumber {
-		return MakeResponse(imageID, code)
-	}
 	if code == "" {
 		code = "OK"
 	}
-	return []byte(responsePrefix + "i=" + strconv.FormatUint(imageID, 10) + ",I=" + strconv.FormatUint(c.ImageNumber, 10) + ";" + code + responseSuffix)
+	keys := "i=" + strconv.FormatUint(imageID, 10)
+	if c.HasImageNumber {
+		keys += ",I=" + strconv.FormatUint(c.ImageNumber, 10)
+	}
+	if c.PlacementID != 0 {
+		keys += ",p=" + strconv.FormatUint(c.PlacementID, 10)
+	}
+	return []byte(responsePrefix + keys + ";" + code + responseSuffix)
 }
 
 func (s *Session) failure(c Controls, imageID uint64, err error) ([][]byte, *Mutation, error) {
