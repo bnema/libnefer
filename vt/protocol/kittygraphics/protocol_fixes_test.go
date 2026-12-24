@@ -146,3 +146,23 @@ func TestResponseCarriesPlacementID(t *testing.T) {
 		}
 	}
 }
+
+// A placement without p is separate from every placement with one, even when
+// its session-local id matches.
+func TestExplicitPlacementDoesNotReplaceUnnamedOne(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{})
+	s := NewSession(scene)
+	mustSend(t, s, "a=T,i=1,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=p,i=1,p=1", "")
+	if got := scene.Usage().Placements; got != 2 {
+		t.Fatalf("placements = %d, want 2", got)
+	}
+	mustSend(t, s, "a=d,d=i,i=1,p=1", "")
+	if got := scene.Usage().Placements; got != 1 {
+		t.Fatalf("placements after deleting p=1 = %d, want the unnamed one", got)
+	}
+	mustSend(t, s, "a=d,d=i,i=1,p=1", "")
+	if got := scene.Usage().Placements; got != 1 {
+		t.Fatalf("p=1 deleted the unnamed placement")
+	}
+}

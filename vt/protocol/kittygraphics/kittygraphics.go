@@ -407,7 +407,9 @@ func (s *Session) Image(imageID uint64) (graphics.AssetID, bool) {
 func (s *Session) Asset(imageID uint64) (graphics.AssetID, bool) { return s.Image(imageID) }
 
 // Placement returns the graphics placement mapped from one Kitty image and
-// placement-ID pair. Kitty placement IDs are scoped to their image ID.
+// placement-ID pair. Kitty placement IDs are scoped to their image ID. When no
+// client placement has that ID, it finds the placement without p= to which the
+// session gave it (see Mutation.PlacementID).
 func (s *Session) Placement(imageID, placementID uint64) (graphics.PlacementID, bool) {
 	if s == nil {
 		return graphics.PlacementID{}, false
@@ -415,6 +417,9 @@ func (s *Session) Placement(imageID, placementID uint64) (graphics.PlacementID, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id, ok := s.placements[placementKey{imageID: imageID, placementID: placementID}]
+	if !ok {
+		id, ok = s.placements[placementKey{imageID: imageID, placementID: placementID, implicit: true}]
+	}
 	return id, ok
 }
 

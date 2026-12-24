@@ -17,6 +17,9 @@ import (
 type placementKey struct {
 	imageID     uint64
 	placementID uint64
+	// implicit marks an id chosen by the session for a placement without p=.
+	// Such a placement is never addressed by a client's p=.
+	implicit bool
 }
 
 type placementOrigin struct {
@@ -915,14 +918,15 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		return nil, nil, err
 	}
 	placementID := c.PlacementID
-	if imageID == 0 || placementID == 0 {
+	implicit := imageID == 0 || placementID == 0
+	if implicit {
 		var ok bool
 		placementID, ok = s.takePlacementID(imageID)
 		if !ok {
 			return nil, nil, graphics.ErrIdentifierOverflow
 		}
 	}
-	key := placementKey{imageID: imageID, placementID: placementID}
+	key := placementKey{imageID: imageID, placementID: placementID, implicit: implicit}
 	if existing, ok := s.placements[key]; ok {
 		if err := s.scene.UpdatePlacement(existing, spec); err != nil {
 			return nil, nil, err
@@ -1175,7 +1179,9 @@ func (s *Session) takePlacementID(imageID uint64) (uint64, bool) {
 		} else {
 			s.nextPlacement++
 		}
-		if _, exists := s.placements[placementKey{imageID: imageID, placementID: id}]; !exists {
+		_, named := s.placements[placementKey{imageID: imageID, placementID: id}]
+		_, unnamed := s.placements[placementKey{imageID: imageID, placementID: id, implicit: true}]
+		if !named && !unnamed {
 			return id, true
 		}
 	}
