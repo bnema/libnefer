@@ -329,8 +329,34 @@ func (f Frame) Row(y int) []Cell {
 
 func (f Frame) WriteRow(y, x int, cells []Cell) int {
 	count := min(len(cells), f.Width-x)
-	for i := range count {
-		f.Set(x+i, y, cells[i])
+	if count <= 0 {
+		return count
+	}
+	start := f.offset(x, y)
+	row := f.page.cells[start : start+count]
+	for i := range row {
+		cell, stored := &cells[i], &row[i]
+		if stored.payloadID != 0 || !cell.Payload.Empty() {
+			f.Set(x+i, y, *cell)
+			continue
+		}
+		id := stored.styleID
+		if i > 0 && cell.Style == cells[i-1].Style {
+			// The cells of a run share the style of the first one.
+			if first := row[i-1].styleID; first != id {
+				f.page.styles[first].refs++
+				f.releaseStyle(id)
+				id = first
+			}
+		} else if f.page.styles[id].style != cell.Style {
+			id = f.internStyle(cell.Style)
+			f.releaseStyle(stored.styleID)
+		}
+		flags := uint8(0)
+		if cell.Continuation {
+			flags = continuationFlag
+		}
+		*stored = storedCell{rune: int32(cell.Rune), styleID: id, flags: flags}
 	}
 	return count
 }
