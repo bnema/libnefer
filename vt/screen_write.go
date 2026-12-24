@@ -62,6 +62,30 @@ func (s *Screen) relinkWrap(movedUp bool) {
 	}
 }
 
+// putASCII writes the printable ASCII that starts data and fits in the row, and
+// returns its length. It leaves to putPrintable what needs more than a copy:
+// a pending wrap, insert mode, line drawing and cells of wide characters.
+func (s *Screen) putASCII(data []byte) int {
+	if data[0] < 0x20 || data[0] >= 0x7f {
+		return 0
+	}
+	if s.Col >= s.frame.Width || s.Row >= s.frame.Height || s.insertMode || s.shiftOut || s.charsets[0] == '0' {
+		return 0
+	}
+	n := s.frame.WriteASCII(s.Col, s.Row, data, s.Style)
+	if n == 0 {
+		return 0
+	}
+	s.lastPrinted = rune(data[n-1])
+	s.buffer.content(s.Row, s.Col+n)
+	s.recordCells(s.Col, s.Row, n)
+	s.Col += n
+	if !s.autoWrapMode && s.Col >= s.frame.Width {
+		s.Col = s.frame.Width - 1
+	}
+	return n
+}
+
 func (s *Screen) putPrintable(r rune) {
 	w := renderer.RuneWidth(r)
 	// Skip combining marks and zero-width characters.

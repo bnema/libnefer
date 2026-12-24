@@ -268,6 +268,10 @@ func (s *Screen) Write(data []byte) {
 				continue
 			}
 		}
+		if n := s.putASCII(data); n > 0 {
+			data = data[n:]
+			continue
+		}
 		r, size := utf8.DecodeRune(data)
 		if r == utf8.RuneError && size == 1 {
 			if !utf8.FullRune(data) { // cut: the next Write brings the rest

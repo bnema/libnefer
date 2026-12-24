@@ -64,6 +64,23 @@ func (s *Screen) record(d renderer.Damage) {
 	s.damage = append(s.damage, d)
 }
 
+// recordCells records n cells written one after the other from (x, y), as n
+// calls of record do.
+func (s *Screen) recordCells(x, y, n int) {
+	// The first cell may start an entry and the second one may saturate the
+	// list. The others change nothing but the width of the last entry.
+	for i := range min(n, 2) {
+		s.record(renderer.Damage{Kind: renderer.DamageText, X: x + i, Y: y, Width: 1, Height: 1, Count: 1})
+	}
+	if n <= 2 {
+		return
+	}
+	s.damageGeneration += uint64(n - 2)
+	if !s.damageSaturated && !s.damageFullRedrawSticky {
+		s.damage[len(s.damage)-1].Width += n - 2
+	}
+}
+
 func (s *Screen) fullRedraw() {
 	s.damageGeneration++
 	s.damage = []renderer.Damage{renderer.FullRedraw()}

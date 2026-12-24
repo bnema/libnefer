@@ -335,6 +335,39 @@ func (f Frame) WriteRow(y, x int, cells []Cell) int {
 	return count
 }
 
+// WriteASCII writes the printable ASCII that starts text from (x, y) in one
+// style and returns its length. It stops at the end of the row and before a wide
+// character, which the caller has to take apart.
+func (f Frame) WriteASCII(x, y int, text []byte, style Style) int {
+	start := f.offset(x, y)
+	row := f.page.cells[start : start+f.Width-x]
+	n, limit := 0, min(len(row), len(text))
+	for n < limit && text[n] >= 0x20 && text[n] < 0x7f && row[n].flags&continuationFlag == 0 {
+		n++
+	}
+	if n < len(row) && row[n].flags&continuationFlag != 0 {
+		n-- // the left half of the pair
+	}
+	if n <= 0 {
+		return 0
+	}
+	id := f.internStyle(style)
+	slot := &f.page.styles[id]
+	slot.refs += uint32(n) // with the interned one, one too many until the end
+	for i := range row[:n] {
+		stored := &row[i]
+		f.releasePayload(stored.payloadID)
+		if stored.styleID == id {
+			slot.refs--
+		} else {
+			f.releaseStyle(stored.styleID)
+		}
+		*stored = storedCell{rune: int32(text[i]), styleID: id}
+	}
+	f.releaseStyle(id)
+	return n
+}
+
 func (f Frame) CopyRow(y, dst, src, count int) {
 	if count <= 0 || dst == src {
 		return
