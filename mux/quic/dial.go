@@ -31,7 +31,8 @@ type DialAttempt struct {
 }
 
 // DialError reports a failed dial with every address tried, in order. It never
-// contains a secret: it is built before authentication.
+// contains a secret, because it is built before authentication, nor text chosen
+// by the peer.
 type DialError struct {
 	Attempts []DialAttempt
 	// interrupted is the context error that ended the dial, if any.
@@ -189,7 +190,8 @@ func (d dialer) dial(ctx context.Context) (*Conn, error) {
 }
 
 // attempt connects to one address and opens the stream. A positive budget
-// bounds the connection. A failure releases everything.
+// bounds the connection. A failure releases everything, and its error holds no
+// text from the peer.
 func (d dialer) attempt(ctx context.Context, addr *net.UDPAddr, budget time.Duration) (*Conn, error) {
 	packetConn, err := listenUDPFor(addr)
 	if err != nil {
@@ -198,13 +200,13 @@ func (d dialer) attempt(ctx context.Context, addr *net.UDPAddr, budget time.Dura
 	conn, err := d.connect(ctx, packetConn, addr, budget)
 	if err != nil {
 		_ = packetConn.Close()
-		return nil, err
+		return nil, withoutPeerText(err)
 	}
 	stream, err := openStream(ctx, conn)
 	if err != nil {
 		_ = conn.CloseWithError(codeReset, "dial failed")
 		_ = packetConn.Close()
-		return nil, err
+		return nil, withoutPeerText(err)
 	}
 	return newConn(conn, stream, packetConn), nil
 }

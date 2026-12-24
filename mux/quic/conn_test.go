@@ -419,7 +419,7 @@ func TestQUICCloseIsTerminalOnBothSides(t *testing.T) {
 		_, err = client.Recv()
 		require.Equal(t, io.EOF, err, "a peer close must map to io.EOF")
 	}
-	require.ErrorIs(t, server.Send([]byte("late")), errNotConnected)
+	require.ErrorIs(t, server.Send([]byte("late")), frame.ErrClosed)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

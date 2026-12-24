@@ -13,10 +13,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	quicgo "github.com/quic-go/quic-go"
@@ -36,12 +38,16 @@ const (
 
 const streamCodeClosed quicgo.StreamErrorCode = 0
 
+// ErrLost reports a connection that neither side closed: the peer was silent
+// for too long, the network failed or QUIC itself did. The error also wraps the
+// cause.
+var ErrLost = errors.New("quic: connection lost")
+
 var (
-	errProtocol     = errors.New("quic: Config.Protocol is empty")
-	errServerName   = errors.New("quic: Config.ServerName is empty")
-	errTimeout      = errors.New("quic: negative timeout")
-	errNotConnected = errors.New("quic: connection is closed")
-	errFingerprint  = errors.New("quic: certificate fingerprint mismatch")
+	errProtocol    = errors.New("quic: Config.Protocol is empty")
+	errServerName  = errors.New("quic: Config.ServerName is empty")
+	errTimeout     = errors.New("quic: negative timeout")
+	errFingerprint = errors.New("quic: certificate fingerprint mismatch")
 )
 
 // Config describes one end of a connection. Both ends must use the same
@@ -147,6 +153,10 @@ type Conn struct {
 	stream *quicgo.Stream
 	framer *frame.Framer
 
+	recvMu sync.Mutex
+	reader messageReader // guarded by recvMu
+
+	closing   atomic.Bool // Close was called
 	closeOnce sync.Once
 	closeErr  error
 	// closed is closed once the QUIC connection has ended after Close.
@@ -157,7 +167,8 @@ type Conn struct {
 // local socket to close with the connection, or nil when a listener owns it.
 func newConn(conn *quicgo.Conn, stream *quicgo.Stream, packetConn net.PacketConn) *Conn {
 	c := &Conn{conn: conn, stream: stream, closed: make(chan struct{})}
-	c.framer = frame.NewFramer(stream, stream, c.cancelRead)
+	c.reader.stream = stream
+	c.framer = frame.NewFramer(&c.reader, stream, c.cancelRead)
 	guardSingleStream(conn)
 	if packetConn != nil {
 		go func() {
@@ -187,25 +198,61 @@ func guardSingleStream(conn *quicgo.Conn) {
 	}()
 }
 
+// messageReader reads the stream and knows whether a message has started.
+type messageReader struct {
+	stream  *quicgo.Stream
+	started bool
+}
+
+func (r *messageReader) Read(p []byte) (int, error) {
+	n, err := r.stream.Read(p)
+	r.started = r.started || n > 0
+	return n, err
+}
+
 // Send writes one message and returns once it is handed to QUIC, which does not
-// mean that the peer has received it. An empty message is refused with
-// frame.ErrZeroLength, and one above frame.AbsoluteLimit with
-// frame.ErrTooLarge.
+// mean that the peer has received it: an application that must know needs an
+// answer from the peer.
+//
+// An empty message is refused with frame.ErrZeroLength, and one above
+// frame.AbsoluteLimit with frame.ErrTooLarge. Send returns frame.ErrClosed after
+// Close, io.EOF once the peer has closed the connection, and ErrLost if the
+// connection was lost.
 func (c *Conn) Send(message []byte) error {
-	return mapError(c.framer.Send(message))
+	err := mapError(c.framer.Send(message))
+	if err == io.EOF && c.closing.Load() {
+		return frame.ErrClosed
+	}
+	return err
 }
 
 // Recv waits for the next message. The caller owns the returned slice. Recv
-// returns io.EOF once either side has closed the connection.
+// returns io.EOF after Close, and once the peer has closed the connection
+// between two messages. It returns io.ErrUnexpectedEOF if the peer closed it
+// inside a message, and ErrLost if the connection was lost.
 func (c *Conn) Recv() ([]byte, error) {
-	return recvSkippingProbes(c.framer.Recv)
+	return c.recv(c.framer.Recv)
 }
 
 // RecvBounded is Recv with a size limit. A longer message is refused with
 // frame.ErrTooLarge before any memory is allocated for it; the connection is
 // then unusable, because the message stays unread.
 func (c *Conn) RecvBounded(limit uint64) ([]byte, error) {
-	return recvSkippingProbes(func() ([]byte, error) { return c.framer.RecvBounded(limit) })
+	return c.recv(func() ([]byte, error) { return c.framer.RecvBounded(limit) })
+}
+
+func (c *Conn) recv(read func() ([]byte, error)) ([]byte, error) {
+	c.recvMu.Lock()
+	defer c.recvMu.Unlock()
+	message, err := recvSkippingProbes(func() ([]byte, error) {
+		c.reader.started = false
+		return read()
+	})
+	err = mapError(err)
+	if err == io.EOF && c.reader.started && !c.closing.Load() {
+		err = io.ErrUnexpectedEOF
+	}
+	return message, err
 }
 
 // recvSkippingProbes reads one message and skips at most maxSkippedProbes dial
@@ -216,10 +263,7 @@ func recvSkippingProbes(read func() ([]byte, error)) ([]byte, error) {
 		if errors.Is(err, frame.ErrZeroLength) && skipped < maxSkippedProbes {
 			continue
 		}
-		if err != nil {
-			return nil, mapError(err)
-		}
-		return message, nil
+		return message, err
 	}
 }
 
@@ -227,11 +271,16 @@ func recvSkippingProbes(read func() ([]byte, error)) ([]byte, error) {
 // the last message can still be transmitted.
 const gracefulCloseWindow = time.Second
 
-// Close ends the connection and unblocks Send and Recv. Messages already sent
-// are still transmitted in the background for up to one second: a process about
-// to exit calls WaitClosed after Close to not lose them.
+// Close ends the connection and unblocks Send and Recv. It usually returns at
+// once, but can take about one second when a Send is blocked because the peer
+// does not read.
+//
+// Messages already sent are still transmitted in the background for up to one
+// second: a process about to exit calls WaitClosed after Close, or they are
+// lost.
 func (c *Conn) Close() error {
 	c.closeOnce.Do(func() {
+		c.closing.Store(true)
 		// This starts first: when the peer no longer reads, only the end of the
 		// connection unblocks the writer that framer.Close waits for.
 		go c.closeAfterWindow()
@@ -265,7 +314,8 @@ func (c *Conn) closeAfterWindow() {
 
 // WaitClosed waits until the QUIC connection has ended after Close, at most
 // about one second later. It returns the error of ctx if ctx ends first, which
-// always happens when Close is not called.
+// always happens when Close is not called. A nil error does not mean that the
+// peer has read the last messages.
 func (c *Conn) WaitClosed(ctx context.Context) error {
 	select {
 	case <-c.closed:
@@ -283,18 +333,37 @@ func (c *Conn) cancelRead() error {
 }
 
 // mapError turns the end of the connection or stream by either side into
-// io.EOF.
+// io.EOF, and any other failure of the connection into ErrLost.
 func mapError(err error) error {
-	if err == nil {
+	switch {
+	case err == nil:
 		return nil
-	}
-	if errors.Is(err, frame.ErrClosed) {
-		return errNotConnected
+	case errors.Is(err, frame.ErrClosed), errors.Is(err, frame.ErrTooLarge), errors.Is(err, frame.ErrZeroLength),
+		err == io.EOF, err == io.ErrUnexpectedEOF:
+		return err
 	}
 	var appErr *quicgo.ApplicationError
 	var streamErr *quicgo.StreamError
 	if errors.As(err, &appErr) || errors.As(err, &streamErr) {
 		return io.EOF
+	}
+	return fmt.Errorf("%w: %w", ErrLost, withoutPeerText(err))
+}
+
+// withoutPeerText drops the message that the peer chose from a QUIC error, and
+// keeps its code: the message can hold anything, terminal escapes included.
+func withoutPeerText(err error) error {
+	var appErr *quicgo.ApplicationError
+	if errors.As(err, &appErr) && appErr.Remote {
+		clean := *appErr
+		clean.ErrorMessage = ""
+		return &clean
+	}
+	var transportErr *quicgo.TransportError
+	if errors.As(err, &transportErr) && transportErr.Remote {
+		clean := *transportErr
+		clean.ErrorMessage = ""
+		return &clean
 	}
 	return err
 }

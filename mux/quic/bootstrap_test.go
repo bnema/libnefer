@@ -273,7 +273,7 @@ func TestAcceptRefusesExpiredCredential(t *testing.T) {
 
 	conn, err := server.Accept(ctx)
 	require.Nil(t, conn)
-	require.ErrorIs(t, err, errExpired)
+	require.ErrorIs(t, err, ErrExpired)
 }
 
 // TestAuthenticatedConnectionRejectsExtraStream proves the one-stream guard
@@ -807,7 +807,7 @@ func TestBootstrapConsumeIsExpiryGuardedAndAtomic(t *testing.T) {
 	// raced the credential lifetime can never authenticate after expiry.
 	server.consumed = false
 	server.expires = time.Now().Add(-time.Millisecond)
-	require.ErrorIs(t, server.consume(record), errExpired)
+	require.ErrorIs(t, server.consume(record), ErrExpired)
 	require.False(t, server.consumed)
 }
 
@@ -915,7 +915,7 @@ func TestReadReadiness(t *testing.T) {
 
 	for _, input := range []string{"", string(line), strings.Repeat("x", maxReadinessSize+1) + "\n", string(line[1:]) + "\n"} {
 		_, err := ReadReadiness(context.Background(), strings.NewReader(input))
-		require.ErrorIs(t, err, errMalformed)
+		require.ErrorIs(t, err, ErrMalformed)
 		require.NotContains(t, err.Error(), readiness.Token)
 	}
 

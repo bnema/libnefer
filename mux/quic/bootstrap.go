@@ -38,9 +38,12 @@ const (
 )
 
 var (
+	// ErrMalformed reports a Readiness that cannot be read or used.
+	ErrMalformed = errors.New("quic: malformed readiness")
+	// ErrExpired reports credentials used after their life.
+	ErrExpired = errors.New("quic: credentials expired")
+
 	errNilServer = errors.New("quic: nil server")
-	errMalformed = errors.New("quic: malformed readiness")
-	errExpired   = errors.New("quic: credentials expired")
 	errConsumed  = errors.New("quic: credentials already used")
 	errAuth      = errors.New("quic: authentication failed")
 )
@@ -90,7 +93,7 @@ func EncodeReadiness(r Readiness) ([]byte, error) {
 		return nil, err
 	}
 	if len(line) > maxReadinessSize {
-		return nil, errMalformed
+		return nil, ErrMalformed
 	}
 	return line, nil
 }
@@ -98,18 +101,19 @@ func EncodeReadiness(r Readiness) ([]byte, error) {
 // ParseReadiness decodes and checks a line made by EncodeReadiness. An unusable
 // SSHAddress is cleared, not refused. The expiry is checked with a tolerance of
 // five minutes, because the two clocks can differ: the server applies the exact
-// limit. Errors never contain the credentials.
+// limit. The error is ErrMalformed or ErrExpired, and never contains the
+// credentials.
 func ParseReadiness(line []byte) (Readiness, error) {
 	line = bytes.TrimSpace(line)
 	if len(line) > maxReadinessSize {
-		return Readiness{}, errMalformed
+		return Readiness{}, ErrMalformed
 	}
 	var r Readiness
 	if err := json.Unmarshal(line, &r); err != nil {
-		return Readiness{}, errMalformed // the cause could quote the line
+		return Readiness{}, ErrMalformed // the cause could quote the line
 	}
 	if r.Version != readinessVersion || r.Port <= 0 || r.Port > 65535 {
-		return Readiness{}, errMalformed
+		return Readiness{}, ErrMalformed
 	}
 	record, _, err := r.decode()
 	if err != nil {
@@ -118,7 +122,7 @@ func ParseReadiness(line []byte) (Readiness, error) {
 	record.erase()
 	now, expires := time.Now(), time.Unix(r.ExpiresAt, 0)
 	if !expires.After(now.Add(-maxClockSkew)) || expires.After(now.Add(credentialLifetime+maxClockSkew)) {
-		return Readiness{}, errExpired
+		return Readiness{}, ErrExpired
 	}
 	r.SSHAddress = NormalizeSSHAddress(r.SSHAddress)
 	return r, nil
@@ -134,7 +138,7 @@ func (r Readiness) decode() (authRecord, []byte, error) {
 	if tokenErr != nil || nonceErr != nil || pinErr != nil ||
 		len(token) != tokenSize || len(nonce) != nonceSize || len(pin) != sha256.Size {
 		record.erase()
-		return authRecord{}, nil, errMalformed
+		return authRecord{}, nil, ErrMalformed
 	}
 	return record, pin, nil
 }
@@ -147,7 +151,7 @@ func ReadReadiness(ctx context.Context, r io.Reader) (Readiness, error) {
 	go func() { lines <- readLine(r) }()
 	select {
 	case <-ctx.Done():
-		return Readiness{}, fmt.Errorf("%w: %w", errMalformed, ctx.Err())
+		return Readiness{}, fmt.Errorf("%w: %w", ErrMalformed, ctx.Err())
 	case line := <-lines:
 		return ParseReadiness(line)
 	}
@@ -259,7 +263,8 @@ func hash(secret []byte) []byte {
 }
 
 // Accept waits for the client and returns its connection. It then stops
-// listening. It fails when the credentials expire or ctx ends. The credentials
+// listening. It fails with ErrExpired when the credentials expire, or with the
+// error of ctx. The credentials
 // work once: a second Accept can only fail.
 //
 // Up to four clients authenticate at the same time, each within 3 seconds. A
@@ -300,7 +305,7 @@ func (s *Server) acceptError(ctx context.Context, err error) error {
 	case s.consumed:
 		return errConsumed
 	case !time.Now().Before(s.expires):
-		return errExpired
+		return ErrExpired
 	}
 	return err
 }
@@ -331,7 +336,7 @@ func (s *Server) consume(record authRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !time.Now().Before(s.expires) {
-		return errExpired
+		return ErrExpired
 	}
 	if s.consumed {
 		return errConsumed
