@@ -592,8 +592,14 @@ func TestRealtimePublishedFinalAtGraceBoundary(t *testing.T) {
 	done := make(chan struct{})
 	close(done)
 	grace := make(chan time.Time, 1)
-	grace <- time.Time{}
-	require.True(t, realtimeResultReady(t.Context(), done, grace))
+	for range 64 { // the select picks at random: take both orders
+		grace <- time.Time{}
+		require.True(t, realtimeResultReady(t.Context(), done, grace))
+		select {
+		case <-grace:
+		default:
+		}
+	}
 }
 
 func TestStreamUpgradeFailureIsHTTPError(t *testing.T) {
