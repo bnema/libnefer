@@ -311,6 +311,30 @@ func TestListerDestroysHandlesThatArriveAfterClose(t *testing.T) {
 	requireQuiet(t, l)
 }
 
+// An idle client dispatches only when Wake fires: the cleanup must fire it, or
+// the list would stay until some unrelated event.
+func TestListerCleanupWakesTheOwner(t *testing.T) {
+	c, srv, l, list := connectLister(t)
+	peer := newListPeer(srv, false)
+	settleClosed(t, c)
+	select { // a signal left by the setup
+	case <-c.Wake():
+	default:
+	}
+
+	require.NoError(t, l.Close())
+	peer.finished(list.id) // after Close: during it, Close itself destroys the list
+	select {
+	case <-c.Wake():
+	case <-time.After(10 * time.Second):
+		t.Fatal("finished did not wake the owner")
+	}
+	require.NoError(t, c.Dispatch(nil))
+	require.NoError(t, c.Roundtrip())
+
+	require.Equal(t, []string{"stop", "destroy"}, peer.of(list.id))
+}
+
 // The compositor may finish a list by itself, before Close.
 func TestListerFinishedBeforeClose(t *testing.T) {
 	c, srv, l, list := connectLister(t)

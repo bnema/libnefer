@@ -113,7 +113,7 @@ use(frame.Pix, frame.Width, frame.Height, frame.Stride, frame.Format)
 | Error | Meaning |
 |---|---|
 | `ErrUnsupported` | A required global is missing (also matches `*wayland.CapabilityError`), or the compositor offers no `argb8888`/`xrgb8888` shm format. |
-| `ErrDenied` | The compositor refused: the session was stopped before constraints while the source is available, or the frame failed for an unknown reason, or after two `buffer_constraints` failures. |
+| `ErrDenied` | The compositor refused: while the source is available, the session was stopped before constraints or the frame failed for an unknown reason; or the frame failed twice with `buffer_constraints`. |
 | `ErrGone` | The toplevel or output is unavailable, including when removal stops a session or frame. No capture request is sent for an unknown source. |
 | `ErrStopped` | The capture session was stopped while the source is still available. |
 | `wayland.ErrClosed` | The capturer is closed. |
