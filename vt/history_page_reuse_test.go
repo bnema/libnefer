@@ -166,6 +166,22 @@ func TestReusedPagesAreNeverShared(t *testing.T) {
 			}
 		})
 	}
+	// The tail page of a view has fewer rows than a chunk. It comes back only for
+	// a page of the same size, such as a later tail.
+	t.Run("View whose short tail becomes a page", func(t *testing.T) {
+		h := NewHistory(HistoryConfig{MaxRows: 8, ChunkRows: 4})
+		appendCountingReuse(t, h, 1, 3)
+		v := h.View()
+		before := viewContent(t, v)
+		require.NoError(t, h.SetLimits(HistoryConfig{MaxRows: 8, ChunkRows: 2}))
+		require.Same(t, v.Chunk(0), h.chunks[0], "the page of the view enters the history")
+		require.NoError(t, h.SetLimits(HistoryConfig{MaxRows: 8, ChunkRows: 4}))
+		for i := 3; i < 15; i++ {
+			appendCountingReuse(t, h, i, i+1)
+			h.tailViewChunks()
+		}
+		require.Equal(t, before, viewContent(t, v))
+	})
 }
 
 func historyRowCanonical(row []renderer.Cell) []renderer.Cell {
