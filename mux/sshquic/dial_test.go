@@ -243,7 +243,7 @@ while true; do flood; done
 	err := <-done
 	dialErr := requireDialError(t, err, StageBootstrap, "read bootstrap readiness", quic.Readiness{})
 	require.NotContains(t, err.Error(), "flood", "standard error must never reach the error text")
-	require.Contains(t, dialErr.Stderr, "flood-0red-noise")
+	require.Contains(t, dialErr.Stderr, "red-noise")
 	require.LessOrEqual(t, len(dialErr.Stderr), 512)
 	for _, r := range dialErr.Stderr {
 		require.False(t, unicode.IsControl(r) && r != '\t' && r != '\n', "control character %q", r)
@@ -258,10 +258,28 @@ func TestDialHelperFailsWithoutReadiness(t *testing.T) {
 			_, err := Dial(context.Background(), Options{Command: helper.command, Host: "127.0.0.1", QUIC: dialTestConfig})
 			dialErr := requireDialError(t, err, StageBootstrap, "read bootstrap readiness", quic.Readiness{})
 			require.Equal(t, "u@h: Permission denied (publickey).", dialErr.Stderr)
-			require.Equal(t, ssh.FailureAuthentication, ssh.Classify(dialErr.Stderr))
+			require.Equal(t, ssh.FailureAuthentication, dialErr.Failure)
 			require.NotContains(t, err.Error(), "Permission")
 			helper.requireGone(t)
 		})
+	}
+}
+
+// The cause is found even when the text that follows pushes it out of Stderr.
+func TestDialClassifiesMoreThanStderr(t *testing.T) {
+	_, readiness := dialTestServer(t)
+	for action, script := range map[string]string{
+		"read bootstrap readiness": "exit 255",
+		"reap bootstrap":           "ready; exit 255",
+	} {
+		helper := newDialHelper(t, dialTestLine(t, readiness), `
+echo 'Host key verification failed.' >&2
+i=0; while [ $i -lt 100 ]; do echo "noise line $i" >&2; i=$((i+1)); done
+`+script)
+		_, err := Dial(context.Background(), Options{Command: helper.command, Host: "127.0.0.1", QUIC: dialTestConfig})
+		dialErr := requireDialError(t, err, StageBootstrap, action, readiness)
+		require.NotContains(t, dialErr.Stderr, "Host key")
+		require.Equal(t, ssh.FailureTrust, dialErr.Failure)
 	}
 }
 

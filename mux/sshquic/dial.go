@@ -43,10 +43,13 @@ type Error struct {
 	Stage Stage
 	// Action is the step that failed, such as "read bootstrap readiness".
 	Action string
-	// Stderr is the start of what the command wrote to standard error, without
+	// Stderr is the end of what the command wrote to standard error, without
 	// control characters. It is set only when the command gave no valid
-	// readiness or failed after giving it. ssh.Classify can read it.
+	// readiness or failed after giving it.
 	Stderr string
+	// Failure is the cause that ssh gave, set when Stderr is. It is found in more
+	// text than Stderr holds.
+	Failure ssh.Failure
 	// Err is the cause. It wraps a *quic.DialError when no address answered, and
 	// an *exec.ExitError when the command failed after giving its readiness. It
 	// never matches ssh.ErrExit.
@@ -123,7 +126,7 @@ func bootstrap(ctx context.Context, o Options) (quic.Readiness, error) {
 		if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
 			err = fmt.Errorf("%w: %w", ctxErr, err)
 		}
-		return quic.Readiness{}, &Error{Stage: StageBootstrap, Action: action, Stderr: stderr.String(), Err: err}
+		return quic.Readiness{}, &Error{Stage: StageBootstrap, Action: action, Stderr: stderr.String(), Failure: stderr.Failure(), Err: err}
 	}
 
 	stdout, err := cmd.StdoutPipe()
