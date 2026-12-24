@@ -232,7 +232,7 @@ func TestScreenOrdinaryTextPathDoesNotAllocateGraphicsState(t *testing.T) {
 
 func TestScreenKittyDiscardRetainsTerminatorFraming(t *testing.T) {
 	screen := NewScreen(16, 2)
-	screen.kittyDiscard = true
+	screen.discard = 'G'
 	screen.Write([]byte("discarded body"))
 	screen.Write([]byte("\x1b"))
 	screen.Write([]byte("\\after"))

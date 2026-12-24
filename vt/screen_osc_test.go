@@ -407,17 +407,19 @@ func TestOSCSequences(t *testing.T) {
 			},
 		},
 		{
-			name: "unterminated OSC sequence is bounded and dropped",
+			name: "oversized OSC sequence is bounded and dropped up to its end",
 			run: func(t *testing.T) {
 				s := NewScreen(20, 2)
 				payload := strings.Repeat("x", maxEscapeBufferLen+1)
 				s.Write([]byte("\x1b]0;" + payload))
-				s.Write([]byte("OK"))
+				s.Write([]byte("more"))
+				assertCell(t, s, 0, 0, ' ')
+				s.Write([]byte("\aOK"))
 
 				assertCell(t, s, 0, 0, 'O')
 				assertCell(t, s, 1, 0, 'K')
 				if len(s.escapeBuf) != 0 {
-					t.Fatalf("escapeBuf length = %d, want 0 after overlong unterminated OSC", len(s.escapeBuf))
+					t.Fatalf("escapeBuf length = %d, want 0 after overlong OSC", len(s.escapeBuf))
 				}
 			},
 		},

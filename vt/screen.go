@@ -79,8 +79,8 @@ type Screen struct {
 	escapeBuf              []byte
 	combineBuf             []byte
 	evictScratch           []renderer.Cell
-	kittyDiscard           bool
-	kittyDiscardEscaped    bool
+	discard                byte // kind of the oversized sequence being ignored, or 0; see startDiscard
+	discardEscaped         bool // its last byte was ESC
 	kittyPendingDisplay    *kittygraphics.Controls
 	csiScratch             []int
 	sgrScratch             []int
@@ -183,7 +183,7 @@ func (s *Screen) LineBounds() []LineBound {
 // Write applies program output. An escape sequence or a character that data ends
 // in the middle of waits for the next Write. Snapshots and transcripts do not
 // have it. A resize drops the sequence, which may depend on the old size, and
-// keeps the character.
+// keeps the character. A sequence that is too long is ignored up to its end.
 func (s *Screen) Write(data []byte) {
 	if len(s.escapeBuf) == 0 {
 		s.trimEscapeBuffers()
@@ -226,18 +226,17 @@ func (s *Screen) Write(data []byte) {
 			s.escapeBuf = s.escapeBuf[:0]
 		}
 	}
-	if s.kittyDiscard {
-		s.lastPrinted = 0
-		consumed := s.consumeKittyDiscard(data)
-		data = data[consumed:]
-		if s.kittyDiscard {
-			return
-		}
+	if s.discard != 0 {
+		data = data[s.consumeDiscard(data):]
 	}
 
 	for len(data) > 0 {
 		if data[0] == 0x1b {
-			consumed, partial := s.consumeEscape(data)
+			limit := maxEscapeBufferLen
+			if isKittyEscapePrefix(data) {
+				limit = maxKittyEscapeBufferLen
+			}
+			consumed, partial := s.consumeEscape(data[:min(len(data), limit)])
 			if consumed > 0 {
 				// A completed sequence (including REP itself) ends REP eligibility.
 				s.lastPrinted = 0
@@ -248,18 +247,18 @@ func (s *Screen) Write(data []byte) {
 				if len(data) > 1 && data[1] != '[' {
 					s.lastPrinted = 0 // it cannot become REP
 				}
-				limit := maxEscapeBufferLen
-				if isKittyEscapePrefix(data) {
-					limit = maxKittyEscapeBufferLen
-				}
 				if len(data) <= limit {
 					s.escapeBuf = append(s.escapeBuf[:0], data...)
-				} else if isKittyEscapePrefix(data) {
-					s.abortKittyPendingDisplay()
-					s.kittyDiscard = true
-					s.kittyDiscardEscaped = data[len(data)-1] == 0x1b
+					return
 				}
-				return
+				kind := data[1]
+				if isKittyEscapePrefix(data) {
+					kind = 'G'
+				}
+				s.startDiscard(kind, data[limit-1])
+				data = data[limit:]
+				data = data[s.consumeDiscard(data):]
+				continue
 			}
 		}
 		r, size := utf8.DecodeRune(data)
@@ -308,8 +307,7 @@ func (s *Screen) dropEscape() {
 	if len(s.escapeBuf) > 0 && s.escapeBuf[0] == 0x1b {
 		s.escapeBuf = s.escapeBuf[:0]
 	}
-	s.kittyDiscard = false
-	s.kittyDiscardEscaped = false
+	s.discard, s.discardEscaped = 0, false
 }
 
 // trimEscapeBuffers drops oversized idle escape scratch buffers.
@@ -363,16 +361,14 @@ func (s *Screen) continueKittyEscape(prefix, data []byte) []byte {
 		s.escapeBuf = append(prefix, data...)
 		return nil
 	}
-	s.abortKittyPendingDisplay()
-	s.kittyDiscard = true
-	escaped := len(prefix) != 0 && prefix[len(prefix)-1] == 0x1b
+	last := prefix[len(prefix)-1]
 	if remaining > 0 {
-		escaped = data[remaining-1] == 0x1b
+		last = data[remaining-1]
 	}
-	s.kittyDiscardEscaped = escaped
+	s.startDiscard('G', last)
 	s.recycleEscapeBuf(prefix)
 	tail := data[remaining:]
-	return tail[s.consumeKittyDiscard(tail):]
+	return tail[s.consumeDiscard(tail):]
 }
 
 // finishKittyEscape dispatches prefix+terminated, or aborts when the framed
@@ -388,26 +384,34 @@ func (s *Screen) finishKittyEscape(prefix, terminated []byte) {
 	s.recycleEscapeBuf(apc)
 }
 
-func (s *Screen) consumeKittyDiscard(data []byte) int {
+// startDiscard ignores the rest of a sequence that reached its limit. kind is its
+// second byte, or 'G' for a Kitty command, and last its last byte so far.
+func (s *Screen) startDiscard(kind, last byte) {
+	if kind == 'G' {
+		s.abortKittyPendingDisplay()
+	}
+	s.discard, s.discardEscaped = kind, last == 0x1b
+	s.lastPrinted = 0
+}
+
+// consumeDiscard returns how much of data belongs to the ignored sequence. It
+// ends where the consume function of its kind would end it.
+func (s *Screen) consumeDiscard(data []byte) int {
 	for i, b := range data {
-		if s.kittyDiscardEscaped {
-			s.kittyDiscardEscaped = false
-			if b == '\\' {
-				s.kittyDiscard = false
-				return i + 1
-			}
+		var end bool
+		switch s.discard {
+		case '[':
+			end = b >= '@' && b <= '~'
+		case ']':
+			end = b == 0x07
+		case 'G':
+			end = b == 0x9c
 		}
-		if b == 0x9c {
-			s.kittyDiscard = false
+		if end || s.discardEscaped && b == '\\' {
+			s.discard, s.discardEscaped = 0, false
 			return i + 1
 		}
-		if b == 0x1b {
-			if i+1 < len(data) && data[i+1] == '\\' {
-				s.kittyDiscard = false
-				return i + 2
-			}
-			s.kittyDiscardEscaped = true
-		}
+		s.discardEscaped = b == 0x1b
 	}
 	return len(data)
 }
@@ -492,19 +496,11 @@ func (s *Screen) consumeKittyGraphics(data []byte) (consumed int, partial bool) 
 		switch data[i] {
 		case 0x9c: // C1 string terminator.
 			end := i + 1
-			if end > maxKittyEscapeBufferLen {
-				s.abortKittyPendingDisplay()
-				return end, false
-			}
 			s.dispatchKittyGraphics(data[:end])
 			return end, false
 		case 0x1b:
 			if i+1 < len(data) && data[i+1] == '\\' {
 				end := i + 2
-				if end > maxKittyEscapeBufferLen {
-					s.abortKittyPendingDisplay()
-					return end, false
-				}
 				s.dispatchKittyGraphics(data[:end])
 				return end, false
 			}

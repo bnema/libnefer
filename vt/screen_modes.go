@@ -106,8 +106,7 @@ func (s *Screen) reset() {
 	s.Row, s.Col = 0, 0
 	s.Style = renderer.DefaultStyle()
 	s.escapeBuf = s.escapeBuf[:0]
-	s.kittyDiscard = false
-	s.kittyDiscardEscaped = false
+	s.discard, s.discardEscaped = 0, false
 	s.kittyPendingDisplay = nil
 	s.savedCursor = cursorState{}
 	s.alternate = nil

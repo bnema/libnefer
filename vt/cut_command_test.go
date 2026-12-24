@@ -15,16 +15,20 @@ import (
 )
 
 // commandState writes parts to a new screen, and returns what they did,
-// graphics and replies included. The second state shows what is left of an
+// graphics, replies and callbacks included. The second state shows what is left of an
 // unfinished sequence: a resize drops it, then REP and text follow.
 func commandState(parts ...[]byte) (before, after screenState) {
 	s := smallScreen()
 	s.SetGeometry(vt.Geometry{Cols: 9, Rows: 3, PixelWidth: 90, PixelHeight: 60})
-	var replies []string
-	s.OnResponse = func(b []byte) { replies = append(replies, string(b)) }
+	var calls []string
+	s.OnResponse = func(b []byte) { calls = append(calls, "reply "+string(b)) }
+	s.OnClipboard = func(b64 string) { calls = append(calls, fmt.Sprintf("clipboard %d %.9s", len(b64), b64)) }
+	s.OnNotify = func(title, body string) { calls = append(calls, fmt.Sprintf("notify %d %d", len(title), len(body))) }
+	s.OnProgress = func(errored bool) { calls = append(calls, fmt.Sprintf("progress %t", errored)) }
+	s.OnBell = func() { calls = append(calls, "bell") }
 	state := func() screenState {
 		state := stateOf(s)
-		state.screen += fmt.Sprintf(" replies=%q", replies)
+		state.screen += fmt.Sprintf(" calls=%q", calls)
 		if g := s.GraphicsSnapshot(); g != nil {
 			state.screen += fmt.Sprintf(" graphics=%d %+v", g.Generation(), g.Usage())
 			for _, p := range g.Placements() {
