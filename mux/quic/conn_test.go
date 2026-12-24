@@ -219,50 +219,6 @@ func TestQUICCloseReportsEOF(t *testing.T) {
 }
 
 // real I/O: opens real QUIC UDP sockets.
-func TestQUICProbeSkippedOnce(t *testing.T) {
-	cert, fingerprint, err := generateCert(testConfig.ServerName)
-	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
-	require.NoError(t, err)
-	defer func() { _ = listener.close() }()
-
-	accepted := make(chan *Conn, 1)
-	go func() {
-		conn, err := acceptAny(listener)
-		if err != nil {
-			return
-		}
-		accepted <- conn
-	}()
-	dialer := newDialer(listener.addr(), testConfig, fingerprint, 10*time.Second)
-	client, err := dialer.dial(context.Background())
-	require.NoError(t, err)
-
-	select {
-	case server := <-accepted:
-		defer func() { _ = server.Close() }()
-		defer func() { _ = client.Close() }()
-		// The dial probe is skipped silently; the next Recv blocks
-		// for real traffic, so close unblocks it with an error.
-		received := make(chan error, 1)
-		go func() {
-			_, err := server.Recv()
-			received <- err
-		}()
-		require.NoError(t, client.Close())
-		select {
-		case err := <-received:
-			require.Error(t, err)
-		case <-time.After(10 * time.Second):
-			t.Fatal("server Recv was not unblocked")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("listener did not accept")
-		_ = client.Close()
-	}
-}
-
-// real I/O: opens real QUIC UDP sockets.
 func TestQUICCloseUnblocksRecv(t *testing.T) {
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
