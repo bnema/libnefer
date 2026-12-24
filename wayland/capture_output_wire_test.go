@@ -20,6 +20,7 @@ func newOutputCap(t *testing.T, w, h uint32) (*wayland.Conn, *captureServer, *ca
 	c, srv := connectWire(t, []wireGlobal{{captureOutputGlobal, outputIface, 4}, {srcMgrGlobal, outputSrcIface, 1},
 		{copyMgrGlobal, copyMgrIface, 1}, {shmGlobal, shmIface, 2}},
 		map[uint32]outputSpec{captureOutputGlobal: {"CAPTURE-1", 1, int32(w), int32(h)}})
+	hangGuard(t, srv)
 	cs := installCaptureServer(t, srv, w, h, fmtARGB)
 	cp, err := capture.NewOutputCapturer(c, nil)
 	require.NoError(t, err)

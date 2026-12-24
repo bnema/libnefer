@@ -259,10 +259,18 @@ type capEnv struct {
 	tl capture.Toplevel
 }
 
+// hangGuard closes the server's end if the test is still running after a
+// while, so that a Capture which waits for ever returns a transport error.
+func hangGuard(t *testing.T, srv *wireServer) {
+	timer := time.AfterFunc(10*time.Second, srv.closeConn)
+	t.Cleanup(func() { timer.Stop() })
+}
+
 func newCapEnv(t *testing.T, w, h uint32, formats ...uint32) *capEnv {
 	t.Helper()
 	c, srv := connectWire(t, []wireGlobal{{listGlobal, listIface, 1}, {srcMgrGlobal, srcMgrIface, 1},
 		{copyMgrGlobal, copyMgrIface, 1}, {shmGlobal, shmIface, 1}}, nil)
+	hangGuard(t, srv)
 	cs := installCaptureServer(t, srv, w, h, formats...)
 	l, err := capture.NewLister(c)
 	require.NoError(t, err)
