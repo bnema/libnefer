@@ -115,10 +115,25 @@ func (cs *captureServer) setCapture(f func(frame uint32, n int)) {
 	cs.mu.Unlock()
 }
 
+// setConstraints changes what the server announces from now on.
+func (cs *captureServer) setConstraints(w, h uint32, formats ...uint32) {
+	cs.mu.Lock()
+	cs.width, cs.height, cs.formats = w, h, formats
+	cs.mu.Unlock()
+}
+
+// constraints returns the current size and formats.
+func (cs *captureServer) constraints() (w, h uint32, formats []uint32) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return cs.width, cs.height, cs.formats
+}
+
 // sendConstraints announces the buffer constraints on a session.
 func (cs *captureServer) sendConstraints(session uint32) {
-	cs.srv.write(frame(session, 0, appendU32(appendU32(nil, cs.width), cs.height)))
-	for _, f := range cs.formats {
+	w, h, formats := cs.constraints()
+	cs.srv.write(frame(session, 0, appendU32(appendU32(nil, w), h)))
+	for _, f := range formats {
 		cs.srv.write(frame(session, 1, appendU32(nil, f)))
 	}
 	cs.srv.write(frame(session, 4, nil))
@@ -128,8 +143,9 @@ func (cs *captureServer) sendConstraints(session uint32) {
 func (cs *captureServer) sendPixels(fr uint32) {
 	cs.mu.Lock()
 	mem := cs.bufs[cs.frameBuf[fr]]
+	n := cs.width * cs.height * 4
 	cs.mu.Unlock()
-	for i := range mem[:cs.width*cs.height*4] {
+	for i := range mem[:n] {
 		mem[i] = pattern(i)
 	}
 	cs.srv.write(frame(fr, 3, nil))
@@ -471,7 +487,7 @@ func TestCaptureBufferConstraintsUseLatestBatch(t *testing.T) {
 	e.cs.setSession(func(session uint32, _ int) { sess = session; e.cs.sendConstraints(session) })
 	e.cs.setCapture(func(fr uint32, n int) {
 		if n == 1 { // the target grew: new batch first, then the failure
-			e.cs.width, e.cs.height = 8, 2
+			e.cs.setConstraints(8, 2, fmtARGB)
 			e.cs.sendConstraints(sess)
 			e.cs.srv.write(frame(fr, 4, appendU32(nil, 1)))
 			return

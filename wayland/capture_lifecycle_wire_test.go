@@ -346,7 +346,7 @@ func TestCaptureUnusableConstraints(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e, l := ledgerEnv(t, 4, 4, fmtARGB)
-			change := func() { e.cs.width, e.cs.height, e.cs.formats = tt.w, tt.h, tt.formats }
+			change := func() { e.cs.setConstraints(tt.w, tt.h, tt.formats...) }
 			buffers := 0
 			if tt.retry {
 				var sess uint32
@@ -391,7 +391,7 @@ func TestCaptureBufferReuseAndRelease(t *testing.T) {
 	}
 	var f capture.Frame
 	for i, s := range steps {
-		e.cs.width, e.cs.height, e.cs.formats = s.w, s.h, []uint32{s.format}
+		e.cs.setConstraints(s.w, s.h, s.format)
 		require.NoError(t, e.cp.Capture(capCtx(t), e.tl, &f), "step %d", i)
 		require.Equal(t, [3]int{int(s.w), int(s.h), int(s.w * 4)}, [3]int{f.Width, f.Height, f.Stride}, "step %d", i)
 		require.Equal(t, s.format, f.Format, "step %d", i)
