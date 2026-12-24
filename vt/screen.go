@@ -185,7 +185,9 @@ func (s *Screen) LineBounds() []LineBound {
 // keeps the character. A sequence that is too long is ignored up to its end.
 //
 // CAN and SUB cancel a sequence. An ESC ends it and starts another one: a control
-// string is then applied as if ST had ended it.
+// string is then applied as if ST had ended it, except for OSC 52 and Kitty
+// commands. Those may have been cut, and are ignored unless a second ESC follows,
+// as in tmux passthrough.
 func (s *Screen) Write(data []byte) {
 	if len(s.escapeBuf) == 0 {
 		s.trimEscapeBuffers()
@@ -339,7 +341,12 @@ func (s *Screen) recycleEscapeBuf(buf []byte) {
 // is recycled afterwards instead of being reallocated for every APC.
 func (s *Screen) continueKittyEscape(prefix, data []byte) []byte {
 	if len(prefix) > 3 && prefix[len(prefix)-1] == 0x1b && len(data) != 0 {
-		s.finishKittyEscape(prefix, []byte{'\\'})
+		if data[0] != '\\' && data[0] != 0x1b {
+			s.abortKittyPendingDisplay()
+			s.recycleEscapeBuf(prefix)
+		} else {
+			s.finishKittyEscape(prefix, []byte{'\\'})
+		}
 		if data[0] == '\\' {
 			return data[1:]
 		}
@@ -348,7 +355,7 @@ func (s *Screen) continueKittyEscape(prefix, data []byte) []byte {
 	}
 	if body, next, ok := stringEnd(data, 0, 0x9c); ok {
 		switch {
-		case body < 0:
+		case body < 0 || cutAt(data, body, next):
 			s.abortKittyPendingDisplay()
 			s.recycleEscapeBuf(prefix)
 		case next == body:
@@ -507,6 +514,10 @@ func (s *Screen) consumeEscape(data []byte) (consumed int, partial bool) {
 	}
 }
 
+// cutAt reports whether the string that stringEnd found may have been cut: an ESC
+// ended it that is neither ST nor doubled.
+func cutAt(data []byte, body, next int) bool { return next == body && data[body+1] != 0x1b }
+
 func consumeSTString(data []byte) (consumed int, partial bool) {
 	_, next, ok := stringEnd(data, 2, 0x18)
 	return next, !ok
@@ -521,7 +532,7 @@ func (s *Screen) consumeKittyGraphics(data []byte) (consumed int, partial bool) 
 	switch {
 	case !ok:
 		return 0, true
-	case body < 0:
+	case body < 0 || cutAt(data, body, next):
 		s.abortKittyPendingDisplay()
 	case next == body: // the adapter wants a terminator
 		s.dispatchKittyGraphics(append(data[:body:body], "\x1b\\"...))

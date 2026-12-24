@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 
@@ -20,7 +21,7 @@ func (s *Screen) consumeOSC(data []byte) (consumed int, partial bool) {
 	if !ok {
 		return 0, true
 	}
-	if body < 0 {
+	if body < 0 || cutAt(data, body, next) && bytes.HasPrefix(data[2:body], []byte("52;")) {
 		return next, false
 	}
 	terminator := []byte("\x1b\\")
