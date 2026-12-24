@@ -17,9 +17,9 @@ const (
 // Stderr keeps the end of what a child process writes to standard error, which
 // is where ssh says why it failed. It removes terminal escapes and control
 // characters as they arrive; newlines and tabs stay. A newline ends an escape
-// sequence, so that a cut one hides no more than its line. It is safe for concurrent
-// use, so it can be read while the child still runs. The zero value keeps
-// 4 KiB.
+// sequence, so that a cut one hides no more than its line. It is safe for
+// concurrent use, so it can be read while the child still runs. The zero value
+// keeps 4 KiB.
 type Stderr struct {
 	mu    sync.Mutex
 	limit int
