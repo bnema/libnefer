@@ -496,6 +496,29 @@ func TestGPURefusedFrameIsUndone(t *testing.T) {
 	}
 }
 
+// A refused batch is found before recording starts: the command buffer is left
+// as it was and the next frame draws.
+func TestGPURefusedBatchRecordsNothing(t *testing.T) {
+	d := openGPU(t)
+	requireValidation(t, d)
+	c := newCanvas(t, d, 8, 8, exportableModifiers(t, d)[0])
+	one := []Instance{quad(0, 0, 8, 8, 1, 0, 0, 1)}
+	if err := c.frame.RecordList(c.img, c.pipe, c.w, c.h, one, nil, run(2), true, true); err == nil || !strings.Contains(err.Error(), "batch range") {
+		t.Fatalf("refused batch: %v", err)
+	}
+	// Only the layer knows the state of a command buffer: ending one that is
+	// not recording is the error expected here.
+	_ = d.Dispatch.EndCommandBuffer(c.frame.Commands)
+	messages := d.Validation.Messages()
+	if len(messages) != 1 || !strings.Contains(messages[0], "VUID-vkEndCommandBuffer-commandBuffer-00059") {
+		t.Fatalf("command buffer left recording: %v", messages)
+	}
+	d.Validation.mu.Lock()
+	d.Validation.errors = nil
+	d.Validation.mu.Unlock()
+	expect(t, c.draw(t, one, nil, run(1)), 7, 7, red, 0)
+}
+
 // A recorded but never submitted frame releases its new textures on Close.
 func TestGPUCloseUnsubmittedFrame(t *testing.T) {
 	d := openGPU(t)

@@ -159,6 +159,17 @@ func (f *Frame) record(img *Image, pipe *Pipeline, width, height int32, initial,
 			return err
 		}
 	}
+	// Checked before recording starts: a refusal leaves nothing recording.
+	if len(instances) > 0 {
+		for _, batch := range batches {
+			if batch.Count == 0 || uint64(batch.First)+uint64(batch.Count) > uint64(len(instances)) {
+				return fmt.Errorf("invalid list batch range")
+			}
+			if batch.Source != nil && batch.Texture == nil {
+				return fmt.Errorf("image batch has no GPU texture")
+			}
+		}
+	}
 	sc := &f.scratch
 	sc.begin = vulkan.CommandBufferBeginInfo{SType: vulkan.StructureTypeCommandBufferBeginInfo, Flags: vulkan.CommandBufferUsageOneTimeSubmitBit}
 	d := f.device.Dispatch
@@ -206,13 +217,7 @@ func (f *Frame) record(img *Image, pipe *Pipeline, width, height int32, initial,
 		sc.offset = 0
 		d.CmdBindVertexBuffers(f.Commands, 0, 1, &f.instances.Buffer, &sc.offset)
 		for _, batch := range batches {
-			if batch.Count == 0 || uint64(batch.First)+uint64(batch.Count) > uint64(len(instances)) {
-				return fmt.Errorf("invalid list batch range")
-			}
 			if batch.Source != nil {
-				if batch.Texture == nil {
-					return fmt.Errorf("image batch has no GPU texture")
-				}
 				d.CmdBindDescriptorSets(f.Commands, vulkan.PipelineBindPointGraphics, pipe.Layout, 1, 1, &batch.Texture.Set, 0, nil)
 			}
 			d.CmdDraw(f.Commands, 6, batch.Count, 0, batch.First)
