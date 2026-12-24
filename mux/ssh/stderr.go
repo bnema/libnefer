@@ -38,11 +38,11 @@ type Stderr struct {
 type escapeState uint8
 
 const (
-	inText   escapeState = iota
-	inEscape             // after ESC
-	inCSI                // ESC [ ... final byte in 0x40-0x7E
-	inOSC                // ESC ] ... BEL or ST (ESC \)
-	inOSCEnd             // after an ESC inside an OSC
+	inText      escapeState = iota
+	inEscape                // after ESC
+	inCSI                   // ESC [ ... final byte in 0x40-0x7E
+	inString                // ESC ] P X ^ or _ ... BEL or ST (ESC \)
+	inStringEnd             // after an ESC inside a string
 )
 
 // NewStderr returns a Stderr that keeps at most limit bytes. A limit of zero or
@@ -73,26 +73,30 @@ func (s *Stderr) accept(c byte) {
 	case inText:
 		s.text(c)
 	case inEscape:
-		switch c {
-		case '[':
+		switch {
+		case c == '[':
 			s.state = inCSI
-		case ']':
-			s.state = inOSC
-		default: // two-byte or unknown escape: drop ESC and this byte
+		case c == ']' || c == 'P' || c == 'X' || c == '^' || c == '_':
+			s.state = inString
+		case c == 0x1b || (c >= 0x20 && c <= 0x2f): // the sequence goes on
+		default: // its last byte
 			s.state = inText
 		}
 	case inCSI:
-		if c >= 0x40 && c <= 0x7e {
+		switch {
+		case c == 0x1b:
+			s.state = inEscape
+		case c >= 0x40 && c <= 0x7e:
 			s.state = inText
 		}
-	case inOSC, inOSCEnd:
+	case inString, inStringEnd:
 		switch {
-		case c == 0x07 || (s.state == inOSCEnd && c == '\\'):
+		case c == 0x07 || (s.state == inStringEnd && c == '\\'):
 			s.state = inText
 		case c == 0x1b:
-			s.state = inOSCEnd
+			s.state = inStringEnd
 		default:
-			s.state = inOSC
+			s.state = inString
 		}
 	}
 }
