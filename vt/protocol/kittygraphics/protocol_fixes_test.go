@@ -37,3 +37,27 @@ func TestRePutWithoutZResetsLayer(t *testing.T) {
 		t.Fatalf("placements = %#v, want one at z=0", got)
 	}
 }
+
+// x, y, w and h default to 0, and a zero w or h selects the rest of the image.
+func TestSourceRectDefaultsToRestOfImage(t *testing.T) {
+	for _, tt := range []struct {
+		keys string
+		want graphics.PixelRect
+	}{
+		{"x=1", graphics.PixelRect{X: 1, Width: 3, Height: 2}},
+		{"y=1", graphics.PixelRect{Y: 1, Width: 4, Height: 1}},
+		{"w=0,h=0", graphics.PixelRect{Width: 4, Height: 2}},
+		{"x=3,y=1,w=0,h=0", graphics.PixelRect{X: 3, Y: 1, Width: 1, Height: 1}},
+		{"x=1,w=2", graphics.PixelRect{X: 1, Width: 2, Height: 2}},
+	} {
+		t.Run(tt.keys, func(t *testing.T) {
+			scene := graphics.NewScene(graphics.Limits{})
+			s := NewSession(scene)
+			mustSend(t, s, "a=T,i=1,f=32,s=4,v=2,"+tt.keys, rgba(8))
+			got := scene.Snapshot().Placements()
+			if len(got) != 1 || got[0].Source() != tt.want {
+				t.Fatalf("placements = %#v, want source %#v", got, tt.want)
+			}
+		})
+	}
+}

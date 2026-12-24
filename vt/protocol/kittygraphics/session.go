@@ -738,10 +738,12 @@ func placementSpec(c Controls, assetID graphics.AssetID, width, height int64, or
 	if source.Y, err = checkedCoordinate(c.Y, c.HasY); err != nil {
 		return graphics.PlacementSpec{}, err
 	}
-	if source.Width, err = checkedDimension(c.SourceWidth, c.HasSourceWidth, width); err != nil {
+	// As in Kitty, w=0 and h=0 mean unset: the rest of the image past x, y.
+	// An origin outside the image leaves nothing to show and is rejected below.
+	if source.Width, err = checkedDimension(c.SourceWidth, c.SourceWidth != 0, max(width-source.X, 0)); err != nil {
 		return graphics.PlacementSpec{}, err
 	}
-	if source.Height, err = checkedDimension(c.SourceHeight, c.HasSourceHeight, height); err != nil {
+	if source.Height, err = checkedDimension(c.SourceHeight, c.SourceHeight != 0, max(height-source.Y, 0)); err != nil {
 		return graphics.PlacementSpec{}, err
 	}
 	offsetX, err := checkedCoordinate(c.SourceX, c.HasSourceX)
