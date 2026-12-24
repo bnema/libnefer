@@ -68,7 +68,7 @@ func TestProofSuccess(t *testing.T) {
 	p, err := RunProof(ctx, c, s, marker)
 	require.NoError(t, err)
 	assert.Equal(t, marker+"\n", p.Saved)
-	assert.GreaterOrEqual(t, p.Colours, 32)
+	assert.GreaterOrEqual(t, p.Colours, MinColours)
 	assert.Greater(t, p.Colours, p.BaselineColours)
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
 		assert.NoDirExists(t, filepath.Join(rt, "neferwl", "sessions", s.ID))
@@ -88,8 +88,9 @@ func TestProofTimeout(t *testing.T) {
 
 func TestProofInjectedFailure(t *testing.T) {
 	ctx, s, c := start(t)
-	_, err := OpenEditor(ctx, c, s, "nvh-ed", filepath.Join(s.Root, "proof.txt"))
+	ed, err := OpenEditor(ctx, c, s, "nvh-ed", filepath.Join(s.Root, "proof.txt"))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = ed.Close() })
 	pid, err := s.PID(ctx)
 	require.NoError(t, err)
 	require.Greater(t, pid, 1)

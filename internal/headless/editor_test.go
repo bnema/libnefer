@@ -3,6 +3,7 @@
 package headless
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"image"
@@ -49,7 +50,7 @@ func waitReady(path string, deadline time.Time) error {
 		return err
 	}
 	defer f.Close()
-	return readReady(context.Background(), f, deadline)
+	return readSignal(context.Background(), f, bufio.NewReader(f), deadline, "ready")
 }
 
 func mkfifo(t *testing.T) string {
@@ -93,6 +94,20 @@ func TestWaitReadyWrongContent(t *testing.T) {
 	assert.Error(t, waitReady(p, time.Now().Add(2*time.Second)))
 }
 
+// nvim can write several signals before the first one is read.
+func TestReadSignalKeepsBufferedLines(t *testing.T) {
+	f, err := os.OpenFile(mkfifo(t), os.O_RDWR, 0)
+	require.NoError(t, err)
+	defer f.Close()
+	_, err = f.WriteString("ready\nnormal\n")
+	require.NoError(t, err)
+	r := bufio.NewReader(f)
+	deadline := time.Now().Add(2 * time.Second)
+
+	require.NoError(t, readSignal(context.Background(), f, r, deadline, "ready"))
+	require.NoError(t, readSignal(context.Background(), f, r, deadline, "normal"))
+}
+
 func TestValidPath(t *testing.T) {
 	assert.NoError(t, validPath("/tmp/nvh-x/proof.txt"))
 	assert.ErrorIs(t, validPath("/tmp/a b/proof.txt"), control.ErrInvalidArgument)
@@ -111,7 +126,7 @@ func TestReadReadyCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 	start := time.Now()
-	err = readReady(ctx, f, time.Time{})
+	err = readSignal(ctx, f, bufio.NewReader(f), time.Time{}, "ready")
 	assert.Error(t, err)
 	assert.Less(t, time.Since(start), time.Second)
 }
