@@ -35,6 +35,12 @@ func TestRemoteCommandQuotesEveryWord(t *testing.T) {
 			want:    []string{"-T", "--", "arch", "'it'\\''s' 'fine'"},
 		},
 		{
+			name:    "a backslash stays out of the quotes, for fish",
+			target:  "arch",
+			command: []string{`a\`},
+			want:    []string{"-T", "--", "arch", `'a'\\''`},
+		},
+		{
 			name:    "target starting with a dash stays after the terminator",
 			target:  "-oProxyCommand=touch /tmp/pwn",
 			command: []string{"true"},
