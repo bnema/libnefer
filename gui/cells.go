@@ -11,6 +11,10 @@ import (
 // can leave some of them undrawn, in other grids too.
 type CellGrid = ui.CellGrid
 
+// CellText is how the characters of a CellGrid are drawn. Box drawing characters
+// ignore it, and the zero value draws the others like text outside grids.
+type CellText = ui.CellText
+
 // Cell is one character of a CellGrid with its attributes and colors. A wide
 // character sits in its left cell, followed by a cell whose Rune is 0.
 type Cell = ui.Cell

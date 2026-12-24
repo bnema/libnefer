@@ -43,6 +43,7 @@ type cellPlace struct {
 	alpha      float64
 	origin     layout.Rect
 	clip       layout.Rect
+	text       layout.CellText
 }
 
 type cellRow struct {
@@ -78,7 +79,11 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 		return quads, nil
 	}
 	m := c.Font.Metrics(size)
-	place := cellPlace{g.Cols, g.Rows, c.Font, size, m, alpha, origin, clip}
+	look := g.Text
+	if look.Weight = min(look.Weight, 2); !(look.Weight > 0) {
+		look.Weight = 0
+	}
+	place := cellPlace{g.Cols, g.Rows, c.Font, size, m, alpha, origin, clip, look}
 	key := cellKey{id: id, grid: g}
 	cache := p.grids[key]
 	for cache != nil && cache.frame == p.frame {
@@ -196,10 +201,42 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 		out.pages |= 1 << place.Page
 		r := layout.Rect{X: left + float64(place.Origin.X), Y: top + float64(m.Baseline+place.Origin.Y), W: float64(place.Rect.Dx()), H: float64(place.Rect.Dy())}
 		if v := intersect(at.clip, r); v.W > 0 && v.H > 0 {
-			out.front = append(out.front, instanceOf(&Quad{Op: "glyph", Rect: r, Clip: at.clip, Color: opacity(cellColor(cell.Fg), at.alpha), Glyph: place}))
+			glyph := instanceOf(&Quad{Op: "glyph", Rect: r, Clip: at.clip, Color: opacity(cellColor(cell.Fg), at.alpha), Glyph: place})
+			if !isBox(cell.Rune) {
+				glyph.Sides[0] = at.blend(cell)
+			}
+			out.front = append(out.front, glyph)
 		}
 	}
 	return complete, nil
+}
+
+// blend is what the shader needs to blend the character of cell in linear light:
+// the linear luminance of the text and of what is under it, and the weight.
+func (at *cellPlace) blend(cell *layout.Cell) [4]float32 {
+	if at.text.Weight == 0 {
+		return [4]float32{}
+	}
+	a := float32(cell.Bg.A) / 255
+	under := luminance(cell.Bg)*a + luminance(at.text.Backdrop)*(1-a)
+	return [4]float32{luminance(cell.Fg), under, float32(at.text.Weight)}
+}
+
+// linear maps an sRGB byte to linear light.
+var linear = func() (t [256]float32) {
+	for i := range t {
+		v := float64(i) / 255
+		if v <= 0.04045 {
+			t[i] = float32(v / 12.92)
+		} else {
+			t[i] = float32(math.Pow((v+0.055)/1.055, 2.4))
+		}
+	}
+	return t
+}()
+
+func luminance(c color.NRGBA) float32 {
+	return 0.2126*linear[c.R] + 0.7152*linear[c.G] + 0.0722*linear[c.B]
 }
 
 func (at *cellPlace) rect(dst []vkdevice.Instance, x, y, w, h float64, c color.NRGBA) []vkdevice.Instance {

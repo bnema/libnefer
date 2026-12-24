@@ -40,11 +40,26 @@ float gaussianCover(float d, float sigma) {
     return clamp(d < 0.0 ? .5 + .5*erfValue : .5 - .5*erfValue, 0.0, 1.0);
 }
 
+float toSRGB(float v) { return v <= .0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - .055; }
+
+// Alpha that makes sRGB blending give the luminance of blending in linear light.
+// under and text are linear luminances. A weight below 1 leans to the plain
+// coverage; above 1 it thickens the edges. No and full coverage never change.
+float textAlpha(float coverage, float text, float under, float weight) {
+    float from = toSRGB(under), range = toSRGB(text) - from;
+    float alpha = coverage;
+    if (abs(range) > 1.0 / 255.0)
+        alpha = clamp((toSRGB(mix(under, text, coverage)) - from) / range, 0.0, 1.0);
+    alpha = mix(coverage, alpha, min(weight, 1.0));
+    return alpha + max(weight - 1.0, 0.0) * alpha * (1.0 - alpha);
+}
+
 void main() {
     vec2 p = gl_FragCoord.xy;
     if (any(lessThan(p, fragClip.xy)) || any(greaterThanEqual(p, fragClip.xy + fragClip.zw))) discard;
     if (fragKind > .5 && fragKind < 1.5) {
         float coverage = texture(atlas, fragAtlas).r;
+        if (fragSideTop.z > 0.0) coverage = textAlpha(coverage, fragSideTop.x, fragSideTop.y, fragSideTop.z);
         outColor = vec4(fragColor.rgb * fragColor.a * coverage, fragColor.a * coverage);
         return;
     }

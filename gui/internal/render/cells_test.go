@@ -501,3 +501,46 @@ func benchmarkCells(b *testing.B, changed int) {
 		p.Submitted(frame.Uploads)
 	}
 }
+
+// The weight reaches characters only, with the luminance of the Bg of their
+// cell or of the backdrop, and changing it redraws rows whose cells are the same.
+func TestCellTextWeight(t *testing.T) {
+	f := cellFont(t)
+	black := color.NRGBA{A: 255}
+	g := &layout.CellGrid{Cols: 4, Rows: 1, Cells: []layout.Cell{
+		{Rune: 'a', Fg: cellWhite}, {Rune: 'b', Fg: black, Bg: cellWhite},
+		{Rune: 'c', Fg: cellWhite, Attrs: layout.CellUnderline}, {Rune: '─', Fg: cellWhite},
+	}}
+	p, err := NewPreparer(1024, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blends := func(weight float64) (glyphs [][4]float32) {
+		t.Helper()
+		g.Text = layout.CellText{Weight: weight, Backdrop: cellRed}
+		frame, err := p.Prepare(cellCommand(f, g), 1, 8000, 8000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instances, _ := ListInstances(frame)
+		for _, v := range instances {
+			if v.KindLayer[0] == 1 {
+				glyphs = append(glyphs, v.Sides[0])
+			} else if v.Sides[0] != ([4]float32{}) {
+				t.Errorf("rectangle with weight: %v", v.Sides[0])
+			}
+		}
+		return glyphs
+	}
+	none := [4]float32{}
+	for _, tt := range []struct{ weight, want float64 }{{0, 0}, {1, 1}, {1.5, 1.5}, {9, 2}, {-1, 0}, {math.NaN(), 0}} {
+		w := float32(tt.want)
+		want := [][4]float32{{1, 0.2126, w}, {0, 1, w}, {1, 0.2126, w}, none}
+		if w == 0 {
+			want = [][4]float32{none, none, none, none}
+		}
+		if got := blends(tt.weight); !slices.Equal(got, want) {
+			t.Errorf("weight %v: %v, want %v", tt.weight, got, want)
+		}
+	}
+}

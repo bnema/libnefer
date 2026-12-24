@@ -24,10 +24,13 @@ type Instance struct {
 	// KindLayer.y selects the array layer. Rectangles keep both zero.
 	UV        [4]float32
 	KindLayer [4]float32
-	Widths    [4]float32    // top, right, bottom, left
-	Sides     [4][4]float32 // top, right, bottom, left straight RGBA
-	Shape     [4]float32    // original box for outline/shadow
-	Shadow    [4]float32    // offset x/y, blur, spread
+	Widths    [4]float32 // top, right, bottom, left
+	// Sides are the top, right, bottom and left straight RGBA. For glyphs,
+	// Sides[0] holds the linear luminance of the text and of what is under it,
+	// then the weight of linear blending, 0 for none.
+	Sides  [4][4]float32
+	Shape  [4]float32 // original box for outline/shadow
+	Shadow [4]float32 // offset x/y, blur, spread
 }
 
 // Batch preserves the painter's order. Non-image runs use set 0 (atlas);

@@ -14,6 +14,7 @@ type (
 	CellCursor      = layout.CellCursor
 	CellCursorShape = layout.CellCursorShape
 	CellGrid        = layout.CellGrid
+	CellText        = layout.CellText
 )
 
 // CellArea describes the room a Cells node has. Width and Height are the size

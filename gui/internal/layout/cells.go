@@ -53,6 +53,19 @@ type CellGrid struct {
 	Cols, Rows int
 	Cells      []Cell
 	Cursor     CellCursor
+	Text       CellText
+}
+
+// CellText is how the characters of a grid are drawn; box drawing characters
+// ignore it. The zero value draws them like other text.
+type CellText struct {
+	// Weight goes from 0, blending the edges of characters in sRGB, to 1,
+	// blending them in linear light: light text on dark gets heavier and dark
+	// text on light thinner. From 1 to 2 all text gets heavier.
+	Weight float64
+	// Backdrop is the color behind the grid, where cells have no Bg. Weight
+	// needs it; its alpha is ignored.
+	Backdrop color.NRGBA
 }
 
 // CellPaint is the payload of a "cells" command. Size is the logical font size.
