@@ -1,6 +1,6 @@
 # Statement coverage of each package by all the tests of its module, in percent.
 # Written by 'make coverage-update', checked by 'make coverage-check'.
-agent 96.4
+agent 96.5
 frame 94.0
 layout 89.9
 pty 89.0

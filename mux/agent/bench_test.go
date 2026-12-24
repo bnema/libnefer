@@ -130,7 +130,7 @@ func TestPaneSteadyScanAllocs(t *testing.T) {
 		p.Output(now)
 		now = now.Add(OutputQuiet)
 		step := p.Scan(now)
-		for !step.Finished {
+		for step.Need != NeedNothing {
 			switch step.Need {
 			case NeedForeground:
 				step = p.Foreground(2, 1)

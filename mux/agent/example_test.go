@@ -16,7 +16,7 @@ func ExamplePane() {
 	now = pane.Deadline()
 
 	step := pane.Scan(now)
-	for !step.Finished {
+	for step.Need != agent.NeedNothing {
 		switch step.Need {
 		case agent.NeedForeground:
 			step = pane.Foreground(200, 100) // the terminal's group, the shell's
@@ -35,6 +35,8 @@ func ExamplePane() {
 			step = pane.Screen("")
 		}
 	}
-	fmt.Println(step.Update.Agent, step.Update.To, pane.Deadline().IsZero())
+	if step.Finished { // not the case when no scan was due
+		fmt.Println(step.Update.Agent, step.Update.To, pane.Deadline().IsZero())
+	}
 	// Output: claude working true
 }

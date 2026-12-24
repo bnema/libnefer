@@ -35,7 +35,9 @@ const (
 	NeedScreen
 )
 
-// Step is the progress of one scan.
+// Step is the progress of one scan. A caller answers as long as Need is not
+// NeedNothing. Finished alone cannot end that loop: the zero Step does not
+// have it set.
 type Step struct {
 	Need Need
 	// Group is the foreground process group to describe, for NeedProcess.
@@ -58,9 +60,10 @@ type Step struct {
 // caller that cannot answer calls [Pane.Cancel]. One whose pane is gone
 // replaces the Pane with the zero value.
 //
-// The times given to a Pane must not go backwards. When one does, the next
-// scan reads the foreground process again, and what was pending stays as far
-// ahead of the new time as it was of the previous one.
+// The times given to a Pane must not go backwards: take them all in one place.
+// A step back of less than a second counts as no time having passed. After a
+// larger one, the next scan reads the foreground process again, and what was
+// pending stays as far ahead of the new time as it was of the previous one.
 type Pane struct {
 	tracker   Tracker
 	extractor Extractor
@@ -111,7 +114,7 @@ func (p *Pane) State() State { return p.tracker.State() }
 // have a screen read that will print nothing more, such as a dialog that was
 // waiting before the pane was followed.
 func (p *Pane) Output(now time.Time) {
-	p.advance(now)
+	now = p.advance(now)
 	if !p.pending {
 		p.pending = true
 		p.firstOutput = now
@@ -135,10 +138,12 @@ func (p *Pane) Deadline() time.Time {
 }
 
 // Scan starts a scan when one is due at now, and otherwise returns the zero
-// Step. Output recorded after it, even during the scan, makes a new scan due
+// Step, which asks for nothing and is not Finished. That is normal: output
+// moves the Deadline, so a timer set for the previous one fires too early. Use
+// the Update of a step only when it is Finished. Output recorded after it, even during the scan, makes a new scan due
 // once this one ends.
 func (p *Pane) Scan(now time.Time) Step {
-	p.advance(now)
+	now = p.advance(now)
 	at := p.Deadline()
 	if at.IsZero() || now.Before(at) {
 		return Step{}
@@ -154,35 +159,50 @@ func (p *Pane) Scan(now time.Time) Step {
 // pending decision when that comes first, and new output does not bring it
 // forward. A change of agent already found is reported by the next finished
 // scan.
+//
+// The caller drops the answers asked for before a Cancel: the next scan may
+// ask about the same process group, and a Pane cannot tell a late answer from
+// a new one. A read that is only slow is better waited for than cancelled: a
+// scan that waits costs nothing.
+//
+// Cancelling a scan at the end of an idle hold does not lengthen the turn.
+// Before the hold starts, the Pane does not know yet that the screen is idle,
+// and the delay counts as part of the turn.
 func (p *Pane) Cancel(now time.Time) {
-	p.advance(now)
+	now = p.advance(now)
 	if p.need == NeedNothing {
 		return
 	}
 	p.need = NeedNothing
+	p.tracker.interrupt(now)
 	p.retryAt = now.Add(CancelDelay)
 	if p.deadline.After(now) {
 		p.retryAt = minTime(p.retryAt, p.deadline)
 	}
 }
 
-// advance records the time of a call. When it went backwards, the
+// smallStepBack is how far the time of a call can go back and still count as
+// no time having passed.
+const smallStepBack = time.Second
+
+// advance records the time of a call and returns the time to use for it. After
+// a small step back, that is the latest time given. After a larger one, the
 // identification expires and every stored time moves back with it, so that no
 // deadline is put off.
-func (p *Pane) advance(now time.Time) {
-	if back := now.Sub(p.latest); back < 0 {
-		t := &p.tracker
-		for _, at := range [...]*time.Time{
-			&p.firstOutput, &p.lastOutput, &p.deadline, &p.retryAt, &p.now,
-			&t.identifiedAt, &t.workingSince, &t.holdStart, &t.holdUntil,
-		} {
-			if !at.IsZero() {
-				*at = at.Add(back)
-			}
+func (p *Pane) advance(now time.Time) time.Time {
+	back := now.Sub(p.latest)
+	if back < 0 && back > -smallStepBack {
+		return p.latest
+	}
+	if back < 0 {
+		for _, at := range [...]*time.Time{&p.firstOutput, &p.lastOutput, &p.deadline, &p.retryAt, &p.now} {
+			shift(at, back)
 		}
+		p.tracker.shift(back)
 		p.readAt = time.Time{}
 	}
 	p.latest = now
+	return now
 }
 
 // Foreground gives the foreground process group of the pane's terminal, or 0
@@ -224,7 +244,8 @@ func (p *Pane) Foreground(group, shellGroup int) Step {
 
 // Process describes the leader of group, the one asked for, or another
 // member when the leader is gone, as for [Identify]: its arguments or, only
-// when they cannot be read, its name. Pass nil and "" when neither can.
+// when they cannot be read, its name. Pass nil and "" when neither can. Do not
+// call it with an answer asked for before a [Pane.Cancel].
 func (p *Pane) Process(group int, argv []string, comm string) Step {
 	if p.need != NeedProcess || group != p.group {
 		return Step{}
@@ -239,6 +260,8 @@ func (p *Pane) Process(group int, argv []string, comm string) Step {
 	found := Identify(argv, comm)
 	switch {
 	case found != None:
+		// The shell's group sets found to None without a read: reset, so that
+		// it is read if the caller stops naming it.
 		p.noneRetry = 0
 	case p.sameGroup && p.found == None && p.noneRetry > 0:
 		p.noneRetry = min(max(2*p.noneRetry, AgentRecheck), NoneRecheckMax)

@@ -54,6 +54,31 @@ type Tracker struct {
 	holding   bool
 	holdStart time.Time
 	holdUntil time.Time
+	// turnEndBy, when set, is the latest time the turn of the pending hold
+	// counts up to, however late the hold resolves.
+	turnEndBy time.Time
+}
+
+// interrupt records that the scan which would have resolved a pending hold was
+// dropped at now. A hold that has not ended by then is not delayed.
+func (t *Tracker) interrupt(now time.Time) {
+	if t.holding && !now.Before(t.holdUntil) && t.turnEndBy.IsZero() {
+		t.turnEndBy = t.holdUntil
+	}
+}
+
+// shift moves every stored time by d.
+func (t *Tracker) shift(d time.Duration) {
+	for _, at := range [...]*time.Time{&t.identifiedAt, &t.workingSince, &t.holdStart, &t.holdUntil, &t.turnEndBy} {
+		shift(at, d)
+	}
+}
+
+// shift moves a stored time by d. The zero time stays unset.
+func shift(at *time.Time, d time.Duration) {
+	if !at.IsZero() {
+		*at = at.Add(d)
+	}
 }
 
 // Agent returns the tracked agent.
@@ -115,7 +140,6 @@ func (t *Tracker) apply(sig Signal, now time.Time, fresh bool) Update {
 		t.state = Working
 		return t.update(from, Working, sig.Rule, now)
 	case sig.State == Idle && sig.Strong:
-		t.cancelHold()
 		return t.publishIdle(from, sig.Rule, now)
 	case sig.State == Idle:
 		return t.weakIdle(from, sig.Rule, now, fresh)
@@ -148,8 +172,12 @@ func (t *Tracker) weakIdle(from State, rule string, now time.Time, fresh bool) U
 }
 
 func (t *Tracker) publishIdle(from State, rule string, now time.Time) Update {
+	end := now
+	if !t.turnEndBy.IsZero() {
+		end = minTime(end, t.turnEndBy)
+	}
 	done := from == Working && !t.workingSince.IsZero() &&
-		now.Sub(t.workingSince) >= DefaultMinDoneWorking
+		end.Sub(t.workingSince) >= DefaultMinDoneWorking
 	t.cancelHold()
 	t.state = Idle
 	t.workingSince = time.Time{}
@@ -169,6 +197,7 @@ func (t *Tracker) cancelHold() {
 	t.holding = false
 	t.holdStart = time.Time{}
 	t.holdUntil = time.Time{}
+	t.turnEndBy = time.Time{}
 }
 
 // update builds an Update and computes the next deadline.

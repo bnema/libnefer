@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -467,6 +468,217 @@ func TestPaneMisses(t *testing.T) {
 		term.print(&p, at(2*s))
 		assert.Equal(t, 3, term.processes)
 	})
+}
+
+func TestPaneScanNotDueEndsTheCallerLoop(t *testing.T) {
+	var p Pane
+	p.Output(at(0))
+	timer := p.Deadline()
+	p.Output(at(30 * ms)) // moves the deadline after the timer is set
+	step := p.Scan(timer)
+	for calls := 0; step.Need != NeedNothing; calls++ {
+		require.Less(t, calls, 3)
+		step = p.Foreground(shellGroup, shellGroup)
+	}
+	assert.False(t, step.Finished)
+	assert.Equal(t, at(70*ms), p.Deadline())
+}
+
+func TestPaneCancelDoesNotLengthenTheTurn(t *testing.T) {
+	strong := []string{"Interrupted", "", "❯ "}
+	for _, tt := range []struct {
+		name    string
+		idleAt  time.Duration
+		after   []string
+		cancels int
+		done    bool
+	}{
+		{"short turn", time.Second, paneIdle, 1, false},
+		{"short turn cancelled twice", time.Second, paneIdle, 2, false},
+		{"short turn then other text", time.Second, strong, 1, false},
+		{"long turn", 3 * time.Second, paneIdle, 1, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var p Pane
+			term := claudeTerminal(paneWorking)
+			term.print(&p, at(0))
+			term.rows = paneIdle
+			term.print(&p, at(tt.idleAt))
+			for range tt.cancels {
+				cancelAtScreen(t, &p, jobGroup, "claude", p.Deadline())
+			}
+			term.rows = tt.after
+			u := term.scan(&p, p.Deadline())
+			require.Equal(t, Idle, u.To)
+			assert.Equal(t, tt.done, u.Done)
+		})
+	}
+}
+
+func TestPaneSmallStepBack(t *testing.T) {
+	var p Pane
+	term := claudeTerminal(paneWorking)
+	term.print(&p, at(time.Minute))
+	p.Output(at(time.Minute - 900*ms))
+	now := time.Minute + OutputQuiet
+	assert.Equal(t, at(now+OutputQuiet), p.Deadline(), "as if no time had passed")
+	term.scan(&p, p.Deadline())
+	assert.Equal(t, 1, term.processes, "the identification holds")
+
+	p.Output(at(now + OutputQuiet - smallStepBack))
+	term.scan(&p, p.Deadline())
+	assert.Equal(t, 2, term.processes, "a second back is a step")
+}
+
+// A Cancel before the hold ends delays nothing, so the turn is measured as
+// without it, also when new text extends the hold.
+func TestPaneCancelDuringHold(t *testing.T) {
+	var p Pane
+	term := claudeTerminal(paneWorking)
+	term.print(&p, at(0))
+	term.rows = paneIdle
+	idle := 1600 * ms
+	term.print(&p, at(idle)) // the hold ends before the turn lasted 2 s
+	p.Output(at(idle + 100*ms))
+	cancelAtScreen(t, &p, jobGroup, "claude", at(idle+140*ms))
+	term.rows = []string{"● Done, at last.", "", "❯ "}
+	term.print(&p, at(idle+200*ms)) // not scanned: the retry keeps its time
+	require.Equal(t, at(idle+OutputQuiet+DefaultIdleHold), p.Deadline())
+	term.scan(&p, p.Deadline())
+	require.Equal(t, Working, p.State(), "the new text extends the hold")
+	assert.True(t, term.scan(&p, p.Deadline()).Done)
+}
+
+// The shell's group is taken for no agent without a read. After an agent, a
+// caller that stops naming that group gets it read at once.
+func TestPaneShellGroupNoLongerNamed(t *testing.T) {
+	var p Pane
+	term := &terminal{group: jobGroup, argv: []string{"vim"}}
+	term.print(&p, at(0))
+	term.group, term.argv = jobGroup+1, []string{"claude"}
+	term.print(&p, at(100*ms))
+	term.group = shellGroup
+	term.print(&p, at(200*ms))
+
+	p.Output(at(300 * ms))
+	p.Scan(at(340 * ms))
+	assert.Equal(t, NeedProcess, p.Foreground(shellGroup, 0).Need)
+}
+
+// One case for each stored time that a step back moves.
+func TestPaneStepBackMovesStoredTimes(t *testing.T) {
+	const hour = time.Hour
+	// holding returns a pane whose idle hold started at hour+turn+OutputQuiet.
+	holding := func(turn time.Duration) (*Pane, *terminal) {
+		p := &Pane{}
+		term := claudeTerminal(paneWorking)
+		term.print(p, at(hour))
+		term.rows = paneIdle
+		term.print(p, at(hour+turn))
+		return p, term
+	}
+	t.Run("first output", func(t *testing.T) {
+		var p Pane
+		p.Output(at(hour))
+		for _, o := range []time.Duration{0, 30 * ms, 60 * ms, 90 * ms, 110 * ms} {
+			p.Output(at(o))
+		}
+		assert.Equal(t, at(OutputMaxLatency), p.Deadline())
+	})
+	t.Run("last output", func(t *testing.T) {
+		var p Pane
+		p.Output(at(hour))
+		p.Scan(at(0))
+		assert.Equal(t, at(OutputQuiet), p.Deadline())
+	})
+	t.Run("decision deadline and end of hold", func(t *testing.T) {
+		p, term := holding(3 * time.Second)
+		p.Scan(at(0))
+		require.Equal(t, at(DefaultIdleHold), p.Deadline())
+		assert.Equal(t, Idle, term.scan(p, p.Deadline()).To)
+	})
+	t.Run("start of hold", func(t *testing.T) {
+		p, term := holding(3 * time.Second)
+		p.Scan(at(0))
+		for i, o := range []time.Duration{160 * ms, 410 * ms} {
+			term.rows = []string{fmt.Sprintf("● Done %d.", i), "", "❯ "}
+			term.print(p, at(o))
+		}
+		assert.Equal(t, at(DefaultIdleHoldCap), p.Deadline())
+	})
+	t.Run("retry", func(t *testing.T) {
+		var p Pane
+		p.Output(at(hour))
+		p.Scan(at(hour + OutputQuiet))
+		p.Cancel(at(hour + OutputQuiet))
+		p.Scan(at(0))
+		assert.Equal(t, at(CancelDelay), p.Deadline())
+	})
+	t.Run("time of the scan", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneIdle)
+		p.Output(at(hour))
+		step := p.Scan(at(hour + OutputQuiet))
+		require.Equal(t, NeedForeground, step.Need)
+		p.Output(at(0))
+		p.Foreground(term.group, shellGroup)
+		p.Process(term.group, term.argv, "")
+		for _, row := range term.rows {
+			addLine(p.Rows(), row)
+		}
+		assert.Equal(t, at(DefaultStartupGrace), p.Screen("").Update.Deadline)
+	})
+	t.Run("identification time", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneIdle)
+		term.print(&p, at(hour))
+		p.Output(at(0))
+		assert.False(t, term.scan(&p, at(OutputQuiet)).Deadline.After(at(DefaultStartupGrace)))
+	})
+	t.Run("start of turn", func(t *testing.T) {
+		var p Pane
+		term := claudeTerminal(paneWorking)
+		term.print(&p, at(hour))
+		p.Scan(at(0))
+		term.rows = paneIdle
+		term.print(&p, at(3*time.Second))
+		assert.True(t, term.scan(&p, p.Deadline()).Done)
+	})
+	t.Run("end of turn", func(t *testing.T) {
+		p, term := holding(time.Second)
+		cancelAtScreen(t, p, jobGroup, "claude", p.Deadline())
+		p.Scan(at(0))
+		assert.False(t, term.scan(p, at(5*time.Second)).Done)
+	})
+}
+
+func TestPaneAgentChangesAroundCancel(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		group int
+		argv  string
+		agent Kind
+	}{
+		{"a third agent", jobGroup + 2, "opencode", OpenCode},
+		{"the first one again", jobGroup, "claude", Claude},
+		{"no agent", shellGroup, "", None},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var p Pane
+			term := claudeTerminal(paneWorking)
+			term.print(&p, at(0))
+			p.Output(at(time.Second))
+			cancelAtScreen(t, &p, jobGroup+1, "codex", at(time.Second+OutputQuiet))
+
+			term.group, term.argv, term.rows = tt.group, []string{tt.argv}, nil
+			u := term.scan(&p, p.Deadline())
+			assert.True(t, u.AgentChanged)
+			assert.Equal(t, tt.agent, u.Agent)
+			assert.Equal(t, Working, u.From, "the state last reported")
+			assert.Equal(t, Unknown, u.To)
+			assert.Equal(t, "identify", u.Rule)
+		})
+	}
 }
 
 // TestPaneRandom compares the deadline after output and the process reads
