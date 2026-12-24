@@ -262,6 +262,44 @@ func TestGPUTargetInstallsPendingWait(t *testing.T) {
 	}
 }
 
+// The next drawing of a released image waits on its release semaphore. That
+// shows when Vulkan itself signaled the semaphore: validation, which does not
+// follow imported payloads, then rejects a second signal unless the frame
+// consumed the first.
+func TestGPUTargetDrawConsumesReleaseWait(t *testing.T) {
+	tg := newGPUTarget(t, gpuConfig(t), 16, 16)
+	if tg.Device.Validation == nil {
+		t.Skip("needs the Vulkan validation layer")
+	}
+	outs := []Output{draw(t, tg, fill(red, 16, 16)), draw(t, tg, fill(red, 16, 16)), draw(t, tg, fill(red, 16, 16))}
+	waitFrames(t, tg)
+	release(t, tg, outs[0])
+	slot := tg.Slots[outs[0].Buffer]
+	if slot.Wait == nil || slot.WaitInFlight {
+		t.Fatalf("no release wait installed: %+v", slot)
+	}
+	signaled, err := tg.Device.NewBinaryFence(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tg.Device.SubmitEmpty(signaled, nil); err != nil {
+		t.Fatal(err)
+	}
+	slot.Wait.Close()
+	slot.Wait = signaled
+	draw(t, tg, fill(green, 16, 16))
+	waitFrames(t, tg)
+	if err := tg.Device.SubmitEmpty(signaled, nil); err != nil {
+		t.Fatal(err)
+	}
+	if messages := tg.Device.Validation.Messages(); len(messages) > 0 {
+		t.Fatalf("the drawing did not wait: %v", messages)
+	}
+	if err := tg.Device.SubmitEmpty(nil, signaled); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func retiredIDs(out Output) []uint64 {
 	var ids []uint64
 	for _, r := range out.Retired {
