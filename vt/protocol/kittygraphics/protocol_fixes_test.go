@@ -325,3 +325,18 @@ func TestDeleteByImageNumber(t *testing.T) {
 		})
 	}
 }
+
+// d=I with a placement which does not exist frees nothing.
+func TestDeleteDataOfMissingPlacement(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{})
+	s := NewSession(scene)
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1", rgba(1))
+	before := scene.Generation()
+	result, err := s.Feed(apc("a=d,d=I,i=1,p=5", ""))
+	if err != nil || len(result.Mutations) != 0 || scene.Generation() != before {
+		t.Fatalf("result = %#v, %v", result, err)
+	}
+	if _, ok := s.Image(1); !ok {
+		t.Fatal("image was freed")
+	}
+}
