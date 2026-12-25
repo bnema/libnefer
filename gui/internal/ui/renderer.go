@@ -245,7 +245,9 @@ func (r *Renderer) Deadline() (time.Time, bool) {
 // compositor. No event announces this: arm a short timer (for example 2 ms)
 // and call Render again. It is false while every buffer belongs to the
 // compositor; Released is the wake-up for that case.
-func (r *Renderer) Pending() bool { return r.unsent && r.target.Waiting() }
+func (r *Renderer) Pending() bool {
+	return r.unsent && r.rt.layoutErr == nil && r.target.Waiting()
+}
 
 // Resize sets the logical surface size and scale. Invalid values are ignored.
 func (r *Renderer) Resize(width, height int, scale float64) {
@@ -613,6 +615,11 @@ const eventClockSlack = time.Second
 // draws it. It returns false without touching the GPU when nothing changed, no
 // buffer is available yet (call it again after Released) or before the first
 // Resize. When it returns true, out describes the frame to present.
+//
+// It returns an error when the view cannot be laid out, for example a tree
+// deeper than 256 levels, Rect in a Stack styled display: flex, or text without
+// a usable font. The last frame stays on screen, and nothing wakes the loop: the
+// next Render builds the view again.
 func (r *Renderer) Render[T any](out *Output, model *T, view func(*Frame, *T)) (bool, error) {
 	if r.inHook {
 		return false, nil
@@ -628,6 +635,9 @@ func (r *Renderer) Render[T any](out *Output, model *T, view func(*Frame, *T)) (
 	}
 	if r.rt.Build(func(f *Frame) { view(f, model) }) {
 		r.unsent = true
+	}
+	if err := r.rt.layoutErr; err != nil {
+		return false, fmt.Errorf("gui: render: %w", err)
 	}
 	if r.closed || !r.unsent {
 		return false, nil

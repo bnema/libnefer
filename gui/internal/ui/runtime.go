@@ -91,8 +91,8 @@ type runtime struct {
 	redraw                bool
 	inputRects            []Rect
 	inputNil, inputStaged bool
-	// layoutErr is the error of the last layout that made Build fail, nil
-	// after a layout that succeeded. Measure reports it.
+	// layoutErr is the layout error that made the last Build fail, else nil.
+	// Render and Measure report it.
 	layoutErr error
 	// measuring marks the temporary runtime of Renderer.Measure: it shares the
 	// style and text caches of a Renderer, which only that Renderer's frames
@@ -155,6 +155,15 @@ func (r *runtime) Redraw() {
 	}
 }
 
+// failLayout records the layout error of a frame that is given up, with mu held.
+// The next Build tries again, but nothing asks for it: the view would fail the
+// same way, and the loop would spin.
+func (r *runtime) failLayout(err error) {
+	r.layoutErr = err
+	r.redraw = true
+	r.deadline = time.Time{}
+}
+
 // Target is a test-only committed-child-path helper; platform input uses route and Hit.
 func (r *runtime) Target(path ...int) *identity {
 	r.mu.Lock()
@@ -182,6 +191,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	defer r.buildMu.Unlock()
 	r.mu.Lock()
+	r.layoutErr = nil
 	// Discard the wake token for the batch we are about to process. New input
 	// arriving during construction leaves its own wake token for the next build.
 	select {
@@ -288,7 +298,6 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	// State can change while the view runs. Schedule another frame instead of
 	// overwriting that newer input with this frame's snapshot.
-	r.layoutErr = nil
 	if f.root != nil {
 		f.refresh(f.root)
 		drag := r.state.barDrag
@@ -301,10 +310,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		out, err := layout.Layout(input, opts)
 		if err != nil {
 			r.restoreVirtualScrolls(undo, drag)
-			r.layoutErr = err
+			r.failLayout(err)
 			locked = false
 			r.mu.Unlock()
-			r.Redraw()
 			return false
 		}
 		// Re-layout at most once after moving a focused caret into its editor
@@ -324,10 +332,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			out, err = layout.Layout(input, opts)
 			if err != nil {
 				r.restoreVirtualScrolls(undo, drag)
-				r.layoutErr = err
+				r.failLayout(err)
 				locked = false
 				r.mu.Unlock()
-				r.Redraw()
 				return false
 			}
 		}

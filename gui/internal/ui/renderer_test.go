@@ -13,7 +13,9 @@ import (
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/presentation/session"
 	"bnema.dev/libnefer/gui/internal/text"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type testModel struct {
@@ -702,6 +704,83 @@ func TestRendererMeasureLayoutError(t *testing.T) {
 	if _, _, err := r.Measure(&m, measureView, 100); err != nil {
 		t.Fatalf("after errors: %v", err)
 	}
+}
+
+// A layout error is returned once per Render and does not wake the loop, which
+// would otherwise spin. The next Render tries again.
+func TestRendererRenderLayoutError(t *testing.T) {
+	r, tg := newTestRenderer(t)
+	tg.EXPECT().Resize(mock.Anything, mock.Anything).Return()
+	r.Resize(100, 50, 1)
+	type model struct{ broken, animated bool }
+	m := model{animated: true}
+	views := 0
+	view := func(f *Frame, m *model) {
+		views++
+		root := f.Root()
+		if m.animated {
+			root.ProgressIndeterminate("busy")
+		}
+		if m.broken {
+			root.Stack(Inline("display:flex")).Box().Rect(0, 0, 10, 10)
+		}
+	}
+	var out Output
+	drawOK(tg, nil)
+	ok, err := r.Render(&out, &m, view)
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, set := r.Deadline()
+	require.True(t, set, "setup: the animation wants a frame")
+
+	m.broken = true
+	for range 2 {
+		r.Invalidate()
+		views = 0
+		ok, err = r.Render(&out, &m, view)
+		require.ErrorContains(t, err, "gui: render: layout: Rect")
+		assert.False(t, ok)
+		assert.Equal(t, 1, views)
+		select {
+		case <-r.Wake():
+			t.Error("a layout error woke the loop")
+		default:
+		}
+		_, set = r.Deadline()
+		assert.False(t, set, "a layout error left a deadline")
+	}
+
+	m = model{}
+	ok, err = r.Render(&out, &m, view)
+	require.NoError(t, err)
+	assert.True(t, ok, "the next Render must try again without Invalidate")
+}
+
+// A frame that found no free buffer must not leave Pending true when the next
+// view cannot be laid out: the loop would retry every few milliseconds.
+func TestRendererPendingAfterLayoutError(t *testing.T) {
+	r, tg := newTestRenderer(t)
+	tg.EXPECT().Resize(mock.Anything, mock.Anything).Return()
+	tg.EXPECT().Draw(mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Once()
+	tg.EXPECT().Waiting().Return(true)
+	r.Resize(100, 50, 1)
+	broken := false
+	view := func(f *Frame, broken *bool) {
+		root := f.Root()
+		if *broken {
+			root.Stack(Inline("display:flex")).Box().Rect(0, 0, 10, 10)
+		}
+	}
+	var out Output
+	_, err := r.Render(&out, &broken, view)
+	require.NoError(t, err)
+	require.True(t, r.Pending(), "setup: the frame waits for the GPU")
+
+	broken = true
+	r.Invalidate()
+	_, err = r.Render(&out, &broken, view)
+	require.Error(t, err)
+	assert.False(t, r.Pending())
 }
 
 func TestRendererMeasureDoesNotAgeSharedCaches(t *testing.T) {
