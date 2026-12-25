@@ -41,12 +41,12 @@ func TestScreenEraseScrollback(t *testing.T) {
 	screen.Write([]byte("\x1b[3J"))
 
 	require.Same(t, history, screen.History())
-	// Nothing but the limits and the next identity is left, so nothing of the
-	// erased rows is retained.
-	want := NewHistory(limits)
-	want.nextRowID = nextID
-	require.Equal(t, want, history)
+	require.Zero(t, history.Len())
+	require.Zero(t, history.LogicalBytes())
+	require.Equal(t, HistoryCompressionStats{}, history.CompressionStats())
 	require.Equal(t, limits, history.Limits())
+	require.Equal(t, nextID, history.NextRowID())
+	require.Equal(t, uint64(1), history.Erasures())
 	after := screen.Snapshot()
 	require.Equal(t, before.frame, after.frame)
 	require.Equal(t, before.RowIDs(), after.RowIDs())
@@ -105,4 +105,33 @@ func TestScreenEraseScrollbackWithoutHistory(t *testing.T) {
 		require.Zero(t, screen.History().Len())
 		require.Equal(t, "c   ", rowText(screen.RowCells(1)))
 	}
+}
+
+// A host sees the erase even when the same Write fills the history again.
+func TestScreenErasuresTellsOfAnErasedHistory(t *testing.T) {
+	screen := NewScreenWithHistory(4, 2, HistoryConfig{MaxRows: 100})
+	screen.Write([]byte("a\r\nb\r\nc\r\nd"))
+	before := screen.History().Len()
+	require.Zero(t, screen.History().Erasures())
+
+	screen.Write([]byte("\x1b[2J\x1b[3J\x1b[Ha\r\nb\r\nc\r\nd"))
+	require.Equal(t, before, screen.History().Len())
+	require.Equal(t, uint64(1), screen.History().Erasures())
+
+	screen.Write([]byte("\x1b[?1049h\x1b[3J\x1b[?1049l"))
+	require.Equal(t, uint64(1), screen.History().Erasures(), "alternate screen")
+
+	screen.Write([]byte("\x1b[3J\x1b[3J"))
+	require.Equal(t, uint64(2), screen.History().Erasures(), "empty history")
+
+	// Kept across disabling, and not saved.
+	sealed, tail, err := MarshalSealedHistory(screen.History().SealAndView())
+	require.NoError(t, err)
+	restored, err := HistoryFromBlobs(screen.History().Limits(), sealed, tail)
+	require.NoError(t, err)
+	require.Zero(t, restored.Erasures())
+	require.NoError(t, screen.History().SetLimits(HistoryConfig{}))
+	screen.Write([]byte("\r\n\r\n\x1b[3J"))
+	require.Equal(t, uint64(2), screen.History().Erasures(), "disabled history")
+	require.Zero(t, NewScreen(4, 2).History().Erasures())
 }

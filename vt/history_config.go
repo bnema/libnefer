@@ -48,7 +48,7 @@ func (h *History) SetLimits(config HistoryConfig) error {
 		return err
 	}
 	if config.MaxRows == 0 && config.MaxBytes == 0 {
-		*h = History{nextRowID: h.NextRowID()}
+		*h = History{nextRowID: h.NextRowID(), erasures: h.erasures}
 		return nil
 	}
 	rows := config.MaxRows

@@ -37,6 +37,8 @@ type Screen struct {
 	Style renderer.Style
 	// OnLineEvicted is called just before a full-width upward scroll recycles
 	// and blanks rows. The callback receives a stable copy of each evicted row.
+	// Rows which CSI 3J erases from the history are not reported; see
+	// History.Erasures.
 	OnLineEvicted func([]renderer.Cell)
 	// OnResponse is called synchronously from Write with reply bytes that the
 	// emulator must send back to the child process (DA, DSR, and ANSI/DEC mode
@@ -138,7 +140,8 @@ func NewScreenWithHistory(width, height int, config HistoryConfig) *Screen {
 }
 
 // History returns this screen's terminal history, or nil when history was not
-// configured with NewScreenWithHistory.
+// configured with NewScreenWithHistory. The pointer does not change, but CSI 3J
+// empties the history during Write; see History.Erasures.
 func (s *Screen) History() *History { return s.history }
 
 // Columns returns the visible grid width.

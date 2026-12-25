@@ -25,6 +25,9 @@ const maxRetainedTailCells = 4 * maxTailPreallocCells
 // History stores terminal rows in immutable chunks. It is intended to be
 // mutated by the owner of a Screen; views are safe to retain after later
 // appends.
+//
+// CSI 3J empties the history of a Screen during Write. Row IDs continue, views
+// taken before stay valid, and Erasures tells that it happened.
 type History struct {
 	maxRows           int
 	rowCeiling        int
@@ -50,6 +53,7 @@ type History struct {
 	logicalBytes      uint64
 	nextRowID         RowID
 	compressionCursor int
+	erasures          uint64
 	// privateHead is the oldest sealed chunk's wrapper when it was created by
 	// eviction and no view has captured it since. Eviction may then advance it
 	// in place instead of allocating a new wrapper per evicted row.
@@ -385,10 +389,25 @@ func (h *History) rebuildTailAccounting() {
 	h.logicalBytes = h.logicalBytes - old + h.tailBytes
 }
 
+// Erasures returns how many times CSI 3J erased retained rows; erasing an empty
+// history does not count. A reader which follows the history across a Write
+// compares it to learn that the rows it knew are gone, even when new ones have
+// taken their place. It is not saved by MarshalHistory.
+func (h *History) Erasures() uint64 {
+	if h == nil {
+		return 0
+	}
+	return h.erasures
+}
+
 // erase removes every row and releases their storage. The limits and the next
 // row identity stay, and views taken before keep their rows.
 func (h *History) erase() {
+	if h.rows == 0 {
+		return
+	}
 	*h = History{
+		erasures:    h.erasures + 1,
 		maxRows:     h.maxRows,
 		rowCeiling:  h.rowCeiling,
 		maxBytes:    h.maxBytes,
