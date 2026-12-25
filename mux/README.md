@@ -80,6 +80,7 @@ func run() error {
 | `snapshot` | Encode and decode terminal session checkpoints |
 | `snapshot/store` | Save those checkpoints on disk, crash-safe |
 | `daemon` | Run one background process per user |
+| `livesocket` | Keep old shells connected to Wayland and SSH agents |
 
 Full reference: `go doc -all bnema.dev/libnefer/mux/<package>`.
 
