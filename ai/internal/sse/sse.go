@@ -1,5 +1,6 @@
 // Package sse is the private Server-Sent Events plumbing shared by the chat
-// adapters: event framing and lossless, context-aware event delivery.
+// adapters: event framing and lossless, context-aware event delivery. It also
+// holds the HTTP client and error rules of every request with credentials.
 //
 // Framing is derived from packages/provider/sse.go of zut
 // (github.com/bnema/zut), MIT License, Copyright (c) 2026 Patric Eckhart.

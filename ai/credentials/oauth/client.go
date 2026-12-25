@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 )
 
 // Provider describes an OAuth authorization-code flow.
@@ -33,7 +34,7 @@ type Provider struct {
 type Client struct {
 	Provider          Provider
 	AuthURL, TokenURL string
-	HTTP              *http.Client
+	HTTP              *http.Client // optional; redirects are never followed
 	Now               func() time.Time
 }
 
@@ -123,21 +124,19 @@ func (c Client) token(ctx context.Context, form url.Values) (ai.OAuthToken, erro
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
 	if err != nil {
-		return ai.OAuthToken{}, err
+		return ai.OAuthToken{}, fmt.Errorf("token request: %w", sse.TransportError(err))
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", "application/json")
 	client := c.HTTP
 	if client == nil {
-		// A redirect would resend the code, verifier or refresh token to
-		// another URL, so it surfaces as a non-2xx error instead.
-		client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}}
+		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	resp, err := client.Do(req)
+	// A redirect would resend the code, verifier or refresh token to another
+	// URL, so it surfaces as a non-2xx error instead.
+	resp, err := sse.Client(client).Do(req)
 	if err != nil {
-		return ai.OAuthToken{}, fmt.Errorf("token request: %w", err)
+		return ai.OAuthToken{}, fmt.Errorf("token request: %w", sse.TransportError(err))
 	}
 	// The body is only read; a close error cannot change the token result.
 	defer func() { _ = resp.Body.Close() }()

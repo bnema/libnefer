@@ -64,7 +64,7 @@ func Do(ctx context.Context, r Request) (string, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.URL, &body)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("create request: %w", sse.TransportError(err))
 	}
 	for k, vs := range r.Header {
 		req.Header[k] = vs

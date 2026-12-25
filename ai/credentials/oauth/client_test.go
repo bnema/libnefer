@@ -91,6 +91,16 @@ func TestAuthorizeConfiguration(t *testing.T) {
 	assert.Equal(t, url.Values{"response_type": {"code"}, "client_id": {"client"}, "scope": {"scope"}, "redirect_uri": {"redirect"}, "code_challenge": {"challenge"}, "code_challenge_method": {"S256"}, "state": {"state"}, "extra": {"value"}}, u.Query())
 }
 
+func TestTokenRequestErrorsHoldNoURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // refuses connections
+	for _, endpoint := range []string{srv.URL + "/private-path", "http://user:private-path@host:bad port/"} {
+		_, err := Client{Provider: Provider{TokenURL: endpoint}}.Refresh(t.Context(), ai.OAuthToken{RefreshToken: "refresh"})
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "private-path")
+	}
+}
+
 func TestTokenRequestRejectsRedirectAndHidesBody(t *testing.T) {
 	var forwarded atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,11 +118,13 @@ func TestTokenRequestRejectsRedirectAndHidesBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := Client{Provider: Provider{TokenURL: srv.URL + "/redirect"}}.Refresh(context.Background(), ai.OAuthToken{RefreshToken: "refresh"})
-	require.EqualError(t, err, "token request: HTTP 307")
-	assert.Zero(t, forwarded.Load(), "the refresh token must not follow a redirect")
+	for name, client := range map[string]*http.Client{"default": nil, "injected": {}} {
+		_, err := Client{Provider: Provider{TokenURL: srv.URL + "/redirect"}, HTTP: client}.Refresh(context.Background(), ai.OAuthToken{RefreshToken: "refresh"})
+		require.EqualError(t, err, "token request: HTTP 307", name)
+		assert.Zero(t, forwarded.Load(), "%s: the refresh token must not follow a redirect", name)
+	}
 
-	_, err = Client{Provider: Provider{TokenURL: srv.URL}}.Refresh(context.Background(), ai.OAuthToken{RefreshToken: "refresh"})
+	_, err := Client{Provider: Provider{TokenURL: srv.URL}}.Refresh(context.Background(), ai.OAuthToken{RefreshToken: "refresh"})
 	require.EqualError(t, err, "token request: HTTP 400")
 	assert.NotContains(t, err.Error(), "secret-marker")
 }

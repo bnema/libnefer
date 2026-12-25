@@ -127,17 +127,18 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 func TestTransportErrorsHoldNoURL(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close() // refuses connections
-	base := srv.URL + "/private-path"
-	creds := aimocks.NewMockCredentialSource(t)
-	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: "tok"}, nil)
-	tr := &Transcriber{Credentials: creds, BaseURL: base, RealtimeURL: base}
+	for _, base := range []string{srv.URL + "/private-path", "http://user:private-path@host:bad port/"} {
+		creds := aimocks.NewMockCredentialSource(t)
+		creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: "tok"}, nil)
+		tr := &Transcriber{Credentials: creds, BaseURL: base, RealtimeURL: base}
 
-	_, err := tr.Transcribe(t.Context(), audio, "")
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "private-path")
-	_, err = tr.Stream(t.Context(), bytes.NewReader(nil), "", nil)
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "private-path")
+		_, err := tr.Transcribe(t.Context(), audio, "")
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "private-path")
+		_, err = tr.Stream(t.Context(), bytes.NewReader(nil), "", nil)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "private-path")
+	}
 }
 
 func TestStreamUnauthorizedHoldsNoToken(t *testing.T) {
