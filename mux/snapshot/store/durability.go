@@ -1,9 +1,11 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"bnema.dev/libnefer/mux/snapshot"
 )
@@ -28,11 +30,22 @@ func (s dirSet) addParentIfPresent(path string) {
 
 func (r *Repository) syncDirectories(dirs dirSet) error {
 	for dir := range dirs {
-		if err := r.syncDirectory(dir); err != nil {
+		if err := r.syncDirectory(dir); err != nil && !r.foreignParent(dir, err) {
 			return fmt.Errorf("sync snapshot directory: %w", err)
 		}
 	}
 	return nil
+}
+
+// writeAccess is W_OK of access(2).
+const writeAccess = 0x2
+
+// foreignParent reports whether err is a refusal to sync the parent of the
+// repository where this process cannot write either: it cannot have created the
+// repository there, so it has no entry to make durable.
+func (r *Repository) foreignParent(dir string, err error) bool {
+	return dir == filepath.Dir(r.dir) && errors.Is(err, os.ErrPermission) &&
+		errors.Is(syscall.Access(dir, writeAccess), os.ErrPermission)
 }
 
 // sessionDirectories lists the directories ensureSession creates, outermost

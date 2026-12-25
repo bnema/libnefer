@@ -34,7 +34,8 @@
 // replaces HEAD last. Objects are never overwritten, nor is a manifest that
 // HEAD names. Before Publish or ReconcileCheckpoint writes HEAD, the
 // directories holding reused files and directories are synced, except those of
-// the generation HEAD already names. Publishing the current generation again
+// the generation HEAD already names, and a parent of the repository that this
+// process can neither read nor write. Publishing the current generation again
 // syncs the directories of its whole checkpoint, and ReconcileCheckpoint on a
 // matching HEAD those of the incarnation and its manifests. The removals that a
 // collection makes among objects and temporary files are not all synced: after
