@@ -327,6 +327,51 @@ func TestEnsureContextEndsTheWait(t *testing.T) {
 	}
 }
 
+// Start fails because the context ended, as a command that the context killed.
+func TestEnsureCancelledStart(t *testing.T) {
+	killed := errors.New("signal: killed")
+	tests := []struct {
+		name string
+		// fail is what Start returns once the context has ended.
+		fail    func(context.Context) error
+		wantErr []error
+		message string
+	}{
+		{
+			name:    "error that does not say why",
+			fail:    func(context.Context) error { return killed },
+			wantErr: []error{context.Canceled, killed},
+			message: "spawning daemon: context canceled: signal: killed",
+		},
+		{
+			name:    "error that already matches the context",
+			fail:    func(ctx context.Context) error { return ctx.Err() },
+			wantErr: []error{context.Canceled},
+			message: "spawning daemon: context canceled",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var daemon scenario
+			options := daemon.options(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			options.Start = func(ctx context.Context) error {
+				cancel()
+				return tt.fail(ctx)
+			}
+
+			_, err := Ensure(ctx, options)
+
+			for _, want := range tt.wantErr {
+				require.ErrorIs(t, err, want)
+			}
+			require.EqualError(t, err, tt.message)
+			require.NoDirExists(t, options.StartLockPath)
+		})
+	}
+}
+
 func TestEnsureFailures(t *testing.T) {
 	startFailed := errors.New("no such program")
 	tests := []struct {

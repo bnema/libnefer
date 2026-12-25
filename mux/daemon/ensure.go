@@ -89,7 +89,8 @@ type Options[T any] struct {
 // lifetime lock still lets only one daemon run at a time.
 //
 // The returned error is ErrUnreachable or ErrLockHeld when a budget runs out,
-// and then also matches the last error of Dial. It is that of ctx when ctx ends.
+// and then also matches the last error of Dial. It is that of ctx when ctx ends;
+// if Start failed by then, it matches the error of Start too.
 func Ensure[T any](ctx context.Context, options Options[T]) (T, error) {
 	var zero T
 	if options.LockPath == "" || options.StartLockPath == "" || options.Dial == nil || options.Start == nil {
@@ -191,6 +192,11 @@ func startAndDial[T any](ctx context.Context, options Options[T]) (T, error) {
 			return zero, err
 		}
 		if err := options.Start(ctx); err != nil {
+			// The end of ctx can be what made Start fail, in words that do not
+			// say so, such as "signal: killed".
+			if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+				err = fmt.Errorf("%w: %w", ctxErr, err)
+			}
 			log.Error("daemon spawn failed", "err", err)
 			return zero, fmt.Errorf("spawning daemon: %w", err)
 		}
