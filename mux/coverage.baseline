@@ -1,6 +1,7 @@
 # Statement coverage of each package by all the tests of its module, in percent.
 # Written by 'make coverage-update', checked by 'make coverage-check'.
 agent 96.5
+daemon 89.2
 frame 94.0
 fuzzy 95.9
 kv 87.4

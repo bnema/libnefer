@@ -79,6 +79,7 @@ func run() error {
 | `fuzzy` | Rank text against a typed query |
 | `snapshot` | Encode and decode terminal session checkpoints |
 | `snapshot/store` | Save those checkpoints on disk, crash-safe |
+| `daemon` | Run one background process per user |
 
 Full reference: `go doc -all bnema.dev/libnefer/mux/<package>`.
 
