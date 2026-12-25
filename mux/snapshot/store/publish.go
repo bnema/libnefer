@@ -18,8 +18,10 @@ import (
 // without changes. Objects already referenced by the current generation may be
 // left out; those given but not referenced are an error.
 //
-// A manifest of the next generation that HEAD does not name is the leftover of
-// an interrupted Publish, and is replaced. Without HEAD a different manifest of
+// A manifest of the next generation that HEAD does not name is replaced: it is
+// the leftover of an interrupted Publish, or of one that ReconcileCheckpoint
+// moved HEAD back from. The caller's record must not name it, see the locking
+// rule of the package. Without HEAD a different manifest of
 // generation 1 is refused: CollectIncarnationGarbage with a zero keep
 // (&snapshot.CheckpointRef{}) removes it.
 func (r *Repository) Publish(ctx context.Context, publication snapshot.Publication) error {
@@ -161,7 +163,8 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		// Without HEAD, this manifest may have been the current one.
 		return withKind(ErrConflict, fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation))
 	default:
-		// HEAD names the parent, so nothing names this leftover.
+		// HEAD names the parent, so only the caller's record could name this
+		// manifest, which the locking rule of the package forbids.
 		if err := ctx.Err(); err != nil {
 			return err
 		}

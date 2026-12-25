@@ -18,6 +18,12 @@
 // for a nil keep: collecting between the first publication and its record
 // removes the whole incarnation.
 //
+// A save of the record that returns an error has an unknown outcome: the new
+// reference may be on disk. Before reconciling, collecting or publishing another
+// content, save the same reference again, or read the durable record back.
+// Otherwise a Publish of the same generation can replace the manifest that the
+// record names.
+//
 // Concurrency: the methods of a Repository are safe for concurrent use, and
 // those that take an incarnation run one at a time for it. SnapshotIncarnations
 // takes no lock. Nothing coordinates two Repository values or two processes on
