@@ -9,6 +9,8 @@ import (
 	"bnema.dev/libnefer/mux/layout"
 )
 
+// The errors of the decoders, matched with errors.Is. MarshalManifest and
+// MarshalObject return ErrInvalidData or ErrUnknownPane.
 var (
 	ErrBadMagic      = errors.New("snapshot: bad magic")
 	ErrBadVersion    = errors.New("snapshot: bad version")
@@ -29,8 +31,8 @@ const (
 	maxSnapshotDecodedAllocation = 256 << 20
 )
 
-// MaxGenerationPayloadBytes bounds the inflated object payloads of one
-// incremental generation, the same budget an uncompressed checkpoint had.
+// MaxGenerationPayloadBytes is the budget a reader should give to the inflated
+// object payloads of one generation. The package does not enforce it.
 const MaxGenerationPayloadBytes = 256 << 20
 
 type payloadWriter struct{ b []byte }

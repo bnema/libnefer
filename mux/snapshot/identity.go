@@ -37,6 +37,7 @@ func NewIncarnationID(r io.Reader) (IncarnationID, error) {
 	return id, nil
 }
 
+// String returns the lowercase hexadecimal identity.
 func (id IncarnationID) String() string {
 	return hex.EncodeToString(id[:])
 }

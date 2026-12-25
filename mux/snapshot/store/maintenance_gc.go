@@ -66,8 +66,7 @@ func (r *Repository) CollectIncarnationGarbage(ctx context.Context, id snapshot.
 // pruneGenerationsLocked keeps the committed generation and its immediate
 // predecessor. The other generations, including a forward orphan newer than the
 // committed checkpoint, are removed before unreferenced objects and leftover
-// temporary files. The
-// caller holds the incarnation's session lock.
+// temporary files. The caller holds the incarnation's session lock.
 func (r *Repository) pruneGenerationsLocked(ctx context.Context, id snapshot.IncarnationID, committed snapshot.CheckpointRef) error {
 	generationsDir := filepath.Join(r.sessionPath(id), repositoryGenerations)
 	entries, err := r.readGarbageCollectionDirectory(generationsDir)

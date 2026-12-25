@@ -8,20 +8,15 @@
 // A first Publish has generation 1 and no parent. Each next one has the
 // following generation and the current checkpoint as parent. The caller records
 // the CheckpointRef of a successful publication (its generation and
-// snapshot.ManifestDigest) and gives it to LoadCheckpoint.
+// snapshot.ManifestDigest) and gives it to LoadCheckpoint. The package example
+// shows the whole sequence.
 //
-//	repo, err := store.New(dir, nil)
-//	if err != nil {
-//		return err
-//	}
-//	if err := repo.Publish(ctx, publication); err != nil {
-//		return err
-//	}
-//	ref := snapshot.CheckpointRef{
-//		Generation:     publication.Generation,
-//		ManifestDigest: snapshot.ManifestDigest(publication.Manifest),
-//	}
-//	generation, err := repo.LoadCheckpoint(ctx, publication.IncarnationID, publication.Name, ref)
+// Locking: the caller needs one lock of its own, per incarnation, that covers
+// both "publish, then record the reference" and "read the record, then collect
+// or reconcile". A collection that runs between a publication and its record
+// still has the older reference, and removes the new checkpoint. The same holds
+// for a nil keep: collecting between the first publication and its record
+// removes the whole incarnation.
 //
 // Concurrency: the methods of a Repository are safe for concurrent use, and
 // those that take an incarnation run one at a time for it. SnapshotIncarnations
@@ -31,13 +26,13 @@
 // Durability: every file is written to a temporary name and synced before it is
 // linked or renamed into place, and the directory is synced after. Publish
 // replaces HEAD last. Objects are never overwritten, nor is a manifest that
-// HEAD names. Before
-// Publish or ReconcileCheckpoint writes HEAD, the directories holding reused
-// files and directories are synced, except those of the generation HEAD already
-// names. Publishing the current generation again syncs the directories of its
-// whole checkpoint, and ReconcileCheckpoint on a matching HEAD those of the
-// incarnation and its manifests. The removals of unreferenced objects are not
-// synced: after a crash, the next collection removes them again.
+// HEAD names. Before Publish or ReconcileCheckpoint writes HEAD, the
+// directories holding reused files and directories are synced, except those of
+// the generation HEAD already names. Publishing the current generation again
+// syncs the directories of its whole checkpoint, and ReconcileCheckpoint on a
+// matching HEAD those of the incarnation and its manifests. The removals that a
+// collection makes among objects and temporary files are not all synced: after
+// a crash, the next collection removes them again.
 package store
 
 import (

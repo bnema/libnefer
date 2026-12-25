@@ -10,10 +10,13 @@ import (
 	"bnema.dev/libnefer/mux/layout"
 )
 
+// ManifestVersion is the version MarshalManifest writes and the only one
+// UnmarshalManifest reads. Version 5 has zlib-compressed objects.
+const ManifestVersion = uint16(5)
+
 const (
 	manifestMagic                = "VEVM"
 	objectMagic                  = "VEVO"
-	ManifestVersion              = uint16(5) // Objects are zlib-compressed; reject older checkpoints before loading them.
 	objectVersion                = uint16(2) // kind, raw payload length, zlib payload
 	manifestHeaderSize           = 16
 	objectEnvelopeBodyPrefixSize = 1 + 4 // object kind and payload length
@@ -36,16 +39,22 @@ const (
 	maxObjectPayloadSize  = maxDecodedBodySize - objectEnvelopeBodyPrefixSize
 )
 
+// ManifestDigest returns the SHA-256 of an encoded manifest, the digest of a
+// CheckpointRef.
 func ManifestDigest(encoded []byte) Digest { return sha256.Sum256(encoded) }
 
+// ObjectKind is the role of an object in a pane.
 type ObjectKind uint8
 
+// The object kinds.
 const (
 	HistoryChunk ObjectKind = iota + 1
 	HistoryTail
 	RecoveryTranscript
 )
 
+// ObjectRef names an object from a manifest. Size is the length of its encoded
+// bytes, Object.Data.
 type ObjectRef struct {
 	Kind   ObjectKind
 	Digest Digest
@@ -63,6 +72,7 @@ type Manifest struct {
 	Tabs             []ManifestTab
 }
 
+// ManifestTab is one tab: its size, layout and panes.
 type ManifestTab struct {
 	StableID   string
 	Cols       uint16
@@ -73,6 +83,7 @@ type ManifestTab struct {
 	Panes      []ManifestPane
 }
 
+// ManifestPane is one pane. The package comment says what its objects hold.
 type ManifestPane struct {
 	ID         layout.PaneID
 	StableID   string
@@ -83,6 +94,7 @@ type ManifestPane struct {
 	Process    *Process
 }
 
+// MarshalManifest validates m and encodes it.
 func MarshalManifest(m Manifest) ([]byte, error) {
 	if err := validateManifest(m); err != nil {
 		return nil, err
@@ -117,6 +129,8 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 	return marshalManifestEnvelope(manifestMagic, w.b)
 }
 
+// UnmarshalManifest decodes and validates an encoded manifest. A tab without a
+// layout gets a Tree with a nil Root.
 func UnmarshalManifest(encoded []byte) (Manifest, error) {
 	body, err := unmarshalManifestEnvelope(encoded, manifestMagic)
 	if err != nil {
@@ -195,8 +209,8 @@ func decodeManifest(body []byte) (Manifest, error) {
 }
 
 // MarshalObject frames payload as a zlib-compressed VEVO object and returns the
-// bytes together with the SHA-256 address of those complete bytes. Encoding is
-// deterministic, so equal payloads still share one content address.
+// bytes together with the SHA-256 address of those complete bytes. Programs
+// built with one Go version give equal payloads the same address.
 func MarshalObject(kind ObjectKind, payload []byte) (Object, error) {
 	if !validObjectKind(kind) || len(payload) == 0 || len(payload) > maxObjectPayloadSize {
 		return Object{}, fmt.Errorf("%w: object", ErrInvalidData)
