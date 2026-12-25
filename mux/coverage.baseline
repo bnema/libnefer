@@ -2,6 +2,7 @@
 # Written by 'make coverage-update', checked by 'make coverage-check'.
 agent 96.5
 frame 94.0
+kv 87.4
 layout 89.9
 pty 89.0
 quic 90.3

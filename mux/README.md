@@ -75,6 +75,7 @@ func run() error {
 | `quic` | Exchange messages over QUIC with one-time credentials ([server example](quic/example_test.go)) |
 | `sshquic` | Start a QUIC server over SSH and connect to it ([example](sshquic/example_test.go)) |
 | `safedir` | Create or check a directory private to the current user |
+| `kv` | Keep small key/value data in one file |
 
 Full reference: `go doc -all bnema.dev/libnefer/mux/<package>`.
 
