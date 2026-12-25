@@ -1,5 +1,5 @@
-bnema.dev/libnefer/vt v0.12.0 h1:mS7bWugoPn6w8/nO9YWKzJ+VAJHJ9nFZdM174MniXao=
-bnema.dev/libnefer/vt v0.12.0/go.mod h1:tsngiRhNVr2J5jfsnuu/w8x7rdC0KKTnPK8RVusLtg8=
+bnema.dev/libnefer/vt v0.14.0 h1:anSgeSlhm+xhais7UnsQRfAqOA8hk3YARZp0uwVE7TI=
+bnema.dev/libnefer/vt v0.14.0/go.mod h1:tsngiRhNVr2J5jfsnuu/w8x7rdC0KKTnPK8RVusLtg8=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
 github.com/quic-go/quic-go v0.66.0 h1:NCsBBGZrI2HZC6aKt4I89T5i4Crt39EYNqkh0w2Wgmg=
