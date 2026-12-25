@@ -11,8 +11,8 @@ pty 94.5
 quic 90.5
 rawterm 80.7
 safedir 76.5
-snapshot 81.8
-snapshot/store 81.0
+snapshot 82.8
+snapshot/store 81.2
 ssh 92.6
 sshquic 93.6
 unixsock 81.3
