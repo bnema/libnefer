@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/mux/daemon"
+	"bnema.dev/libnefer/mux/unixsock"
 )
 
 // The daemon runs here in a goroutine, so that the example is one program. A
@@ -41,7 +42,9 @@ func Example() {
 		}
 		defer owner.Release()
 
-		listener, err := net.Listen("unix", socket)
+		// Under the lifetime lock. Bind removes the socket file that a killed
+		// daemon left, which would make net.Listen fail.
+		listener, err := unixsock.Bind(socket)
 		listening <- err
 		if err != nil {
 			return err
