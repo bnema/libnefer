@@ -57,12 +57,18 @@ func (g Generation) payload(ref ObjectRef, kind ObjectKind, budget *int) ([]byte
 	if uint32(len(data)) != ref.Size {
 		return nil, fmt.Errorf("snapshot: object size mismatch")
 	}
-	gotKind, payload, err := UnmarshalObject(data)
+	gotKind, size, compressed, err := preflightObject(data)
 	if err != nil || gotKind != kind {
 		return nil, fmt.Errorf("snapshot: invalid object")
 	}
-	if len(payload) > *budget {
+	// The declared length, which inflating then verifies: nothing over the
+	// budget is allocated.
+	if int(size) > *budget {
 		return nil, fmt.Errorf("snapshot: generation payload too large")
+	}
+	payload, err := inflateObjectPayload(compressed, size)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot: invalid object")
 	}
 	*budget -= len(payload)
 	return payload, nil

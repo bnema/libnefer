@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -111,6 +112,26 @@ func TestPaneRoundTrip(t *testing.T) {
 			require.Equal(t, want, lines)
 		})
 	}
+}
+
+// An object over the budget is refused from its declared length, before it is
+// inflated.
+func TestGenerationHistoryDoesNotInflateOverBudget(t *testing.T) {
+	const size = 64 << 20
+	object, err := MarshalObject(HistoryTail, make([]byte, size))
+	require.NoError(t, err)
+	g := Generation{Objects: map[Digest][]byte{object.Digest: object.Data}}
+	pane := ManifestPane{Tail: ObjectRef{Kind: HistoryTail, Digest: object.Digest, Size: uint32(len(object.Data))}}
+	budget := 10
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err = g.History(pane, &budget)
+	runtime.ReadMemStats(&after)
+
+	require.EqualError(t, err, "snapshot: generation payload too large")
+	require.Equal(t, 10, budget)
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(size/64))
 }
 
 func TestGenerationHistoryRejects(t *testing.T) {
