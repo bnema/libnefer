@@ -114,10 +114,15 @@ func (g *screenGraphicsState) holdsImages() bool {
 // MarshalSealedHistory, the tail included: it carries the next row ID of the
 // history. The views and data must come from one capture, see MarshalLive.
 //
+// History().Erasures reports the value of the saved screen: restoring is not an
+// erase, and an erase before the save stays visible. History().NextRowID is the
+// larger of the saved value and that of the views. Both are restored whatever the
+// config and the views, which decide only which rows are kept.
+//
 // The restored screen always has a History. With a zero config it is disabled,
-// as with NewScreenWithHistory, and the views are ignored; SetLimits can enable
-// it later. This also applies to a screen saved from NewScreen, whose History
-// was nil.
+// as with NewScreenWithHistory, and no row of the views is kept; SetLimits can
+// enable it later. This also applies to a screen saved from NewScreen, whose
+// History was nil.
 //
 // The row IDs of the views must be those of the saved screen: distinct, and
 // neither on its grid nor still to be allocated by it. Otherwise RestoreLive
@@ -158,6 +163,13 @@ func RestoreLive(data []byte, config HistoryConfig, history ...HistoryView) (*Sc
 	}
 	if config.MaxRows == 0 && config.MaxBytes == 0 {
 		s.history = NewHistory(config)
+		for _, view := range history {
+			next := view.NextRowID()
+			if next > maxLiveRowID {
+				return invalid()
+			}
+			s.history.nextRowID = max(s.history.nextRowID, next)
+		}
 	} else {
 		restored, ok := s.restoreLiveHistory(config, history)
 		if !ok {
@@ -165,6 +177,8 @@ func RestoreLive(data []byte, config HistoryConfig, history ...HistoryView) (*Sc
 		}
 		s.history = restored
 	}
+	s.history.erasures = c.erasures
+	s.history.nextRowID = max(s.history.nextRowID, c.historyNext)
 	s.fullRedraw()
 	return s, nil
 }
@@ -235,6 +249,10 @@ type liveCodec struct {
 	data     []byte
 	decoding bool
 	failed   bool
+	// erasures and historyNext are the decoded state of the history, which is
+	// built later.
+	erasures    uint64
+	historyNext RowID
 }
 
 // take consumes n bytes while decoding, or returns nil and fails.
@@ -509,7 +527,14 @@ func (c *liveCodec) screen(s *Screen) {
 	c.bytes(&title, maxEscapeBufferLen)
 	c.bytes(&s.escapeBuf, maxKittyEscapeBufferLen)
 	c.byte(&s.discard)
+	// The state of the history that its rows and config do not carry: the next
+	// row ID is in the views too, but a disabled history has no rows.
+	erasures, historyNext := s.history.Erasures(), uint64(s.history.NextRowID())
+	c.uint64(&erasures)
+	c.uint64(&historyNext)
+	c.erasures, c.historyNext = erasures, RowID(historyNext)
 	if c.decoding {
+		c.failed = c.failed || historyNext == 0 || historyNext > uint64(maxLiveRowID)
 		c.failed = c.failed || int(rune(last)) != last
 		s.lastPrinted = rune(last)
 		s.terminalTitle = string(title)
@@ -520,7 +545,7 @@ func (c *liveCodec) screen(s *Screen) {
 // passes can reach outside its grid or reuse a row ID.
 func (s *Screen) validLive() bool {
 	width, height := s.frame.Width, s.frame.Height
-	if width > maxLiveColumns || s.geometry.Cols != width || s.geometry.Rows != height || s.nextRowID > maxLiveRowID {
+	if width > maxLiveColumns || s.geometry.Cols != width || s.geometry.Rows != height || s.nextRowID > maxLiveRowID || s.history.NextRowID() > maxLiveRowID {
 		return false
 	}
 	var ids rowIDSet

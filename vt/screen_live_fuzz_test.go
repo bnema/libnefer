@@ -6,7 +6,7 @@ import (
 	renderer "bnema.dev/libnefer/vt/core"
 )
 
-const liveSeed = "one two three\r\n界👍\x1b[31;48;2;1;2;3mx\x1b7\x1b[2;3r\x1b[?6h\x1b[?1049h\x1b[>5u\x1b(0qq\x1b[3b\x1b]0;t\x07\x1b]9;4;1\x07\x1b[6n\x1b[?1049l\x1b8\xe7\x95\x8c\x1b[?2004h\x1b[c"
+const liveSeed = "one two three\r\n界👍\x1b[31;48;2;1;2;3mx\x1b7\x1b[2;3r\x1b[?6h\x1b[?1049h\x1b[>5u\x1b(0qq\x1b[3b\x1b]0;t\x07\x1b]9;4;1\x07\x1b[6n\x1b[?1049l\x1b8\xe7\x95\x8c\x1b[?2004h\x1b[3J\x1b[c"
 
 func FuzzRestoreLive(f *testing.F) {
 	for _, s := range []*Screen{NewScreen(8, 3), NewScreen(0, 0)} {
@@ -35,7 +35,7 @@ func FuzzRestoreLive(f *testing.F) {
 			if _, err := s.MarshalLive(); err != nil {
 				t.Fatalf("a restored screen cannot be saved: %v", err)
 			}
-			s.Write([]byte("x\x1b[6n界\x1b[3b\x1b[2@\x1b[2P\x1b[L\x1bM\x1b[K\x1b8y\r\n\n\n\x1b[?1049lz\r\n\n\n\x1b[?1049hw\x1b[J"))
+			s.Write([]byte("x\x1b[6n界\x1b[3b\x1b[2@\x1b[2P\x1b[L\x1bM\x1b[K\x1b8y\r\n\n\n\x1b[?1049lz\r\n\n\n\x1b[?1049hw\x1b[J\x1b[3J"))
 			s.Resize(5, 2)
 			s.Write([]byte("\x1b8abcdefghijkl\r\n\n"))
 			s.Resize(11, 6)

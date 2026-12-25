@@ -392,7 +392,11 @@ func (h *History) rebuildTailAccounting() {
 // Erasures returns how many times CSI 3J erased retained rows; erasing an empty
 // history does not count. A reader which follows the history across a Write
 // compares it to learn that the rows it knew are gone, even when new ones have
-// taken their place. It is not saved by MarshalHistory.
+// taken their place.
+//
+// MarshalHistory does not save it: a History rebuilt from blobs starts at zero.
+// Screen.MarshalLive does, and RestoreLive restores it, so that a reader can
+// compare a value taken before the save with one of the restored screen.
 func (h *History) Erasures() uint64 {
 	if h == nil {
 		return 0

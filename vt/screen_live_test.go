@@ -26,7 +26,7 @@ var liveOmitted = map[reflect.Type]map[string]string{
 		"OnNotify":               "callback, set by the caller",
 		"OnProgress":             "callback, set by the caller",
 		"OnClipboard":            "callback, set by the caller",
-		"history":                "saved by the history codec, given to RestoreLive",
+		"history":                "rows go through the history codec; erasures is coded on its own",
 		"damage":                 "a restored screen is a full redraw",
 		"damageGeneration":       "a restored screen is a full redraw",
 		"damageSaturated":        "a restored screen is a full redraw",
@@ -44,6 +44,37 @@ var liveOmitted = map[reflect.Type]map[string]string{
 	},
 	reflect.TypeFor[cursorState](): {},
 	reflect.TypeFor[buffer]():      {},
+	reflect.TypeFor[History](): {
+		"maxRows":           "from the config of RestoreLive",
+		"rowCeiling":        "from the config of RestoreLive",
+		"maxBytes":          "from the config of RestoreLive",
+		"byteCeiling":       "from the config of RestoreLive",
+		"chunkRows":         "from the config of RestoreLive",
+		"chunks":            "rebuilt from the views",
+		"tail":              "rebuilt from the views",
+		"tailCells":         "rebuilt from the views",
+		"tailBounds":        "rebuilt from the views",
+		"tailIDs":           "rebuilt from the views",
+		"tailBytes":         "accounting, rebuilt with the rows",
+		"tailPageWidth":     "accounting, rebuilt with the rows",
+		"tailPageRows":      "accounting, rebuilt with the rows",
+		"tailPageStyles":    "accounting, rebuilt with the rows",
+		"tailPagePayloads":  "accounting, rebuilt with the rows",
+		"rows":              "accounting, rebuilt with the rows",
+		"cells":             "accounting, rebuilt with the rows",
+		"logicalBytes":      "accounting, rebuilt with the rows",
+		"cachedTail":        "cache",
+		"styleScratch":      "scratch",
+		"payloadScratch":    "scratch",
+		"styleRowScratch":   "scratch",
+		"compressionCursor": "idle compression restarts from the oldest page",
+		"privateHead":       "eviction optimization",
+		"spare":             "eviction optimization",
+	},
+	reflect.TypeFor[screenGraphicsState](): {
+		"scene": "images are not saved",
+		"kitty": "images are not saved",
+	},
 }
 
 // liveSaved lists the fields liveCodec codes.
@@ -62,7 +93,9 @@ var liveSaved = map[reflect.Type][]string{
 	reflect.TypeFor[cursorState](): {
 		"row", "col", "style", "originMode", "insertMode", "autoWrapMode", "charsets", "shiftOut", "saved", "pendingWrap",
 	},
-	reflect.TypeFor[buffer](): {"frame", "boundaries", "rowIDs"},
+	reflect.TypeFor[buffer]():              {"frame", "boundaries", "rowIDs"},
+	reflect.TypeFor[History]():             {"erasures", "nextRowID"},
+	reflect.TypeFor[screenGraphicsState](): {},
 }
 
 func TestLiveScreenFieldsAreAccountedFor(t *testing.T) {
@@ -107,7 +140,9 @@ func requireNoZeroField(t *testing.T, path string, v reflect.Value) {
 	}
 }
 
-func TestRestoreLiveKeepsEveryField(t *testing.T) {
+// liveEveryFieldScreen returns a screen whose saved fields all differ from
+// zero, but discard, which excludes escapeBuf.
+func liveEveryFieldScreen() *Screen {
 	rgb := renderer.RGB{R: 1, G: 2, B: 3}
 	pen := renderer.Style{
 		Bold: true, Italic: true, Inverse: true, Attrs: renderer.AttrDim, Foreground: 4, Background: 5,
@@ -137,7 +172,13 @@ func TestRestoreLiveKeepsEveryField(t *testing.T) {
 	s.defaultFG, s.defaultBG, s.defaultColorsKnown = rgb, rgb, true
 	s.colorSchemeMode, s.colorSchemeLight, s.colorSchemeSet = true, true, true
 	s.lastPrinted, s.terminalTitle, s.escapeBuf = 'z', "title", []byte("\x1b[3")
+	s.history = NewHistory(HistoryConfig{})
+	s.history.erasures, s.history.nextRowID = 2, 9
+	return s
+}
 
+func TestRestoreLiveKeepsEveryField(t *testing.T) {
+	s := liveEveryFieldScreen()
 	requireNoZeroField(t, "Screen", reflect.ValueOf(s))
 	liveRestore(t, s)
 
@@ -178,6 +219,7 @@ func liveDump(s *Screen) []string {
 			out = append(out, fmt.Sprintf("buffer%d row %d id=%d %+v %+v", i, y, b.rowIDs[y], b.boundaries[y], b.frame.Row(y)))
 		}
 	}
+	out = append(out, fmt.Sprintf("erasures=%d next=%d", s.history.Erasures(), s.history.NextRowID()))
 	// A disabled history and none are the same: a restored screen always has one.
 	if h := s.history; h != nil && (h.Cap() != 0 || h.ByteCap() != 0) {
 		view := h.View()
@@ -378,6 +420,7 @@ func TestRestoreLiveContinuesEveryCut(t *testing.T) {
 		{"collapsed", 6, 2, small, []liveStep{liveOut("ab\x1b7"), liveResize(0, 4), liveOut("cd\r\n\x1b[5Cx"), liveResize(3, 0), liveOut("e\x1bM"), liveResize(6, 2), liveOut("f\x1b8g")}},
 		{"reset", 8, 3, small, []liveStep{liveOut("a\r\nb\r\nc\r\nd\x1b[?1049h\x1b[>3u\x1bcnew" + liveQueries)}},
 		{"cancelled and unknown sequences", 10, 3, small, []liveStep{liveOut("a\x1b[1\x18b\x1b]0;x\x1ac\x1bPdcs\x1b\\d\x1b^pm\x1b\\\x1bXsos\x1b\\\x1b_apc\x1b\\e\x1b[12\x1b[mf\x1b(\x1b=\x1b\x01g\xff\xc3h")}},
+		{"erased history", 8, 2, small, []liveStep{liveOut("a\r\nb\r\nc\r\nd\x1b[3Je\r\nf\r\ng\x1b[3J\x1b[3J\x1b[?1049h\x1b[3J\x1b[?1049lh\r\ni\x1b[3Jj")}},
 		{"byte limit", 8, 2, HistoryConfig{MaxBytes: 700, ChunkRows: 3}, []liveStep{liveOut("\x1b[31ma\r\n\x1b[32mb\r\nc\r\n\x1b[1md\r\ne\r\nf\r\n\x1b[mg\r\nh\r\ni\r\nj\r\nk\r\nl")}},
 		{"images leave text alone", 10, 3, small, []liveStep{liveOut("a\x1b_Ga=t,i=1,f=24,s=1,v=1;AAAA\x1b\\b\x1b_Ga=t,f=24,s=1,v=1;AA\x18c\x1b_Ga=q,i=2,f=24,s=1,v=1;AAAA\x9cd\x1b_Gbad\x1b\x1b\\e\x1b_Gcut\x1b[31mf")}},
 	}
@@ -652,6 +695,7 @@ func TestRestoreLiveRejectsInconsistentState(t *testing.T) {
 		{"ignored sequence", func(s *Screen) { s.discard = 'z' }},
 		{"two parser states", func(s *Screen) { s.discard, s.escapeBuf = '[', []byte{0x1b} }},
 		{"whole character pending", func(s *Screen) { s.escapeBuf = []byte("a") }},
+		{"history row ID space", func(s *Screen) { s.history = &History{nextRowID: maxLiveRowID + 1} }},
 		{"escape too long", func(s *Screen) { s.escapeBuf = append([]byte("\x1b["), make([]byte, maxEscapeBufferLen)...) }},
 	}
 	for _, tt := range tests {
@@ -696,6 +740,7 @@ func TestRestoreLiveHistory(t *testing.T) {
 		{name: "repeated rows", config: config, views: []HistoryView{view, view}, fails: true},
 		{name: "live row", config: config, views: []HistoryView{other.View()}, fails: true},
 		{name: "row not allocated yet", config: config, views: []HistoryView{unallocated.View()}, fails: true},
+		{name: "disabled, row IDs out of range", config: HistoryConfig{}, views: []HistoryView{{nextRowID: maxLiveRowID + 1}}, fails: true},
 		{name: "bad config", config: HistoryConfig{MaxRows: -1}, fails: true},
 	}
 	for _, tt := range tests {
@@ -777,4 +822,89 @@ func TestRestoreLiveAllocationIsBoundedByTheData(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	require.ErrorIs(t, err, errInvalidLive)
 	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<10))
+}
+
+// TestRestoreLiveErasures: a reader comparing two values of Erasures sees the
+// same answer with and without a restore in between.
+func TestRestoreLiveErasures(t *testing.T) {
+	config := HistoryConfig{MaxRows: 4}
+	tests := []struct {
+		name    string
+		restore HistoryConfig
+	}{
+		{"same limits", config},
+		{"fewer rows", HistoryConfig{MaxRows: 1}},
+		{"history disabled", HistoryConfig{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewScreenWithHistory(6, 2, config)
+			s.Write([]byte("a\r\nb\r\nc"))
+			before := s.History().Erasures()
+			s.Write([]byte("\x1b[3J\r\nd\r\ne")) // the reader missed this write
+			data, err := s.MarshalLive()
+			require.NoError(t, err)
+			restored, err := RestoreLive(data, tt.restore, liveHistoryViews(t, s)...)
+			require.NoError(t, err)
+			require.NotEqual(t, before, restored.History().Erasures())
+			require.Equal(t, s.History().Erasures(), restored.History().Erasures())
+
+			require.NoError(t, restored.History().SetLimits(config))
+			held := restored.History().Erasures()
+			restored.Write([]byte("\r\nf\r\ng\x1b[3J"))
+			require.Equal(t, held+1, restored.History().Erasures())
+		})
+	}
+}
+
+// TestRestoreLiveKeepsNextRowID: with no row in the history, only the live
+// state tells the next ID, so that both sides give the same one to a new row.
+func TestRestoreLiveKeepsNextRowID(t *testing.T) {
+	enabled, disabled := HistoryConfig{MaxRows: 8}, HistoryConfig{}
+	tests := []struct {
+		name          string
+		saved, config HistoryConfig
+		views         bool
+	}{
+		{"zero config, no views", enabled, disabled, false},
+		{"zero config, views", enabled, disabled, true},
+		{"disabled on both sides", disabled, disabled, true},
+		{"enabled, no views", enabled, enabled, false},
+		{"disabled after use", disabled, enabled, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewScreenWithHistory(6, 2, enabled)
+			s.Write([]byte("a\r\nb\r\nc\r\nd\r\ne"))
+			require.NoError(t, s.History().SetLimits(tt.saved))
+			data, err := s.MarshalLive()
+			require.NoError(t, err)
+			var views []HistoryView
+			if tt.views {
+				views = liveHistoryViews(t, s)
+			}
+			restored, err := RestoreLive(data, tt.config, views...)
+			require.NoError(t, err)
+			require.Equal(t, RowID(4), s.History().NextRowID())
+			require.Equal(t, s.History().NextRowID(), restored.History().NextRowID())
+
+			var ids [2]RowID
+			for i, screen := range []*Screen{s, restored} {
+				h := screen.History()
+				require.NoError(t, h.SetLimits(enabled))
+				require.NoError(t, h.Append([]renderer.Cell{{Rune: 'x'}}, LineBound{End: 1}))
+				ids[i] = h.View().RowID(h.Len() - 1)
+			}
+			require.Equal(t, ids[0], ids[1])
+		})
+	}
+
+	// The larger value of the live state and the views wins.
+	ahead := NewHistory(enabled)
+	require.NoError(t, ahead.AppendWithID([]renderer.Cell{{Rune: 'x'}}, LineBound{End: 1}, 100))
+	data, err := NewScreen(6, 2).MarshalLive()
+	require.NoError(t, err)
+	restored, err := RestoreLive(data, disabled, ahead.View())
+	require.NoError(t, err)
+	require.Equal(t, RowID(101), restored.History().NextRowID())
 }
