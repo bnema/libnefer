@@ -376,9 +376,10 @@ func TestForwardOneAtATime(t *testing.T) {
 	local := socketPath(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	listener, err := net.Listen("unix", local+".g")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: local + ".g", Net: "unix"})
 	require.NoError(t, err)
 	defer func() { _ = listener.Close() }()
+	require.NoError(t, listener.SetDeadline(time.Now().Add(30*time.Second)))
 	ended := make(chan error, 1)
 	go func() {
 		_, err := Forward(ctx, helper("spawn-hang", local), local, Options{})
