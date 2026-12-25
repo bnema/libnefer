@@ -4,7 +4,9 @@ import "time"
 
 // Pane timing.
 const (
-	// OutputQuiet is how long output must pause before the pane is scanned.
+	// OutputQuiet is how long output must pause before the pane is scanned. Each
+	// output starts the pause again, unlike in vev, which scans up to 40 ms later:
+	// a turn of about 2 s can end with Done in one and not in the other.
 	OutputQuiet = 40 * time.Millisecond
 	// OutputMaxLatency bounds the wait for a scan under continuous output.
 	OutputMaxLatency = 120 * time.Millisecond
