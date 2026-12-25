@@ -71,7 +71,7 @@ func run() error {
 | `rawterm` | Set raw mode, get and set the terminal size |
 | `unixsock` | Connect processes of the same user |
 | `frame` | Send messages over a byte stream |
-| `ssh` | Exchange messages with a remote command ([example](ssh/example_test.go)) |
+| `ssh` | Exchange messages with a remote command ([example](ssh/example_test.go)) or forward a Unix socket to it |
 | `quic` | Exchange messages over QUIC with one-time credentials ([server example](quic/example_test.go)) |
 | `sshquic` | Start a QUIC server over SSH and connect to it ([example](sshquic/example_test.go)) |
 | `safedir` | Create or check a directory private to the current user |

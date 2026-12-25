@@ -254,16 +254,21 @@ func (w *processWaiter) close() error {
 
 func (w *processWaiter) exit() error { return w.wait(exitTimeout) }
 
-// wait must run only once stdout is no longer read, as os/exec requires: after
-// Recv saw its end, or after Close closed it.
+// wait must run only once a stdout pipe is no longer read, as os/exec requires:
+// after Recv saw its end, or after Close closed it. A timeout of zero or less
+// waits without a limit.
 func (w *processWaiter) wait(timeout time.Duration) error {
 	w.once.Do(func() {
 		waited := make(chan error, 1)
 		go func() { waited <- w.cmd.Wait() }()
+		var expired <-chan time.Time // never fires without a limit
+		if timeout > 0 {
+			expired = time.After(timeout)
+		}
 		var err error
 		select {
 		case err = <-waited:
-		case <-time.After(timeout):
+		case <-expired:
 			_ = w.cmd.Process.Kill()
 			err = <-waited
 		}
