@@ -167,6 +167,7 @@ func (s *outlineSegment) count() int { return max(1, s.op) }
 
 // outline returns the segments of a glyph in pixels, y pointing down.
 func outline(face *Face, id font.GID, size fixed.Int26_6) (segments []outlineSegment, err error) {
+	defer damaged(&err)
 	if face.Variable {
 		outline, ok := face.Shape.GlyphData(id).(font.GlyphOutline)
 		if !ok {

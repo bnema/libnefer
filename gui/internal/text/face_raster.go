@@ -41,6 +41,7 @@ func (f *Face) rasterReady() bool {
 
 // openRaster returns nil for a variable face.
 func (f *Face) openRaster() (raster *sfnt.Font, err error) {
+	defer damaged(&err)
 	reader, err := f.catalog.source.Open(f.path)
 	if err != nil {
 		return nil, err
@@ -92,6 +93,7 @@ func (f *Face) closeFont(reader io.Closer) {
 
 // glyphIndex returns the glyph of r in a face that is rasterReady.
 func (f *Face) glyphIndex(buf *sfnt.Buffer, r rune) (font.GID, bool) {
+	defer f.contain()
 	if f.Shape != nil {
 		id, ok := f.Shape.NominalGlyph(r)
 		return id, ok && id != 0
@@ -134,6 +136,7 @@ func lineExtents(loader *ot.Loader) (font.FontExtents, bool) {
 // lineMetrics returns the advance of 'M', the ascent and the line height at a
 // size in pixels; ok is false when the font lacks them.
 func (f *Face) lineMetrics(buf *sfnt.Buffer, size float64) (advance, ascent, height float64, ok bool) {
+	defer f.contain()
 	id, found := f.glyphIndex(buf, 'M')
 	if !found {
 		return 0, 0, 0, false

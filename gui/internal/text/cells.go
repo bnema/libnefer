@@ -97,11 +97,15 @@ func (c *CellFont) Metrics(size float64) CellMetrics {
 		return c.metrics
 	}
 	width, ascent, height := size*0.6, size*0.8, size*1.2
-	if f := c.primary(); f != nil {
-		f = c.engine.atWeight(f, c.requests[0].Weight)
-		if w, a, h, ok := f.lineMetrics(&c.buf, size); ok && h > 0 {
+	for f := c.primary(); f != nil; f = c.primary() {
+		w, a, h, ok := c.engine.atWeight(f, c.requests[0].Weight).lineMetrics(&c.buf, size)
+		if f.bad {
+			continue // damaged: take the next one
+		}
+		if ok && h > 0 {
 			width, ascent, height = w, a, h
 		}
+		break
 	}
 	c.size, c.metrics = size, CellMetrics{
 		Width:    max(1, int(math.Round(width))),

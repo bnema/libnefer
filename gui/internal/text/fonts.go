@@ -337,6 +337,7 @@ type Face struct {
 	extents    font.FontExtents
 	hasExtents bool
 	zones      *hintZones // nil until measured
+	base       *Face      // the face this is an instance of, or nil
 	used       bool       // since the last releaseUnused
 	// drawn is the Raster that rasterReady opened. Its mapping is never
 	// released, so it is reused.
@@ -362,6 +363,9 @@ func (f *Face) WithVariations(v []font.Variation) *Face {
 	clone.Shape = font.NewFace(&shared)
 	clone.Shape.SetVariations(v)
 	clone.zones = nil
+	if clone.base == nil {
+		clone.base = f
+	}
 	clone.Variations = append([]font.Variation(nil), v...)
 	clone.variationKey, clone.variationSet = VariationHash(clone.Variations), true
 	return &clone
@@ -547,9 +551,12 @@ func (c *Catalog) indexPositions(todo []int) {
 func (c *Catalog) releaseUnused() {
 	clear(c.ranked)
 	c.ranked = c.ranked[:0]
+	if c.source == nil {
+		return
+	}
 	release := func(faces []*Face) {
 		for i, f := range faces {
-			if f.catalog == nil || f.Shape == nil || f.used {
+			if f.Shape == nil || f.used {
 				continue
 			}
 			faces[i] = &Face{ID: f.ID, Family: f.Family, familyKey: f.familyKey, Aspect: f.Aspect, path: f.path, index: f.index,
@@ -605,44 +612,57 @@ func Load(source FontSource) (*Catalog, error) {
 	c := &Catalog{}
 	for _, name := range names {
 		data := files[name]
-		loaders, e := ot.NewLoaders(bytes.NewReader(data))
+		faces, e := parseFaces(name, data)
 		if e != nil {
-			problems = append(problems, fmt.Errorf("font %s: %w", name, e))
-			continue
+			problems = append(problems, e)
 		}
-		collection, e := sfnt.ParseCollection(data)
-		if e != nil {
-			problems = append(problems, fmt.Errorf("raster font %s: %w", name, e))
-			continue
+		for _, f := range faces {
+			f.catalog = c
 		}
-		if collection.NumFonts() != len(loaders) {
-			problems = append(problems, fmt.Errorf("font %s: mismatched collection length", name))
-			continue
-		}
-		sum := sha256.Sum256(data)
-		for index, loader := range loaders {
-			parsed, err := font.NewFont(loader)
-			if err != nil {
-				problems = append(problems, fmt.Errorf("font %s face %d: %w", name, index, err))
-				continue
-			}
-			raster, err := collection.Font(index)
-			if err != nil {
-				problems = append(problems, fmt.Errorf("raster font %s face %d: %w", name, index, err))
-				continue
-			}
-			shape := font.NewFace(parsed)
-			raw, tableErr := loader.RawTable(ot.MustNewTag("fvar"))
-			desc := shape.Describe()
-			id := fmt.Sprintf("%x/%d", sum, index)
-			c.Faces = append(c.Faces, &Face{ID: id, Family: desc.Family, familyKey: font.NormalizeFamily(desc.Family), Aspect: desc.Aspect, Shape: shape, Raster: raster, Data: data, Variable: tableErr == nil && len(raw) > 0, weights: readWeights(raw)})
-		}
+		c.Faces = append(c.Faces, faces...)
 	}
 	c.Diagnostics = problems
 	if len(c.Faces) == 0 {
 		return nil, fmt.Errorf("no usable fonts: %w", errors.Join(problems...))
 	}
 	return c, nil
+}
+
+// parseFaces loads the faces of a font file in memory, without those that err
+// tells about.
+func parseFaces(name string, data []byte) (faces []*Face, err error) {
+	defer damaged(&err)
+	loaders, err := ot.NewLoaders(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("font %s: %w", name, err)
+	}
+	collection, err := sfnt.ParseCollection(data)
+	if err != nil {
+		return nil, fmt.Errorf("raster font %s: %w", name, err)
+	}
+	if collection.NumFonts() != len(loaders) {
+		return nil, fmt.Errorf("font %s: mismatched collection length", name)
+	}
+	sum := sha256.Sum256(data)
+	var problems []error
+	for index, loader := range loaders {
+		parsed, err := font.NewFont(loader)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("font %s face %d: %w", name, index, err))
+			continue
+		}
+		raster, err := collection.Font(index)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("raster font %s face %d: %w", name, index, err))
+			continue
+		}
+		shape := font.NewFace(parsed)
+		raw, tableErr := loader.RawTable(ot.MustNewTag("fvar"))
+		desc := shape.Describe()
+		id := fmt.Sprintf("%x/%d", sum, index)
+		faces = append(faces, &Face{ID: id, Family: desc.Family, familyKey: font.NormalizeFamily(desc.Family), Aspect: desc.Aspect, Shape: shape, Raster: raster, Data: data, Variable: tableErr == nil && len(raw) > 0, weights: readWeights(raw)})
+	}
+	return faces, errors.Join(problems...)
 }
 
 // ready loads a selected face once. A failed face is permanently excluded from matching.
@@ -657,50 +677,68 @@ func (f *Face) ready() bool {
 	if f.catalog == nil {
 		return false
 	}
-	reader, err := f.catalog.source.Open(f.path)
-	if err != nil {
+	if err := f.load(); err != nil {
 		f.fail(err)
 		return false
+	}
+	return true
+}
+
+func (f *Face) load() (err error) {
+	defer damaged(&err)
+	reader, err := f.catalog.source.Open(f.path)
+	if err != nil {
+		return err
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, maxFontBytes+1))
 	f.closeFont(reader)
-	if err == nil && len(data) > maxFontBytes {
-		err = fmt.Errorf("font exceeds %d byte limit", maxFontBytes)
-	}
 	if err != nil {
-		f.fail(err)
-		return false
+		return err
+	}
+	if len(data) > maxFontBytes {
+		return fmt.Errorf("font exceeds %d byte limit", maxFontBytes)
 	}
 	loaders, err := ot.NewLoaders(bytes.NewReader(data))
 	if err != nil {
-		f.fail(err)
-		return false
+		return err
 	}
 	collection, err := sfnt.ParseCollection(data)
 	if err != nil {
-		f.fail(err)
-		return false
+		return err
 	}
 	if f.index >= len(loaders) || f.index >= collection.NumFonts() {
-		f.fail(errors.New("face index out of range"))
-		return false
+		return errors.New("face index out of range")
 	}
 	parsed, err := font.NewFont(loaders[f.index])
 	if err != nil {
-		f.fail(err)
-		return false
+		return err
 	}
 	raster, err := collection.Font(f.index)
 	if err != nil {
-		f.fail(err)
-		return false
+		return err
 	}
 	raw, tableErr := loaders[f.index].RawTable(ot.MustNewTag("fvar"))
-	f.Data, f.Shape, f.Raster = data, font.NewFace(parsed), raster
-	f.Variable = tableErr == nil && len(raw) > 0
-	f.weights = readWeights(raw)
+	variable := tableErr == nil && len(raw) > 0
+	weights := readWeights(raw)
+	f.Data, f.Shape, f.Raster, f.Variable, f.weights = data, font.NewFace(parsed), raster, variable, weights
 	f.cmap = nil // Shape answers coverage now
-	return true
+	return nil
+}
+
+// damaged turns a panic of the font libraries, which trust offsets inside the
+// file, into *err. Defer it around calls into them.
+func damaged(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("damaged font: %v", r)
+	}
+}
+
+// contain gives the face up when the font libraries panic. Defer it in functions
+// whose zero results mean that the face has nothing to offer.
+func (f *Face) contain() {
+	if r := recover(); r != nil {
+		f.fail(fmt.Errorf("damaged font: %v", r))
+	}
 }
 
 // cmapLacks reports whether the face, not loaded yet, surely lacks a glyph
@@ -738,7 +776,12 @@ func (f *Face) cmapLacks(cluster []rune) bool {
 // or nil, also when the full load would surely fail. A seekable reader is
 // read through the metadata limit; another one whole, within the face size
 // limit.
-func (f *Face) readCmap() font.Cmap {
+func (f *Face) readCmap() (cmap font.Cmap) {
+	defer func() {
+		if recover() != nil {
+			cmap = nil // the full load decides
+		}
+	}()
 	rc, err := f.catalog.source.Open(f.path)
 	if err != nil {
 		return nil
@@ -775,14 +818,19 @@ func (f *Face) readCmap() font.Cmap {
 	if err != nil {
 		return nil
 	}
-	cmap, _, err := font.ProcessCmap(table, os2.FontPage())
+	cmap, _, err = font.ProcessCmap(table, os2.FontPage())
 	if err != nil {
 		return nil
 	}
 	return cmap
 }
+
+// fail excludes the face, with all its instances, from matching.
 func (f *Face) fail(err error) {
 	f.bad = true
+	if f.base != nil {
+		f.base.bad = true
+	}
 	if f.catalog == nil {
 		return
 	}
@@ -978,7 +1026,7 @@ func (c *Catalog) rankFaces(r Request) []*Face {
 	seen := map[*Face]bool{}
 	var out []*Face
 	add := func(f *Face) {
-		if f != nil && !seen[f] {
+		if f != nil && !f.bad && !seen[f] {
 			out = append(out, f)
 			seen[f] = true
 		}

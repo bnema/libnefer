@@ -2,6 +2,7 @@ package text
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 
@@ -92,7 +93,7 @@ func (e *Engine) atWeight(f *Face, weight float32) *Face {
 	if len(e.instances) >= maxInstances {
 		e.dropInstances() // text already laid out keeps its own
 	}
-	v := f.WithVariations([]font.Variation{{Tag: wght, Value: weight}})
+	v := f.vary([]font.Variation{{Tag: wght, Value: weight}})
 	e.instances = append(e.instances, instance{f, weight, v})
 	return v
 }
@@ -103,10 +104,51 @@ func (e *Engine) dropInstances() {
 	e.shaper = shaping.HarfbuzzShaper{}
 }
 
+// vary is WithVariations, or f when its axes are damaged.
+func (f *Face) vary(v []font.Variation) (varied *Face) {
+	defer func() {
+		if recover() != nil {
+			varied = f
+		}
+	}()
+	return f.WithVariations(v)
+}
+
+// errDamaged reports a face that failed while shaping and is excluded now.
+var errDamaged = errors.New("damaged font")
+
+func (e *Engine) shapeItem(item shaping.Input, f *Face) (out shaping.Output, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			f.fail(fmt.Errorf("shaping: %v", r))
+			e.shaper = shaping.HarfbuzzShaper{} // left in the middle of a text
+			err = errDamaged
+		}
+	}()
+	return e.shaper.Shape(item), nil
+}
+
+// extents returns the line metrics of the first usable face of r, in units of
+// its em; ok is false when it has none.
+func (e *Engine) extents(r Request) (ascent, height float64, ok bool) {
+	measure := func(f *Face) (ext font.FontExtents, upem float64, ok bool) {
+		defer f.contain()
+		ext, ok = f.Shape.FontHExtents()
+		return ext, float64(f.Shape.Upem()), ok
+	}
+	for f := e.catalog.primary(r); f != nil; f = e.catalog.primary(r) {
+		ext, upem, ok := measure(e.instance(f, r))
+		if !f.bad {
+			return float64(ext.Ascender) / upem, float64(ext.Ascender-ext.Descender+ext.LineGap) / upem, ok
+		}
+	}
+	return 0, 0, false
+}
+
 // instance returns f as r asks for it.
 func (e *Engine) instance(f *Face, r Request) *Face {
 	if len(r.Variations) > 0 {
-		return f.WithVariations(r.Variations)
+		return f.vary(r.Variations)
 	}
 	return e.atWeight(f, r.Weight)
 }
@@ -179,17 +221,7 @@ func clusterFaces(seg *segmenter.Segmenter, selected []*font.Face, text []rune, 
 		g := it.Grapheme()
 		f := choices[0]
 		for _, candidate := range choices {
-			all := true
-			for _, r := range g.Text {
-				if r == 0x200d || r >= 0xfe00 && r <= 0xfe0f {
-					continue
-				}
-				if _, ok := candidate.Shape.NominalGlyph(r); !ok {
-					all = false
-					break
-				}
-			}
-			if all {
+			if faceCovers(candidate, g.Text) {
 				f = candidate
 				break
 			}
@@ -203,6 +235,7 @@ func clusterFaces(seg *segmenter.Segmenter, selected []*font.Face, text []rune, 
 
 // faceCovers checks an entire grapheme, ignoring format selectors.
 func faceCovers(f *Face, cluster []rune) bool {
+	defer f.contain()
 	for _, ch := range cluster {
 		if ch == 0x200d || ch >= 0xfe00 && ch <= 0xfe0f {
 			continue
@@ -364,7 +397,11 @@ func (e *Engine) shape(text []rune, r Request, direction di.Direction, levels []
 	out := sc.outs[:0]
 	for _, item := range sc.levelled {
 		if item.RunEnd > item.RunStart {
-			out = append(out, e.shaper.Shape(item))
+			shaped, err := e.shapeItem(item, sc.reverse[item.Face])
+			if err != nil {
+				return nil, nil, err
+			}
+			out = append(out, shaped)
 		}
 	}
 	clear(out[len(out):cap(out)]) // drop glyph references from longer earlier calls
@@ -457,6 +494,9 @@ func (e *Engine) measure(s string, r Request, width float64) (Layout, error) {
 	}
 	result.Direction = direction
 	outs, reverse, err := e.shape(text, r, direction, paraLevels)
+	for errors.Is(err, errDamaged) { // without that face
+		outs, reverse, err = e.shape(text, r, direction, paraLevels)
+	}
 	if err != nil {
 		return result, err
 	}
@@ -465,11 +505,8 @@ func (e *Engine) measure(s string, r Request, width float64) (Layout, error) {
 	}
 	baseline := r.Size * 0.8
 	height := r.Size * 1.2
-	primary := e.instance(e.catalog.primary(r), r).Shape
-	if ext, ok := primary.FontHExtents(); ok {
-		unit := r.Size / float64(primary.Upem())
-		baseline = float64(ext.Ascender) * unit
-		height = float64(ext.Ascender-ext.Descender+ext.LineGap) * unit
+	if ascent, line, ok := e.extents(r); ok {
+		baseline, height = ascent*r.Size, line*r.Size
 	}
 	if height <= 0 {
 		height = r.Size * 1.2
