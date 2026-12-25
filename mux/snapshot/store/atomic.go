@@ -15,18 +15,9 @@ import (
 )
 
 func (r *Repository) ensureSession(id snapshot.IncarnationID) error {
-	sessionPath := r.sessionPath(id)
-	for _, directory := range []struct {
-		path  string
-		phase string
-	}{
-		{r.dir, "repository"},
-		{filepath.Join(r.dir, repositorySessionsDir), "sessions"},
-		{sessionPath, "session"},
-		{filepath.Join(sessionPath, repositoryObjectsDir), "objects"},
-		{filepath.Join(sessionPath, repositoryGenerations), "generations"},
-	} {
-		if err := r.ensurePrivateDirectoryPhase(directory.path, directory.phase); err != nil {
+	phases := []string{"repository", "sessions", "session", "objects", "generations"}
+	for i, path := range r.sessionDirectories(id) {
+		if err := r.ensurePrivateDirectoryPhase(path, phases[i]); err != nil {
 			return fmt.Errorf("create snapshot repository directory: %w", err)
 		}
 	}

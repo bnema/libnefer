@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"bnema.dev/libnefer/mux/snapshot"
 )
@@ -72,7 +73,8 @@ func (r *Repository) loadCheckpointLocked(ctx context.Context, id snapshot.Incar
 
 // ReconcileCheckpoint makes HEAD name ref, the checkpoint the caller has
 // recorded. It validates ref before writing HEAD. A HEAD that already names ref
-// is left alone, without validating anything.
+// is left alone, without validating anything; the directories of the
+// incarnation and of its manifests are synced.
 func (r *Repository) ReconcileCheckpoint(ctx context.Context, id snapshot.IncarnationID, ref snapshot.CheckpointRef) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -84,17 +86,22 @@ func (r *Repository) ReconcileCheckpoint(ctx context.Context, id snapshot.Incarn
 	lock := r.lockSession(key)
 	defer r.unlockSession(lock)
 	// HEAD normally already names the committed checkpoint. Skip the full
-	// reload and the durable rewrite then; only a divergent or unreadable HEAD
+	// reload and the rewrite then; only a divergent or unreadable HEAD
 	// needs repair, and repair still validates the checkpoint first.
 	if generation, digest, err := r.readHead(id); err == nil && generation == ref.Generation && digest == ref.ManifestDigest {
-		return nil
+		// Publish syncs what HEAD needs before writing it, so only the rename
+		// of HEAD is in doubt. The generations are cheap to sync with it.
+		return r.syncDirectories(dirSet{r.sessionPath(id): {}, filepath.Dir(r.manifestPath(id, generation)): {}})
 	}
-	_, manifest, err := r.loadCheckpointLocked(ctx, id, "", ref)
+	checkpoint, manifest, err := r.loadCheckpointLocked(ctx, id, "", ref)
 	if err != nil {
 		return fmt.Errorf("validate checkpoint before HEAD repair: %w", err)
 	}
 	if manifest.Name == "" {
 		return fmt.Errorf("validate checkpoint before HEAD repair: invalid manifest name")
+	}
+	if err := r.syncCheckpoint(id, checkpoint.Objects); err != nil {
+		return err
 	}
 	return r.writeMutable(r.headPath(id), marshalHead(ref.Generation, ref.ManifestDigest))
 }

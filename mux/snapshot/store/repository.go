@@ -28,11 +28,13 @@
 // Durability: every file is written to a temporary name and synced before it is
 // linked or renamed into place, and the directory is synced after. Publish
 // replaces HEAD last. Objects are never overwritten, nor is a manifest that
-// HEAD names. A file or
-// directory that an interrupted Publish left is reused without syncing its
-// parent again, so a later power loss can still remove it. The removals of
-// unreferenced objects are not synced: after a crash, the next collection
-// removes them again.
+// HEAD names. Before
+// Publish or ReconcileCheckpoint writes HEAD, the directories holding reused
+// files and directories are synced, except those of the generation HEAD already
+// names. Publishing the current generation again syncs the directories of its
+// whole checkpoint, and ReconcileCheckpoint on a matching HEAD those of the
+// incarnation and its manifests. The removals of unreferenced objects are not
+// synced: after a crash, the next collection removes them again.
 package store
 
 import (

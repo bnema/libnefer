@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"bnema.dev/libnefer/mux/snapshot"
 )
@@ -45,10 +46,10 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 	// A replay may find a forward orphan left after publication but before its
 	// caller recorded it. Accept it only after the canonical checkpoint loader has
 	// revalidated the pointer digest, manifest, and every referenced object.
-	if unchanged, err := r.unchangedPublication(ctx, publication); err != nil {
+	if replayed, objects, err := r.unchangedPublication(ctx, publication); err != nil {
 		return err
-	} else if unchanged {
-		return nil
+	} else if replayed {
+		return r.syncCheckpoint(publication.IncarnationID, objects)
 	}
 
 	current, currentManifest, currentRefs, err := r.currentIncarnationPublication(ctx, publication)
@@ -63,6 +64,20 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 			return fmt.Errorf("snapshot generation %d: immutable conflict", publication.Generation)
 		}
 		return nil
+	}
+
+	// HEAD vouches for the directories of the generation it names: they were
+	// synced before it was written. Anything else found in place may be an
+	// unsynced leftover, whose directory goes to pending.
+	pending := dirSet{}
+	if current == 0 {
+		for _, dir := range r.sessionDirectories(publication.IncarnationID) {
+			pending.addParentIfPresent(dir)
+		}
+	}
+	seenShards := dirSet{}
+	for digest := range currentRefs {
+		seenShards.add(filepath.Dir(r.objectPath(publication.IncarnationID, digest)))
 	}
 
 	// Parent validation and all other publication checks above happen before
@@ -88,11 +103,17 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 			return err
 		}
 		path := r.objectPath(publication.IncarnationID, digest)
+		shard := filepath.Dir(path)
+		if _, seen := seenShards[shard]; !seen {
+			seenShards.add(shard)
+			pending.addParentIfPresent(shard)
+		}
 		exists, err := r.verifyObjectFile(path, digest, ref)
 		if err != nil {
 			return fmt.Errorf("verify object %x: %w", digest, err)
 		}
 		if exists {
+			pending.add(shard)
 			continue
 		}
 		objects := supplied[digest]
@@ -135,6 +156,7 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 			return fmt.Errorf("write manifest: %w", err)
 		}
 	case bytes.Equal(existing, publication.Manifest):
+		pending.add(filepath.Dir(manifestPath))
 	case current == 0:
 		// Without HEAD, this manifest may have been the current one.
 		return fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation)
@@ -148,6 +170,9 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		}
 	}
 	// No cancellation from here: the manifest is in place, so finish.
+	if err := r.syncDirectories(pending); err != nil {
+		return err
+	}
 	if err := r.writeMutable(r.headPath(publication.IncarnationID), marshalHead(publication.Generation, sha256.Sum256(publication.Manifest))); err != nil {
 		return fmt.Errorf("write HEAD: %w", err)
 	}
@@ -157,20 +182,20 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 // unchangedPublication validates an existing forward orphan through the same
 // loader used for recovery. A corrupt replay must not be accepted merely
 // because its manifest bytes happen to match the requested publication.
-func (r *Repository) unchangedPublication(ctx context.Context, publication snapshot.Publication) (bool, error) {
+func (r *Repository) unchangedPublication(ctx context.Context, publication snapshot.Publication) (bool, map[snapshot.Digest][]byte, error) {
 	generation, digest, err := r.readHead(publication.IncarnationID)
 	_ = err // A missing or unreadable HEAD is not treated as a replay.
 	if err != nil || generation != publication.Generation {
-		return false, nil
+		return false, nil, nil
 	}
 	current, _, err := r.loadCheckpointLocked(ctx, publication.IncarnationID, publication.Name, snapshot.CheckpointRef{
 		Generation:     generation,
 		ManifestDigest: digest,
 	})
 	if err != nil {
-		return false, fmt.Errorf("validate replayed checkpoint: %w", err)
+		return false, nil, fmt.Errorf("validate replayed checkpoint: %w", err)
 	}
-	return bytes.Equal(current.Manifest, publication.Manifest), nil
+	return bytes.Equal(current.Manifest, publication.Manifest), current.Objects, nil
 }
 
 func (r *Repository) currentIncarnationPublication(ctx context.Context, publication snapshot.Publication) (uint64, []byte, map[snapshot.Digest]snapshot.ObjectRef, error) {
