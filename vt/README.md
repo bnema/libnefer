@@ -74,6 +74,7 @@ of the primary screen, within your `MaxRows`, `MaxBytes` or both.
 |---|---|
 | `vt` | Parse terminal output, read the screen and history |
 | `vt/core` | Work with cells, styles and writable grids |
+| `vt/copymode` | Search, select and copy text from history and screen |
 | `vt/ansi` | Draw a screen or grid in a terminal |
 | `vt/html` | [Draw it in a browser](docs/html.md) |
 | `vt/html/browser` | Embed the DOM runtime and decode browser events |

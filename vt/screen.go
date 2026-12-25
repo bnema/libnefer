@@ -7,10 +7,9 @@ import (
 	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 )
 
-// maxEscapeBufferLen must stay large enough for OSC 52 clipboard payloads
-// forwarded by internal/usecase/copy.OSC52MaxPayloadBytes after base64
-// expansion plus the OSC wrapper. pkg/vt cannot import internal/usecase/copy,
-// so keep this value in sync if that payload cap changes.
+// maxEscapeBufferLen must stay large enough for OSC 52 clipboard payloads of
+// copymode.OSC52MaxPayloadBytes after base64 expansion plus the OSC wrapper.
+// vt does not import copymode, so keep this value in sync if that cap changes.
 const maxEscapeBufferLen = 128 * 1024
 
 // Kitty graphics APCs have their own protocol limit. Keep this separate from
