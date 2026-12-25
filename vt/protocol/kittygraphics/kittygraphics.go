@@ -359,6 +359,9 @@ type Session struct {
 	// awaiting is the last image uploaded without a placement and not placed
 	// since, or zero. Eviction keeps it as long as it has another choice.
 	awaiting graphics.AssetID
+	// placementKeys inverts placements for ScrollPlacements. It is nil until
+	// needed and again after a new placement, and may list removed ones.
+	placementKeys map[graphics.PlacementID]placementKey
 }
 
 // Adapter is an alias for the stateful Kitty graphics session.

@@ -976,6 +976,7 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		return nil, nil, err
 	}
 	s.placements[key] = sceneID
+	s.placementKeys = nil
 	s.placed(assetID)
 	return nil, &Mutation{Kind: MutationPlacement, ImageID: imageID, AssetID: assetID, PlacementID: placementID, ScenePlacementID: sceneID}, nil
 }
@@ -1087,6 +1088,36 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 	default:
 		return s.failure(c, responseID, ErrUnsupported)
 	}
+}
+
+// ScrollPlacements scrolls the scene as Scene.ScrollPlacements does, for a
+// terminal scrolling its screen, and forgets what it removed.
+func (s *Session) ScrollPlacements(dy, floor int64) error {
+	if s == nil || s.scene == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed, released, err := s.scene.ScrollPlacements(dy, floor)
+	if err != nil || len(removed) == 0 {
+		return err
+	}
+	if s.placementKeys == nil {
+		s.placementKeys = make(map[graphics.PlacementID]placementKey, len(s.placements))
+		for key, id := range s.placements {
+			s.placementKeys[id] = key
+		}
+	}
+	for _, id := range removed {
+		if key, ok := s.placementKeys[id]; ok && s.placements[key] == id {
+			delete(s.placements, key)
+		}
+		delete(s.placementKeys, id)
+	}
+	for _, asset := range released {
+		s.forgetAsset(asset)
+	}
+	return nil
 }
 
 // DeleteScrollbackPlacements removes the placements entirely above the top edge
@@ -1217,12 +1248,7 @@ func (s *Session) removePlacements(ids []placementKey) error {
 }
 
 func (s *Session) removeMappingsForAsset(asset graphics.AssetID) {
-	for imageID, mapped := range s.images {
-		if mapped == asset {
-			delete(s.images, imageID)
-		}
-	}
-	s.dropImageNumbers()
+	s.forgetAsset(asset)
 	if s.scene != nil {
 		snapshot := s.scene.Snapshot()
 		for placementID, mapped := range s.placements {
@@ -1232,6 +1258,16 @@ func (s *Session) removeMappingsForAsset(asset graphics.AssetID) {
 			}
 		}
 	}
+}
+
+// forgetAsset drops what names an asset, its placements aside.
+func (s *Session) forgetAsset(asset graphics.AssetID) {
+	for imageID, mapped := range s.images {
+		if mapped == asset {
+			delete(s.images, imageID)
+		}
+	}
+	s.dropImageNumbers()
 	for childID, child := range s.children {
 		if child.AssetID == asset {
 			delete(s.children, childID)

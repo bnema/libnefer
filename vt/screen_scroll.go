@@ -169,39 +169,29 @@ func (s *Screen) scrollGraphicsRegion(top, bottom, rows int) {
 		return
 	}
 	delta := int64(rows) * int64(cellHeight)
-	fullScreen := top == 0 && bottom == s.frame.Height-1
-	pruneScrollback := fullScreen && rows < 0
-	minBottomY := int64(0)
-	if pruneScrollback {
-		minBottomY = s.graphicsScrollbackFloorY(cellHeight, -rows)
+	if top == 0 && bottom == s.frame.Height-1 {
+		s.scrollAllGraphics(delta, cellHeight, rows)
+		return
 	}
 	snapshot := s.graphics.scene.Snapshot()
 	placements := snapshot.Placements()
 	operations := make([]graphics.Operation, 0, len(placements))
-	var pruneIDs []graphics.PlacementID
 	for _, placement := range placements {
 		destination := placement.Destination()
-		if !fullScreen {
-			end, valid := destination.Bottom()
-			if !valid || destination.Y < 0 || end <= destination.Y {
-				continue
-			}
-			startRow := int(destination.Y / int64(cellHeight))
-			endRow := int((end - 1) / int64(cellHeight))
-			if startRow < top || endRow > bottom {
-				continue
-			}
+		end, valid := destination.Bottom()
+		if !valid || destination.Y < 0 || end <= destination.Y {
+			continue
+		}
+		startRow := int(destination.Y / int64(cellHeight))
+		endRow := int((end - 1) / int64(cellHeight))
+		if startRow < top || endRow > bottom {
+			continue
 		}
 		if delta > 0 && destination.Y > math.MaxInt64-delta || delta < 0 && destination.Y < math.MinInt64-delta {
 			continue
 		}
 		destination.Y += delta
-		end, valid := destination.Bottom()
-		if !valid {
-			continue
-		}
-		if pruneScrollback && end <= minBottomY {
-			pruneIDs = append(pruneIDs, placement.ID())
+		if _, valid := destination.Bottom(); !valid {
 			continue
 		}
 		spec := placement.Spec()
@@ -213,8 +203,18 @@ func (s *Screen) scrollGraphicsRegion(top, bottom, rows int) {
 			panic(fmt.Errorf("scroll graphics placements: %w", err))
 		}
 	}
-	if len(pruneIDs) != 0 && s.graphics.kitty != nil {
-		s.graphics.kitty.PrunePlacements(pruneIDs)
+}
+
+// scrollAllGraphics moves every placement with a full-screen scroll of rows,
+// and drops those which leave the reachable scrollback. It runs for each line of
+// output, so it must not visit every placement.
+func (s *Screen) scrollAllGraphics(delta int64, cellHeight, rows int) {
+	floor := int64(math.MinInt64) // no bottom is that low: nothing to drop
+	if rows < 0 {
+		floor = s.graphicsScrollbackFloorY(cellHeight, -rows)
+	}
+	if err := s.graphics.kitty.ScrollPlacements(delta, floor); err != nil {
+		panic(fmt.Errorf("scroll graphics placements: %w", err))
 	}
 }
 

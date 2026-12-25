@@ -1,8 +1,11 @@
 package graphics
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math/bits"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -36,6 +39,64 @@ type sceneState struct {
 	assets     map[AssetID]assetRecord
 	placements map[PlacementID]placementRecord
 	usage      Usage
+	// ScrollPlacements shares both maps between states, so a stored placement is
+	// not what a reader sees: originY is added to its Destination.Y, and one
+	// whose stored bottom is at or above cut is gone. usage counts neither. A
+	// write copies the maps and folds both back in.
+	originY int64
+	cut     int64 // minInt64 removes nothing, as no bottom is that low
+	// index orders the placements by bottom, or is nil until a scroll needs it.
+	// Its first expired entries are the ones cut removed.
+	index   *scrollIndex
+	expired int
+}
+
+// scrollIndex is immutable once built, and shared by states.
+type scrollIndex struct {
+	entries   []scrollEntry // by stored bottom
+	minTop    int64
+	maxBottom int64
+}
+
+type scrollEntry struct {
+	bottom int64
+	id     PlacementID
+	asset  AssetID
+	last   bool // no later entry shows the same asset
+}
+
+func (state *sceneState) live(record placementRecord) bool {
+	return record.destination.Y+record.destination.Height > state.cut
+}
+
+func (state *sceneState) newScrollIndex() *scrollIndex {
+	index := &scrollIndex{entries: make([]scrollEntry, 0, state.usage.Placements), minTop: maxInt64, maxBottom: minInt64}
+	for id, record := range state.placements {
+		if !state.live(record) {
+			continue
+		}
+		bottom := record.destination.Y + record.destination.Height
+		index.entries = append(index.entries, scrollEntry{bottom: bottom, id: id, asset: record.asset})
+		index.minTop = min(index.minTop, record.destination.Y)
+		index.maxBottom = max(index.maxBottom, bottom)
+	}
+	slices.SortFunc(index.entries, func(a, b scrollEntry) int {
+		return cmp.Or(cmp.Compare(a.bottom, b.bottom), cmp.Compare(a.id.value, b.id.value))
+	})
+	seen := make(map[AssetID]bool)
+	for i := len(index.entries) - 1; i >= 0; i-- {
+		entry := &index.entries[i]
+		entry.last = !seen[entry.asset]
+		seen[entry.asset] = true
+	}
+	return index
+}
+
+// view returns the record with its position relative to the screen.
+func (state *sceneState) view(record placementRecord) PlacementView {
+	destination := record.destination
+	destination.Y += state.originY
+	return PlacementView{id: record.id, asset: record.asset, source: record.source, destination: destination, cells: record.cells, explicitCols: record.explicitCols, explicitRows: record.explicitRows, layer: record.layer}
 }
 
 // Scene owns a bounded set of immutable assets and sparse placements. Scene
@@ -66,6 +127,7 @@ func emptyState() *sceneState {
 		nextOrder:  1,
 		assets:     make(map[AssetID]assetRecord),
 		placements: make(map[PlacementID]placementRecord),
+		cut:        minInt64,
 	}
 }
 
@@ -341,7 +403,7 @@ func (s *Scene) Clear() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.state.assets) == 0 && len(s.state.placements) == 0 {
+	if len(s.state.assets) == 0 && s.state.usage.Placements == 0 {
 		return nil
 	}
 	candidate := cloneState(s.state)
@@ -381,6 +443,125 @@ func (s *Scene) Apply(operations ...Operation) error {
 
 // ApplyOperations is the slice-taking form of Apply.
 func (s *Scene) ApplyOperations(operations []Operation) error { return s.Apply(operations...) }
+
+// ScrollPlacements moves every placement down by dy pixels, up when dy is
+// negative. A placement whose moved edges would not fit in int64 stays where it
+// is. Placements which moved and have their bottom at or above floor are removed,
+// with each asset which loses its last placement that way; both are returned.
+// math.MinInt64 removes nothing. The generation advances once if a placement
+// remains, once if any is removed, and once per removed asset.
+//
+// The cost does not depend on the number of placements which stay, except on the
+// first call after another change.
+func (s *Scene) ScrollPlacements(dy, floor int64) (removed []PlacementID, released []AssetID, err error) {
+	if s == nil {
+		return nil, nil, fmt.Errorf("scroll placements: %w", ErrInvalidOperation)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if dy == 0 || s.state.usage.Placements == 0 {
+		return nil, nil, nil
+	}
+	next := *s.state
+	if next.index == nil {
+		next.index = next.newScrollIndex()
+		next.expired = 0
+	}
+	origin, ok := checkedAdd(next.originY, dy)
+	if ok {
+		_, topFits := checkedAdd(next.index.minTop, origin)
+		_, bottomFits := checkedAdd(next.index.maxBottom, origin)
+		ok = topFits && bottomFits
+	}
+	if !ok {
+		return s.scrollEach(dy, floor)
+	}
+	next.originY = origin
+	entries := next.index.entries
+	for ; next.expired < len(entries) && entries[next.expired].bottom+origin <= floor; next.expired++ {
+		entry := entries[next.expired]
+		next.cut = entry.bottom
+		removed = append(removed, entry.id)
+		if entry.last {
+			released = append(released, entry.asset)
+		}
+	}
+	next.usage.Placements -= uint64(len(removed))
+	if len(released) != 0 {
+		next.assets = maps.Clone(next.assets)
+	}
+	if err := s.publishScroll(&next, next.usage.Placements != 0, removed, released); err != nil {
+		return nil, nil, err
+	}
+	return removed, released, nil
+}
+
+// scrollEach is ScrollPlacements when some placement cannot move: it moves the
+// others one by one. The caller holds the lock.
+func (s *Scene) scrollEach(dy, floor int64) (removed []PlacementID, released []AssetID, err error) {
+	next := cloneState(s.state)
+	moved := false
+	lost := make(map[AssetID]bool)
+	for id, record := range next.placements {
+		y, ok := checkedAdd(record.destination.Y, dy)
+		if !ok {
+			continue
+		}
+		bottom, ok := checkedEdge(y, record.destination.Height)
+		if !ok {
+			continue
+		}
+		if bottom <= floor {
+			delete(next.placements, id)
+			removed = append(removed, id)
+			lost[record.asset] = true
+			continue
+		}
+		record.destination.Y = y
+		next.placements[id] = record
+		moved = true
+	}
+	if !moved && len(removed) == 0 {
+		return nil, nil, nil
+	}
+	next.usage.Placements -= uint64(len(removed))
+	for _, record := range next.placements {
+		delete(lost, record.asset)
+	}
+	for asset := range lost {
+		released = append(released, asset)
+	}
+	if err := s.publishScroll(next, moved, removed, released); err != nil {
+		return nil, nil, err
+	}
+	return removed, released, nil
+}
+
+// publishScroll releases the assets of a scrolled state, whose asset map it may
+// write, and publishes it.
+func (s *Scene) publishScroll(next *sceneState, moved bool, removed []PlacementID, released []AssetID) error {
+	for _, id := range released {
+		record := next.assets[id]
+		delete(next.assets, id)
+		next.usage.Assets--
+		next.usage.EncodedBytes -= uint64(len(record.encoded))
+		next.usage.DecodedPixels -= record.pixels
+	}
+	steps := uint64(len(released))
+	if moved {
+		steps++
+	}
+	if len(removed) != 0 {
+		steps++
+	}
+	generation := next.generation
+	if generation > ^uint64(0)-steps {
+		return fmt.Errorf("scroll placements: %w", ErrGenerationOverflow)
+	}
+	next.generation = generation + steps
+	s.state = next
+	return nil
+}
 
 // Snapshot returns an immutable reference to the current scene state. Future
 // scene mutations use copy-on-write maps and cannot alter this snapshot.
@@ -594,14 +775,19 @@ func cloneState(state *sceneState) *sceneState {
 		return emptyState()
 	}
 	clone := *state
-	clone.assets = make(map[AssetID]assetRecord, len(state.assets))
-	for id, record := range state.assets {
-		clone.assets[id] = record
+	clone.assets = maps.Clone(state.assets)
+	clone.placements = maps.Clone(state.placements)
+	if state.originY != 0 || state.cut != minInt64 {
+		for id, record := range clone.placements {
+			if !state.live(record) {
+				delete(clone.placements, id)
+				continue
+			}
+			record.destination.Y += state.originY
+			clone.placements[id] = record
+		}
 	}
-	clone.placements = make(map[PlacementID]placementRecord, len(state.placements))
-	for id, record := range state.placements {
-		clone.placements[id] = record
-	}
+	clone.originY, clone.cut, clone.index, clone.expired = 0, minInt64, nil, 0
 	return &clone
 }
 
@@ -804,10 +990,10 @@ func (s *Snapshot) Placement(id PlacementID) (PlacementView, bool) {
 		return PlacementView{}, false
 	}
 	record, ok := s.state.placements[id]
-	if !ok {
+	if !ok || !s.state.live(record) {
 		return PlacementView{}, false
 	}
-	return PlacementView{id: record.id, asset: record.asset, source: record.source, destination: record.destination, cells: record.cells, explicitCols: record.explicitCols, explicitRows: record.explicitRows, layer: record.layer}, true
+	return s.state.view(record), true
 }
 
 // GetPlacement is an alias for Placement.
@@ -815,12 +1001,14 @@ func (s *Snapshot) GetPlacement(id PlacementID) (PlacementView, bool) { return s
 
 // Placements returns immutable placement views in layer and insertion order.
 func (s *Snapshot) Placements() []PlacementView {
-	if s == nil || s.state == nil || len(s.state.placements) == 0 {
+	if s == nil || s.state == nil || s.state.usage.Placements == 0 {
 		return nil
 	}
-	placements := make([]placementRecord, 0, len(s.state.placements))
+	placements := make([]placementRecord, 0, s.state.usage.Placements)
 	for _, placement := range s.state.placements {
-		placements = append(placements, placement)
+		if s.state.live(placement) {
+			placements = append(placements, placement)
+		}
 	}
 	sort.SliceStable(placements, func(i, j int) bool {
 		if placements[i].layer != placements[j].layer {
@@ -830,7 +1018,7 @@ func (s *Snapshot) Placements() []PlacementView {
 	})
 	views := make([]PlacementView, 0, len(placements))
 	for _, placement := range placements {
-		views = append(views, PlacementView{id: placement.id, asset: placement.asset, source: placement.source, destination: placement.destination, cells: placement.cells, explicitCols: placement.explicitCols, explicitRows: placement.explicitRows, layer: placement.layer})
+		views = append(views, s.state.view(placement))
 	}
 	return views
 }
