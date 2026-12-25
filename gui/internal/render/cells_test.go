@@ -504,7 +504,7 @@ func benchmarkCells(b *testing.B, changed int) {
 
 // The weight reaches characters only, with the luminance of the Bg of their
 // cell or of the backdrop, and changing it redraws rows whose cells are the same.
-func TestCellTextWeight(t *testing.T) {
+func TestCellThickness(t *testing.T) {
 	f := cellFont(t)
 	black := color.NRGBA{A: 255}
 	g := &layout.CellGrid{Cols: 4, Rows: 1, Cells: []layout.Cell{
@@ -517,7 +517,7 @@ func TestCellTextWeight(t *testing.T) {
 	}
 	blends := func(weight float64) (glyphs [][4]float32) {
 		t.Helper()
-		g.Text = layout.CellText{Weight: weight, Backdrop: cellRed}
+		g.Text = layout.TextLook{Thickness: weight, Backdrop: cellRed}
 		frame, err := p.Prepare(cellCommand(f, g), 1, 8000, 8000)
 		if err != nil {
 			t.Fatal(err)

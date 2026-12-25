@@ -51,6 +51,8 @@ type Frame struct {
 // atlas changes: the next Prepare resends whole pages (placements are kept).
 type Preparer struct {
 	Atlas *text.Atlas
+	// Text is the look of text outside cell grids.
+	Text layout.TextLook
 	// owed is true while the latest issued uploads have not been submitted.
 	owed   bool
 	issued []text.Upload

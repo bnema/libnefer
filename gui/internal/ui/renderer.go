@@ -58,6 +58,9 @@ type RendererConfig struct {
 	Styles      string   // optional CSS file path
 	Clipboard   Clipboard
 	IME         IME
+	// Text is the look of all text outside cell grids. Its Backdrop stands for
+	// the whole window.
+	Text TextLook
 
 	// Intercept sees eligible events once, in order, on the owner goroutine
 	// without the runtime lock. Held events reach it on replay after a commit;
@@ -122,6 +125,7 @@ type target interface {
 	Draw(display []layout.Command, scale float64, out *session.Output) (bool, error)
 	Released(buffer uint64) error
 	Waiting() bool
+	SetTextLook(look layout.TextLook)
 	Close() error
 }
 
@@ -141,6 +145,7 @@ type Renderer struct {
 	scale        float64
 	pw, ph       int32
 	closed       bool
+	look         TextLook
 
 	// Maps platform event timestamps to wall time.
 	clockTS  time.Duration
@@ -206,6 +211,7 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 		rt.ime = cfg.IME
 	}
 	r := &Renderer{rt: rt, target: t, scale: 1, intercept: cfg.Intercept}
+	r.SetTextLook(cfg.Text)
 	rt.axisTime = r.eventTime
 	if cfg.Intercept != nil {
 		rt.interceptInput = r.interceptEvent
@@ -256,6 +262,40 @@ func (r *Renderer) Resize(width, height int, scale float64) {
 	r.pw, r.ph = int32(pw), int32(ph)
 	r.target.Resize(r.pw, r.ph)
 	r.rt.route(platformInput{Kind: "resize", Width: w, Height: h, Scale: scale})
+}
+
+// SetStyles replaces the style sheet, RendererConfig.Styles included, with css:
+// the CSS itself, not a path. The next Render computes everything again and
+// keeps focus, scroll offsets, editors and GPU resources. As when
+// RendererConfig.Styles is loaded, declarations and rules that are not valid are
+// skipped and not reported; an empty css leaves the default styles. The error is
+// not nil only for a closed Renderer, which ignores the call.
+func (r *Renderer) SetStyles(src string) error {
+	if r.closed {
+		return errClosed
+	}
+	r.rt.setStyles(css.Compile(css.UA(), css.Parse(src)))
+	return nil
+}
+
+// SetTextLook replaces RendererConfig.Text and requests a frame when it changes.
+// It moves nothing: layout and measured widths do not depend on it. A closed
+// Renderer ignores the call.
+func (r *Renderer) SetTextLook(look TextLook) {
+	if r.closed || r.look == look {
+		return
+	}
+	r.look = look
+	r.target.SetTextLook(look)
+	r.rt.Redraw()
+}
+
+// HasFamily reports whether a font family is installed, comparing names as
+// font-family does; generic names such as monospace always are. It reads no
+// glyphs, but a name no font file is named after makes it read the names inside
+// all of them, once.
+func (r *Renderer) HasFamily(name string) bool {
+	return r.rt.textEngine.HasFamily(name)
 }
 
 // Invalidate requests a rebuild at the next Render.
@@ -631,6 +671,7 @@ func (r *Renderer) Measure[T any](model *T, view func(*Frame, *T), maxWidth floa
 		return 0, 0, errors.New("gui: Measure needs a finite maxWidth above zero")
 	}
 	const tall = 1 << 20
+	r.rt.applyStyles()
 	tmp := &runtime{
 		wake: make(chan struct{}, 1), styles: r.rt.styles, textEngine: r.rt.textEngine,
 		width: maxWidth, height: tall, scale: 1, redraw: true,

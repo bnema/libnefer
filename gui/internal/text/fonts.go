@@ -888,6 +888,28 @@ func (c *Catalog) rankIndexed(r Request) (out []*Face, ok bool) {
 	return out, len(out) > 0
 }
 
+// HasFamily reports whether a family, named as in a Request, is installed.
+func (e *Engine) HasFamily(name string) bool {
+	name = strings.Trim(name, " \t\"'")
+	switch strings.ToLower(name) {
+	case "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui":
+		return true
+	}
+	key := font.NormalizeFamily(name)
+	if key == "" {
+		return false
+	}
+	c := e.catalog
+	if c.hasFamily(key) {
+		return true
+	}
+	if c.lazy == nil || c.complete {
+		return false
+	}
+	c.indexStems([]string{key})
+	return c.hasFamily(key) || c.indexAll() && c.hasFamily(key)
+}
+
 func (c *Catalog) hasFamily(key string) bool {
 	for _, f := range c.Faces {
 		if f.familyKey == key {

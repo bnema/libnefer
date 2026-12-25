@@ -525,3 +525,38 @@ func TestAllocSurface(t *testing.T) {
 	}
 	require.NoError(t, h.s.Draw())
 }
+
+func TestSurfaceStylesAndTextLookBeforeRenderer(t *testing.T) {
+	h := newHarness(t, Config{Renderer: gui.RendererConfig{Styles: "a.css"}}, 2)
+	look := gui.TextLook{Thickness: 1, Hint: true}
+	require.NoError(t, h.s.SetStyles("app { color: red; }"))
+	h.s.SetTextLook(look)
+	for i, r := range h.rs {
+		r.EXPECT().SetStyles("app { color: red; }").Return(nil).Once()
+		if i == 0 {
+			r.EXPECT().Close().Return(nil).Once()
+		}
+	}
+	h.surf.EXPECT().DestroyImports().Return(nil).Once()
+	h.fb = feedback(1)
+	h.s.Configure(800, 600)
+	h.fb = feedback(2)
+	h.s.FeedbackDone()
+	require.Len(t, h.cfgs, 2)
+	for _, cfg := range h.cfgs {
+		assert.Empty(t, cfg.Styles, "the file is not read again")
+		assert.Equal(t, look, cfg.Text)
+	}
+}
+
+func TestSurfaceStylesAndTextLookOfRunningRenderer(t *testing.T) {
+	h := built(t, Config{}, 1)
+	look := gui.TextLook{Thickness: 2}
+	h.rs[0].EXPECT().SetStyles("").Return(nil).Once()
+	h.rs[0].EXPECT().SetTextLook(look).Once()
+	require.NoError(t, h.s.SetStyles(""))
+	h.s.SetTextLook(look)
+	failed := errors.New("closed")
+	h.rs[0].EXPECT().SetStyles("x").Return(failed).Once()
+	require.ErrorIs(t, h.s.SetStyles("x"), failed)
+}

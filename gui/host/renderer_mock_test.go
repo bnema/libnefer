@@ -375,6 +375,97 @@ func (_c *mockrenderer_Resize_Call) RunAndReturn(run func(width int, height int,
 	return _c
 }
 
+// SetStyles provides a mock function for the type mockrenderer
+func (_mock *mockrenderer) SetStyles(css string) error {
+	ret := _mock.Called(css)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SetStyles")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
+		r0 = returnFunc(css)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// mockrenderer_SetStyles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetStyles'
+type mockrenderer_SetStyles_Call struct {
+	*mock.Call
+}
+
+// SetStyles is a helper method to define mock.On call
+//   - css string
+func (_e *mockrenderer_Expecter) SetStyles(css any) *mockrenderer_SetStyles_Call {
+	return &mockrenderer_SetStyles_Call{Call: _e.mock.On("SetStyles", css)}
+}
+
+func (_c *mockrenderer_SetStyles_Call) Run(run func(css string)) *mockrenderer_SetStyles_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *mockrenderer_SetStyles_Call) Return(err error) *mockrenderer_SetStyles_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *mockrenderer_SetStyles_Call) RunAndReturn(run func(css string) error) *mockrenderer_SetStyles_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SetTextLook provides a mock function for the type mockrenderer
+func (_mock *mockrenderer) SetTextLook(look gui.TextLook) {
+	_mock.Called(look)
+	return
+}
+
+// mockrenderer_SetTextLook_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetTextLook'
+type mockrenderer_SetTextLook_Call struct {
+	*mock.Call
+}
+
+// SetTextLook is a helper method to define mock.On call
+//   - look gui.TextLook
+func (_e *mockrenderer_Expecter) SetTextLook(look any) *mockrenderer_SetTextLook_Call {
+	return &mockrenderer_SetTextLook_Call{Call: _e.mock.On("SetTextLook", look)}
+}
+
+func (_c *mockrenderer_SetTextLook_Call) Run(run func(look gui.TextLook)) *mockrenderer_SetTextLook_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 gui.TextLook
+		if args[0] != nil {
+			arg0 = args[0].(gui.TextLook)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *mockrenderer_SetTextLook_Call) Return() *mockrenderer_SetTextLook_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *mockrenderer_SetTextLook_Call) RunAndReturn(run func(look gui.TextLook)) *mockrenderer_SetTextLook_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Wake provides a mock function for the type mockrenderer
 func (_mock *mockrenderer) Wake() <-chan struct{} {
 	ret := _mock.Called()

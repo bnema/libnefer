@@ -259,6 +259,46 @@ func (_c *mocktarget_Resize_Call) RunAndReturn(run func(width int32, height int3
 	return _c
 }
 
+// SetTextLook provides a mock function for the type mocktarget
+func (_mock *mocktarget) SetTextLook(look layout.TextLook) {
+	_mock.Called(look)
+	return
+}
+
+// mocktarget_SetTextLook_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetTextLook'
+type mocktarget_SetTextLook_Call struct {
+	*mock.Call
+}
+
+// SetTextLook is a helper method to define mock.On call
+//   - look layout.TextLook
+func (_e *mocktarget_Expecter) SetTextLook(look any) *mocktarget_SetTextLook_Call {
+	return &mocktarget_SetTextLook_Call{Call: _e.mock.On("SetTextLook", look)}
+}
+
+func (_c *mocktarget_SetTextLook_Call) Run(run func(look layout.TextLook)) *mocktarget_SetTextLook_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 layout.TextLook
+		if args[0] != nil {
+			arg0 = args[0].(layout.TextLook)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *mocktarget_SetTextLook_Call) Return() *mocktarget_SetTextLook_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *mocktarget_SetTextLook_Call) RunAndReturn(run func(look layout.TextLook)) *mocktarget_SetTextLook_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Waiting provides a mock function for the type mocktarget
 func (_mock *mocktarget) Waiting() bool {
 	ret := _mock.Called()

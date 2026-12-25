@@ -64,6 +64,8 @@ type runtime struct {
 	arenas               [2]elementArena // one holds the committed tree, the other builds the next
 	committedArena       int
 	styles               *css.Engine
+	nextStyles           *css.Engine // replaces styles in the next build; guarded by mu
+	committedStyles      *css.Engine // of the last committed frame
 	output               layout.Output
 	layouts              [2]layout.Arena // one holds output, the other builds the next
 	outputArena          int
@@ -111,6 +113,25 @@ func (r *runtime) Queue(ev inputEvent) {
 	select {
 	case r.wake <- struct{}{}:
 	default:
+	}
+}
+
+// setStyles replaces the styles in the next build, which it requests: the frame
+// being built, if any, keeps its own.
+func (r *runtime) setStyles(styles *css.Engine) {
+	r.mu.Lock()
+	r.nextStyles = styles
+	r.mu.Unlock()
+	r.Redraw()
+}
+
+// applyStyles installs the styles of the last setStyles. No frame may be in
+// construction.
+func (r *runtime) applyStyles() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.nextStyles != nil {
+		r.styles, r.nextStyles = r.nextStyles, nil
 	}
 }
 
@@ -183,6 +204,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.keyBuf) // drop the strings the previous frame reported
 	r.keys, r.keyBuf = r.keyBuf[:0], keys
 	r.redraw = false
+	if r.nextStyles != nil {
+		r.styles, r.nextStyles = r.nextStyles, nil
+	}
 	r.generation++
 	gen := r.generation
 	previous := r.committed
@@ -307,7 +331,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.outputSize, r.outputScale = layout.Size{W: opts.Width, H: opts.Height}, scale
 		r.outputIndex.reset()
 	}
-	r.committed, r.committedArena, r.committedGen = f.root, next, gen
+	r.committed, r.committedArena, r.committedGen, r.committedStyles = f.root, next, gen, f.styles
 	if r.output.Tree != nil && f.root != nil && r.virtualsShort(f.virtuals) {
 		f.wake = f.now // the laid-out viewport needs rows that were not built
 	}

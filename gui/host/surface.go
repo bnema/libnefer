@@ -15,7 +15,7 @@ const pendingRetry = 2 * time.Millisecond
 
 // Config sets up a [Surface].
 type Config struct {
-	// Renderer holds Styles, Transparent, Clipboard and IME. MainDevice and
+	// Renderer holds Styles, Text, Transparent, Clipboard and IME. MainDevice and
 	// Formats come from the surface's dmabuf feedback. [NewClipboard] gives
 	// the seat's clipboard.
 	Renderer gui.RendererConfig
@@ -63,6 +63,7 @@ type Surface[T any] struct {
 	canPresent  bool
 	stalled     bool // the gate is open but the last Render built nothing
 	zoom        float64
+	styles      *string // of SetStyles; nil before it
 	timer       *time.Timer
 	in          gui.Input // reused: passed through an interface
 	mods        gui.Modifiers
@@ -125,6 +126,28 @@ func (s *Surface[T]) Timer() <-chan time.Time { return s.timer.C }
 func (s *Surface[T]) Invalidate() {
 	if s.r != nil {
 		s.r.Invalidate()
+	}
+}
+
+// SetStyles replaces the style sheet with css, see gui.Renderer.SetStyles, and
+// requests a redraw. Config.Renderer.Styles is not read any more: every renderer
+// built later gets css.
+func (s *Surface[T]) SetStyles(css string) error {
+	s.styles = &css
+	s.cfg.Renderer.Styles = ""
+	if s.r == nil {
+		return nil
+	}
+	return s.r.SetStyles(css)
+}
+
+// SetTextLook changes the look of text outside cell grids, see
+// gui.Renderer.SetTextLook, also for every renderer built later, and requests a
+// redraw.
+func (s *Surface[T]) SetTextLook(look gui.TextLook) {
+	s.cfg.Renderer.Text = look
+	if s.r != nil {
+		s.r.SetTextLook(look)
 	}
 }
 
@@ -344,6 +367,11 @@ func (s *Surface[T]) setup() bool {
 		return false
 	}
 	s.r, s.render, s.fb = r, render, fb.Clone() // Feedback storage is reused
+	if s.styles != nil {
+		if err := s.r.SetStyles(*s.styles); err != nil {
+			s.fail(fmt.Errorf("host: styles: %w", err))
+		}
+	}
 	s.resize()
 	s.r.Invalidate()
 	return true

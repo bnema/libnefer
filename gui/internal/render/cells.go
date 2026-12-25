@@ -43,7 +43,7 @@ type cellPlace struct {
 	alpha      float64
 	origin     layout.Rect
 	clip       layout.Rect
-	text       layout.CellText
+	text       layout.TextLook
 }
 
 type cellRow struct {
@@ -80,8 +80,8 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	}
 	m := c.Font.Metrics(size)
 	look := g.Text
-	if look.Weight = min(look.Weight, 2); !(look.Weight > 0) {
-		look.Weight = 0
+	if look.Thickness = min(look.Thickness, 2); !(look.Thickness > 0) {
+		look.Thickness = 0
 	}
 	place := cellPlace{g.Cols, g.Rows, c.Font, size, m, alpha, origin, clip, look}
 	key := cellKey{id: id, grid: g}
@@ -212,14 +212,14 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 }
 
 // blend is what the shader needs to blend the character of cell in linear light:
-// the linear luminance of the text and of what is under it, and the weight.
+// the linear luminance of the text and of what is under it, and the thickness.
 func (at *cellPlace) blend(cell *layout.Cell) [4]float32 {
-	if at.text.Weight == 0 {
+	if at.text.Thickness == 0 {
 		return [4]float32{}
 	}
 	a := float32(cell.Bg.A) / 255
 	under := luminance(cell.Bg)*a + luminance(at.text.Backdrop)*(1-a)
-	return [4]float32{luminance(cell.Fg), under, float32(at.text.Weight)}
+	return [4]float32{luminance(cell.Fg), under, float32(at.text.Thickness)}
 }
 
 // linear maps an sRGB byte to linear light.

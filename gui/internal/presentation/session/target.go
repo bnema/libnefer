@@ -301,6 +301,9 @@ func (t *Target) Draw(display []layout.Command, scale float64, out *Output) (boo
 	return ok, nil
 }
 
+// SetTextLook changes the look of text outside cell grids from the next Draw on.
+func (t *Target) SetTextLook(look layout.TextLook) { t.Preparer.Text = look }
+
 // Waiting reports that the last Draw found a frame blocked only on GPU
 // progress (an image still being drawn, or a release wait not yet installed),
 // which no event announces: the caller should retry after a short delay. It is

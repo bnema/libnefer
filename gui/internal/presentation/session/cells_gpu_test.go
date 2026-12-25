@@ -28,7 +28,7 @@ func toSRGB(v float64) float64 {
 
 // Text of a grid with weight 1 looks as if it were blended in linear light, on
 // the Bg of its cell or on the backdrop, and box drawing characters stay exact.
-func TestGPUCellTextWeight(t *testing.T) {
+func TestGPUCellThickness(t *testing.T) {
 	const w, h = 40, 40
 	tg := newGPUTarget(t, gpuConfig(t), w, h)
 	catalog, err := text.Load(text.DirectorySource("../../../testdata/fonts"))
@@ -39,7 +39,7 @@ func TestGPUCellTextWeight(t *testing.T) {
 	black, white := color.NRGBA{A: 255}, color.NRGBA{255, 255, 255, 255}
 	show := func(r rune, fg, bg, backdrop color.NRGBA, weight float64) *image.NRGBA {
 		t.Helper()
-		g := &layout.CellGrid{Cols: 1, Rows: 1, Cells: []layout.Cell{{Rune: r, Fg: fg, Bg: bg}}, Text: layout.CellText{Weight: weight, Backdrop: backdrop}}
+		g := &layout.CellGrid{Cols: 1, Rows: 1, Cells: []layout.Cell{{Rune: r, Fg: fg, Bg: bg}}, Text: layout.TextLook{Thickness: weight, Backdrop: backdrop}}
 		cmds := append(fill(backdrop, w, h), layout.Command{Op: "cells", Rect: layout.Rect{W: w, H: h}, Opacity: 1, Cells: &layout.CellPaint{Grid: g, Font: f, Size: 28}})
 		out := draw(t, tg, cmds)
 		waitFrames(t, tg)

@@ -54,6 +54,8 @@ type renderer interface {
 	Deadline() (time.Time, bool)
 	Resize(width, height int, scale float64)
 	Invalidate()
+	SetStyles(css string) error
+	SetTextLook(look gui.TextLook)
 	Input(ev *gui.Input) bool
 	Released(buffer uint64) error
 	Close() error

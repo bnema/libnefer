@@ -53,18 +53,21 @@ type CellGrid struct {
 	Cols, Rows int
 	Cells      []Cell
 	Cursor     CellCursor
-	Text       CellText
+	Text       TextLook
+	// BoldWeight is the font weight of CellBold cells, 1 to 1000; 0 means 700.
+	// Other cells have the CSS font-weight of the node.
+	BoldWeight int
 }
 
-// CellText is how the characters of a grid are drawn; box drawing characters
-// ignore it. The zero value draws them like other text.
-type CellText struct {
-	// Weight goes from 0, blending the edges of characters in sRGB, to 1,
+// TextLook is how characters are drawn. The zero value blends them in sRGB with
+// the shapes of the font.
+type TextLook struct {
+	// Thickness goes from 0, blending the edges of characters in sRGB, to 1,
 	// blending them in linear light: light text on dark gets heavier and dark
 	// text on light thinner. From 1 to 2 all text gets heavier.
-	Weight float64
-	// Backdrop is the color behind the grid, where cells have no Bg. Weight
-	// needs it; its alpha is ignored.
+	Thickness float64
+	// Backdrop is the color behind the text, where the cells of a grid have no
+	// Bg. Thickness needs it; its alpha is ignored.
 	Backdrop color.NRGBA
 	// Hint fits the height of letters, digits and punctuation to whole physical
 	// pixels, which sharpens their horizontal strokes. Widths do not change.
