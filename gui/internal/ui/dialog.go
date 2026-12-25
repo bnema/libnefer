@@ -11,7 +11,8 @@ import (
 // pressing it does nothing. Escape sets *open to false. Keyboard focus moves
 // into the dialog and stays there until it closes. Without a Key option,
 // dialogs are identified by call order. It returns the dialog panel and true
-// while it is shown.
+// while it is shown. Hiding the panel with CSS keeps the backdrop: set *open to
+// false to close.
 func (f *Frame) Dialog(open *bool, options ...ContainerOption) (Node, bool) {
 	if !f.active {
 		panic("gui: Dialog outside frame")

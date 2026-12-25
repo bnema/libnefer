@@ -397,11 +397,14 @@ func (n Node) Box(options ...ContainerOption) Node                 { return n.ch
 func (n Node) Row(options ...ContainerOption) Node                 { return n.child("row", "", options) }
 func (n Node) Column(options ...ContainerOption) Node              { return n.child("column", "", options) }
 func (n Node) Stack(options ...ContainerOption) Node               { return n.child("stack", "", options) }
-func (n Node) Scroll(options ...ContainerOption) Node              { return n.child("scroll", "", options) }
-func (n Node) Header(options ...ContainerOption) Node              { return n.child("header", "banner", options) }
-func (n Node) Nav(options ...ContainerOption) Node                 { return n.child("nav", "navigation", options) }
-func (n Node) Main(options ...ContainerOption) Node                { return n.child("main", "main", options) }
-func (n Node) Section(options ...ContainerOption) Node             { return n.child("section", "region", options) }
+
+// Scroll adds a scrolling container: wheel, touchpad, scrollbar and navigation
+// keys (see Frame.Keys). Give it a bounded size in CSS.
+func (n Node) Scroll(options ...ContainerOption) Node  { return n.child("scroll", "", options) }
+func (n Node) Header(options ...ContainerOption) Node  { return n.child("header", "banner", options) }
+func (n Node) Nav(options ...ContainerOption) Node     { return n.child("nav", "navigation", options) }
+func (n Node) Main(options ...ContainerOption) Node    { return n.child("main", "main", options) }
+func (n Node) Section(options ...ContainerOption) Node { return n.child("section", "region", options) }
 func (n Node) Aside(options ...ContainerOption) Node {
 	return n.child("aside", "complementary", options)
 }

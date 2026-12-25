@@ -10,7 +10,11 @@ import (
 // draft; Enter, blur, a stepper or Up/Down/PageUp/PageDown commit it. Invalid
 // or non-finite text reverts; an untouched draft never changes the value.
 // Values snap to the min+n*step grid within [min, max]. A Key option keys the
-// whole control; all options also apply to the inner input.
+// whole control; all options also apply to the inner input. The value shows as
+// many decimals as step has, at most 6. Page Up/Down move 10 steps. The
+// steppers are not Tab stops. While the field is focused, an edited draft wins
+// over an outside change of *value. A nil value or an invalid range makes the
+// control inert.
 func (n Node) Number(label string, value *float64, min, max, step float64, options ...EditOption) ChangeEvent {
 	key, hasKey := "", false
 	for _, o := range options {

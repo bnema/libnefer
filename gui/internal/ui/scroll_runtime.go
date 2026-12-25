@@ -277,6 +277,10 @@ type KeyPress struct {
 // focus, edited text or drove a menu or list is not reported, and nothing is
 // while a menu or a dialog is on top: they own the keyboard. The slice is
 // reused and valid until the next frame.
+//
+// Arrows, Page Up/Down, Space, Home and End without Ctrl, Alt or Super first
+// scroll the scroller around the focus, else the one under the pointer; see
+// NoKeyScroll.
 func (f *Frame) Keys() []KeyPress { return f.keys }
 
 // unconsumedKey records a key press for Frame.Keys and reports whether it

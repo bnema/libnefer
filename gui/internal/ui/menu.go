@@ -27,7 +27,10 @@ type Menu struct {
 }
 
 // MenuButton adds a button that opens a menu below it. It returns the menu
-// and true while the menu is open; add items to it in the same frame.
+// and true while the menu is open; add items to it in the same frame. Down or
+// Up on the focused button opens it. Up, Down, Home and End move the highlight,
+// Enter or Space activates, Escape closes one level, Tab closes all, and so
+// does a click outside. A disabled button never opens.
 func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 	child, st, open, _ := n.menuTrigger("menubutton", "button", options, false)
 	if !child.valid() {
@@ -88,7 +91,7 @@ func (f *Frame) openMenu(trigger *element, st *widgetState, open *bool, keep boo
 // Select adds a drop-down that shows *selected and lets the user pick one of
 // options. label names the control for accessibility and is not painted. A
 // value not in options shows as empty. With a nil selected or Disabled it
-// never opens.
+// never opens. The keys are those of MenuButton.
 func (n Node) Select(label string, options []string, selected *string, opts ...MenuOption) ChangeEvent {
 	child, st, open, opened := n.menuTrigger("select", "combobox", opts, selected == nil)
 	if !child.valid() {
@@ -137,7 +140,8 @@ func (n Node) Select(label string, options []string, selected *string, opts ...M
 // ContextMenu attaches a menu to n, which must be a Pressable, opened by a
 // secondary press at the pointer. A new secondary press while it is open
 // reopens it at the new point. It returns the menu and true while it is open.
-// ID, Class and Inline style the menu panel; Key and Tooltip are ignored.
+// ID, Class and Inline style the menu panel; Key, RequestFocus and Tooltip are
+// ignored. On another node it does nothing.
 // Open(true) before any secondary press shows the menu below n.
 func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 	if !n.check() {
@@ -288,9 +292,10 @@ func (m Menu) item(label string, options []ItemOption) (Node, int, ItemEvent, bo
 const submenuDelay = 300 * time.Millisecond
 
 // Submenu adds an item that opens a nested menu to its right (to its left
-// when there is no room). The menu opens when the pointer rests on the item,
-// on a click, or with Right; Left or Escape closes it. It returns the nested
-// menu and true while it is open.
+// when there is no room). The menu opens when the pointer rests on the item for
+// 300 ms (with a loop that honors Renderer.Deadline), on a click, or with
+// Right; Left or Escape closes it. It returns the nested menu and true while it
+// is open.
 func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 	child, i, _, ok := m.item(label, options)
 	if !ok {

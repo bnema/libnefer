@@ -20,14 +20,23 @@ func (n Node) Image(img image.Image, options ...ContainerOption) {
 		}
 	}
 }
+
+// Icon adds an icon element, a box of at least 16 by 16 pixels. name is not
+// painted: style the box with CSS.
 func (n Node) Icon(name string, options ...ContainerOption) {
 	child := n.child("icon", "img", options)
 	if child.valid() {
 		child.element.text = name
 	}
 }
+
+// Separator adds a horizontal line and Spacer empty space; CSS sizes both.
 func (n Node) Separator(options ...ContainerOption) { n.child("separator", "separator", options) }
 func (n Node) Spacer(options ...ContainerOption)    { n.child("spacer", "", options) }
+
+// Radio sets *selected to option on a click, Enter or Space. Radios sharing
+// selected form a group. The dot is painted in the left padding. A nil
+// selected makes it inert.
 func (n Node) Radio(label, option string, selected *string, options ...ButtonOption) ChangeEvent {
 	child := n.buttonLike("radio", "radio", label, options)
 	if child.valid() && selected != nil {
@@ -41,7 +50,8 @@ func (n Node) Radio(label, option string, selected *string, options ...ButtonOpt
 	return ChangeEvent{}
 }
 
-// Switch is an on/off toggle bound to value, painted as a track and thumb.
+// Switch is an on/off toggle bound to value, like Checkbox, painted as a track
+// and thumb in the left padding. It matches :checked when on.
 func (n Node) Switch(label string, value *bool, options ...ButtonOption) ChangeEvent {
 	child := n.buttonLike("switch", "switch", label, options)
 	if child.valid() && value != nil {
@@ -56,6 +66,8 @@ func (n Node) Switch(label string, value *bool, options ...ButtonOption) ChangeE
 }
 
 // Progress shows a determinate bar; fraction is clamped to [0,1] and NaN is 0.
+// The rail is painted in the bottom padding: with none there is no bar. label
+// is painted as text.
 func (n Node) Progress(label string, fraction float64, options ...ContainerOption) {
 	child := childOf(n, "progress", "progressbar", options)
 	if !child.valid() {
@@ -68,7 +80,8 @@ func (n Node) Progress(label string, fraction float64, options ...ContainerOptio
 	child.element.fraction = math.Max(0, math.Min(1, fraction))
 }
 
-// ProgressIndeterminate shows a bar with a moving segment while laid out.
+// ProgressIndeterminate shows a bar with a moving segment while laid out. The
+// animation needs a loop that honors Renderer.Deadline.
 func (n Node) ProgressIndeterminate(label string, options ...ContainerOption) {
 	child := childOf(n, "progress", "progressbar", options)
 	if !child.valid() {
@@ -77,6 +90,12 @@ func (n Node) ProgressIndeterminate(label string, options ...ContainerOption) {
 	child.element.text = label
 	child.element.indeterminate = true
 }
+
+// Slider edits *value on the min+n*step grid within [min, max] (a last partial
+// step is not a stop), by dragging or with the arrows, Home, End and Page
+// Up/Down (10 steps). The minimum is on the left. The rail is painted in the
+// bottom padding: with none there is no rail. A nil value or an invalid range
+// makes it inert.
 func (n Node) Slider(label string, value *float64, min, max, step float64, options ...ValueOption) ChangeEvent {
 	child := childOf(n, "slider", "slider", options)
 	if !child.valid() {

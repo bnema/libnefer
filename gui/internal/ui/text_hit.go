@@ -23,7 +23,8 @@ type TextHit struct {
 // first and below the last. Over a text, the hit is in that text; in a gap
 // between texts it snaps to the nearer edge; left of all texts it is the
 // start of the leftmost marked text; right of all, the end of the
-// rightmost. It reports false when n has no marked text laid out.
+// rightmost. It reports false when n has no marked text laid out. A ligature
+// is split evenly among its characters, so a caret inside one is approximate.
 func (n Node) TextAt(x, y float64) (TextHit, bool) {
 	if !n.valid() || n.element.prev == nil {
 		return TextHit{}, false

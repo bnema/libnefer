@@ -67,6 +67,13 @@ func (e ListEvent) Activated() (string, bool) { return e.activated, e.hasActivat
 // click selects one item, Ctrl+click toggles it and Shift+click selects the
 // range from the anchor in visible order (single mode: always one item). A
 // nil sel selects nothing, but Activated still reports.
+//
+// The list is one Tab stop. Up, Down, Home, End and Page keys select and scroll
+// to another item; with Shift they extend the range, with Ctrl (multiple mode)
+// they move only the lead. Space selects the lead, Ctrl+Space toggles it,
+// Ctrl+A selects all and Enter or a double click activates. Disabled items are
+// skipped, and controls inside an item keep their own events. Selected items
+// match :checked.
 func (n Node) List(sel *Selection, options ...ContainerOption) (Node, ListEvent) {
 	box := childOf(n, "list", "listbox", options)
 	if !box.valid() {

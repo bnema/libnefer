@@ -148,13 +148,19 @@ func Level(level int) HeadingOption {
 
 type editOnly struct{ placeholder string }
 
-func (editOnly) edit(*element)        {}
+func (editOnly) edit(*element) {}
+
+// Placeholder sets dimmed text shown in an empty editor; it never enters the
+// value.
 func Placeholder(v string) EditOption { return editOnly{v} }
 
 type passwordOption bool
 
 func (passwordOption) edit(*element) {}
-func Password(v bool) EditOption     { return passwordOption(v) }
+
+// Password masks the displayed text, blocks copy and cut (not paste) and keeps
+// no undo history.
+func Password(v bool) EditOption { return passwordOption(v) }
 
 // PressOption accepts common CSS options, Disabled and Focusable.
 type PressOption interface{ press(*element) }

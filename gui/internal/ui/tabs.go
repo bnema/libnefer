@@ -6,7 +6,9 @@ import "bnema.dev/libnefer/gui/internal/layout"
 func (n Node) Tabs(options ...ContainerOption) Node { return n.child("tabs", "tablist", options) }
 
 // Tab selects value into *selected when activated. Changed is true only when
-// the selection differs.
+// the selection differs. The selected tab matches :checked. A tab list is one
+// Tab stop; Left/Up, Right/Down, Home and End select and focus another enabled
+// tab, wrapping.
 func (n Node) Tab(label, value string, selected *string, options ...ButtonOption) ChangeEvent {
 	child := n.buttonLike("tab", "tab", label, options)
 	if child.valid() && selected != nil {

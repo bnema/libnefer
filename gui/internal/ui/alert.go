@@ -25,7 +25,8 @@ func (e AlertEvent) Dismissed() bool { return e.dismissed }
 
 // Alert shows an inline banner with an optional bold title, a message and,
 // when dismissible, a "×" button. The kind class (info, success, warning,
-// error) precedes author classes; an unknown kind is info.
+// error) precedes author classes; an unknown kind is info. The application
+// stops calling Alert to hide it.
 func (n Node) Alert(kind AlertKind, title, message string, dismissible bool, options ...ContainerOption) AlertEvent {
 	if int(kind) >= len(alertKinds) {
 		kind = AlertInfo

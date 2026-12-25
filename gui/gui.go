@@ -48,8 +48,8 @@ type ButtonEvent = ui.ButtonEvent
 type EditEvent = ui.EditEvent
 
 // PressEvent is an immutable snapshot of a Pressable container: Activated,
-// DoubleActivated, Pressed, Clicks, Modifiers, SecondaryPressed, Hovered,
-// Held, Dragging, DragEnded, Pointer and Origin.
+// DoubleActivated, Pressed, Released, Clicks, Modifiers, SecondaryPressed,
+// Hovered, Held, Dragging, DragEnded, Pointer and Origin.
 // Alias methods are listed by go doc bnema.dev/libnefer/gui/internal/ui.PressEvent.
 type PressEvent = ui.PressEvent
 

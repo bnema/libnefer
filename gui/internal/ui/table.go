@@ -94,6 +94,11 @@ func (r TableRow) Cell(options ...ContainerOption) Node {
 // writes Width in place, so keep the same slice across frames and do not
 // change it before the frame's rows are built. Invalid rowHeight or
 // count < 0 give an empty body.
+//
+// A click or Enter/Space on a Sortable header sets sort (again: flips
+// Descending); the application sorts its data. Dragging the right edge of a
+// header resizes any column but the last. There is no horizontal scrolling:
+// cells past the table width are clipped.
 func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Table {
 	box := childOf(n, "table", "grid", options)
 	if !box.valid() {

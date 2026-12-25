@@ -47,7 +47,9 @@ func (a CellArea) At(x, y float64) (col, row int) {
 // inherit, so those of an ancestor apply too.
 // Characters are drawn one per cell, without ligatures or shaping, and cells
 // have whole physical-pixel dimensions, so their logical size depends on the
-// scale.
+// scale. Box drawing and block characters (U+2500 to U+259F) are drawn to the
+// cell size, and there are no color emoji. Keep the same grid pointer across
+// frames: only changed rows are rebuilt.
 //
 // The node has no size of its own: give it one in CSS, for example with
 // flex-grow. The grid is clipped to the content box. It is borrowed until the

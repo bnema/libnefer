@@ -785,6 +785,12 @@ func (r Rows) inert(i int) Node {
 // pixels. Give the list a bounded height: debug builds report a viewport
 // that builds more than 2000 rows in one frame. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an inert
 // empty list.
+//
+// With a nil sel the navigation keys scroll the list; see NoKeyScroll to keep
+// them for the application, and Rows.Focused to handle them. With overflow-x
+// auto or scroll the list also scrolls horizontally, over the widest row built
+// since it got its identity: do not give rows percentage widths, which would
+// keep widening it. See Pinned, Blocks and Rows.Press.
 func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Rows {
 	box := childOf(n, "virtuallist", "listbox", options)
 	if !box.valid() {

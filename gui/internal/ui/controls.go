@@ -10,16 +10,25 @@ import (
 // Control event values are immutable snapshots; querying them never consumes events.
 type ButtonEvent struct{ activated bool }
 
+// Activated reports a click released on the control, or Enter/Space while it
+// is focused.
 func (e ButtonEvent) Activated() bool { return e.activated }
 
 type EditEvent struct{ changed, submitted bool }
 
-func (e EditEvent) Changed() bool   { return e.changed }
+// Changed reports that the bound string changed, undo and redo included.
+func (e EditEvent) Changed() bool { return e.changed }
+
+// Submitted reports Enter in an Input, or Ctrl+Enter in a Textarea. Key
+// repeat and keys pressed while an input method composes do not submit.
 func (e EditEvent) Submitted() bool { return e.submitted }
 
 type ChangeEvent struct{ changed bool }
 
+// Changed reports that the bound value changed this frame.
 func (e ChangeEvent) Changed() bool { return e.changed }
+
+// Button adds a push button labelled label.
 func (n Node) Button(label string, options ...ButtonOption) ButtonEvent {
 	child := n.buttonLike("button", "button", label, options)
 	return ButtonEvent{activated: activated(child)}
@@ -45,9 +54,22 @@ func activated(child Node) bool {
 	}
 	return false
 }
+
+// Input adds a single-line editor bound to *value. label is not painted: add a
+// Text for a visible label. The editor has word moves and deletes (Ctrl),
+// double-click word selection, clipboard (Ctrl+C, X, V: UTF-8, at most 1 MiB,
+// through RendererConfig.Clipboard) and undo (Ctrl+Z; Ctrl+Shift+Z or Ctrl+Y
+// redoes; at most 200 steps and 1 MiB). Changing *value outside the editor
+// clears the history. Left and Right move in logical, not visual, order.
+// Escape reaches Frame.Keys unless it closes a layer or an input method is
+// composing.
 func (n Node) Input(label string, value *string, options ...EditOption) EditEvent {
 	return n.editControl("input", label, value, options)
 }
+
+// Textarea is a multi-line, wrapping Input. Enter adds a line and Ctrl+Enter
+// submits. Without a CSS height it grows from min-height to max-height, then
+// scrolls; overflow-y: auto adds the wheel and a scrollbar.
 func (n Node) Textarea(label string, value *string, options ...EditOption) EditEvent {
 	return n.editControl("textarea", label, value, options)
 }
@@ -186,6 +208,10 @@ func editKey(s *edit.State, ev inputEvent, clipboard edit.Clipboard, password bo
 	}
 	return false
 }
+
+// Checkbox adds a box that toggles *value on a click, Enter or Space. The box
+// is painted in the left padding, in accent-color when checked. A nil value
+// makes it inert.
 func (n Node) Checkbox(label string, value *bool, options ...ButtonOption) ChangeEvent {
 	child := n.buttonLike("checkbox", "checkbox", label, options)
 	if child.valid() && value != nil {
@@ -198,12 +224,16 @@ func (n Node) Checkbox(label string, value *bool, options ...ButtonOption) Chang
 	}
 	return ChangeEvent{}
 }
+
+// Text shows text, wrapped unless the CSS says white-space: nowrap.
 func (n Node) Text(text string, options ...ContainerOption) {
 	child := n.child("text", "", options)
 	if child.valid() {
 		child.element.text = text
 	}
 }
+
+// Heading shows text as a heading element, of level 2 unless Level is given.
 func (n Node) Heading(text string, options ...HeadingOption) {
 	child := childOf(n, "heading", "heading", options)
 	if !child.valid() {
