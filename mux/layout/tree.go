@@ -37,7 +37,8 @@ const (
 	Vertical                   // children are laid out top-to-bottom
 )
 
-// Metrics are the sizes a layout is solved with, in the same unit as the area.
+// Metrics are the sizes a layout is solved with, in the same unit as the area:
+// cells for a terminal client, pixels for a graphical one.
 type Metrics struct {
 	MinWidth, MinHeight int // smallest pane, > 0
 	Gap                 int // between split siblings, >= 0
@@ -77,7 +78,8 @@ type Node struct {
 	Weight   float64
 }
 
-// Tree is a pane layout plus its focused pane.
+// Tree is a pane layout plus its focused pane. A method that fails leaves the
+// tree unchanged.
 type Tree struct {
 	Root  *Node
 	Focus PaneID

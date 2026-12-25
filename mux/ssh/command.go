@@ -30,8 +30,8 @@ type CommandOptions struct {
 }
 
 // RemoteCommand returns the ssh command that runs argv on target without a
-// remote terminal. The remote shell receives every word of argv as one literal
-// word. The target follows "--", so ssh never reads it as an option.
+// remote terminal. The remote shell, POSIX or fish, receives every word of argv
+// as one literal word. The target follows "--", so ssh never reads it as an option.
 func RemoteCommand(target string, o CommandOptions, argv ...string) Command {
 	args := []string{"-T"}
 	if o.ConnectTimeout > 0 {

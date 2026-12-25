@@ -1,4 +1,6 @@
 // Package unixsock provides private Unix sockets between processes of one user.
+// Its connections are plain ones: wrap them with frame.NewFramer to exchange
+// messages.
 package unixsock
 
 import (

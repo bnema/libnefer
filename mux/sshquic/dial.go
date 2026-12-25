@@ -1,7 +1,8 @@
 // Package sshquic opens a QUIC connection to a host that the user can reach with
 // SSH. A command run through SSH starts a server on the remote host and prints
 // its one-time credentials; the connection then goes directly to that server.
-// SSH decides who may connect, and does not carry the traffic.
+// SSH decides who may connect, and does not carry the traffic: the firewall of
+// the remote host must let the server's UDP port through.
 package sshquic
 
 import (
@@ -77,7 +78,8 @@ type Options struct {
 	Host string
 	// QUIC must have the Protocol of the remote server.
 	QUIC quic.Config
-	// ReadyTimeout limits the wait for the readiness line. Zero means 30 s.
+	// ReadyTimeout limits the wait for the readiness line, which includes an SSH
+	// login prompt. Zero means 30 s.
 	ReadyTimeout time.Duration
 	// DialTimeout limits the QUIC connection. Zero means 15 s.
 	DialTimeout time.Duration
