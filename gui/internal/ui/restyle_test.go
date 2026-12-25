@@ -10,6 +10,7 @@ import (
 	"bnema.dev/libnefer/gui/internal/presentation/session"
 	"bnema.dev/libnefer/gui/internal/render"
 	"bnema.dev/libnefer/gui/internal/text"
+	"github.com/go-text/typesetting/font"
 	"github.com/stretchr/testify/require"
 )
 
@@ -256,4 +257,48 @@ func TestVariableWeightsInOneFrame(t *testing.T) {
 	require.Equal(t, widths[2], probe)
 	require.InDelta(t, start+widths[3], caret, 0.01, "caret at the end")
 	require.Len(t, faces, 3)
+}
+
+// drawnKeys are the atlas keys of the text of the last frame.
+func drawnKeys(t *testing.T, r *Renderer) (keys []text.Key) {
+	t.Helper()
+	for _, cmd := range r.rt.output.Display {
+		for _, run := range cmd.Runs {
+			for _, g := range run.Glyphs {
+				key, err := text.GlyphKey(run.Face, font.GID(g.ID), run.Size, g.X, run.Face.Variations)
+				require.NoError(t, err)
+				keys = append(keys, key)
+			}
+		}
+	}
+	return keys
+}
+
+// Glyphs of the old styles leave the atlas although the look stays the same.
+func TestSetStylesDropsGlyphs(t *testing.T) {
+	p, err := render.NewPreparer(1024, 4)
+	require.NoError(t, err)
+	r, err := newRenderer(RendererConfig{}, &preparing{p: p}, text.DirectorySource("../../testdata/fonts"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close() })
+	r.Resize(300, 200, 1)
+	model := 0
+	var out Output
+	draw := func() []text.Key {
+		_, err := r.Render(&out, &model, func(f *Frame, _ *int) { f.Root().Text("Hi") })
+		require.NoError(t, err)
+		return drawnKeys(t, r)
+	}
+	old := draw()
+	require.NotEmpty(t, old)
+	require.NoError(t, r.SetStyles("app { font-size: 33px; }"))
+	for _, key := range draw() {
+		require.NotContains(t, old, key)
+		_, ok := p.Atlas.Peek(key)
+		require.True(t, ok)
+	}
+	for _, key := range old {
+		_, ok := p.Atlas.Peek(key)
+		require.False(t, ok, "an old glyph is kept")
+	}
 }

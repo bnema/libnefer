@@ -1,6 +1,7 @@
 package text
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,4 +94,28 @@ func TestResetReleasesFaces(t *testing.T) {
 	require.False(t, e.HasFamily("Six"))
 	require.False(t, e.HasFamily(" "))
 	require.Len(t, s.reads, len(families))
+}
+
+// Files of the fonts in use are read once, however often the styles change.
+func TestResetKeepsFacesInUse(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(fixtureDir, "AdwaitaSans-Regular.ttf"))
+	require.NoError(t, err)
+	s := &countingSource{data: map[string][]byte{"text": data, "cells": data}, reads: map[string]int{}}
+	for _, path := range []string{"text", "cells"} {
+		s.entries = append(s.entries, FontFile{Path: path, Family: path, Aspect: font.Aspect{Weight: 400, Stretch: 1}})
+	}
+	c, err := Load(s)
+	require.NoError(t, err)
+	e := NewEngine(c)
+	var first map[string]int
+	for i := range 4 {
+		_, err := e.Measure("Hello", Request{Families: []string{"text"}, Size: 16 + float64(i)}, 0)
+		require.NoError(t, err)
+		require.NotNil(t, e.CellFont([]string{"cells"}, 400, 700).Glyph('x', false, false).Face)
+		e.Reset()
+		if i == 0 {
+			first = maps.Clone(s.reads)
+		}
+	}
+	require.Equal(t, first, s.reads)
 }

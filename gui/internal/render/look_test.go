@@ -10,6 +10,7 @@ import (
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 	"bnema.dev/libnefer/gui/internal/text"
+	"github.com/go-text/typesetting/font"
 )
 
 // The look changes how the text outside grids is blended and the shape of its
@@ -121,5 +122,71 @@ func TestCellLineHeight(t *testing.T) {
 	for r := rune(0x2500); r <= 0x259f; r++ { // no panic in cells of a pixel
 		b := boxCanvas{img: image.NewAlpha(image.Rect(0, 0, 3, 1)), w: 3, h: 1, line: 2}
 		b.draw(r)
+	}
+}
+
+// Another shape of letters drops the old ones; another thickness keeps them.
+func TestTextHintDropsGlyphs(t *testing.T) {
+	cmd := glyphCommand(t, "H")
+	cmd.Runs[0].Glyphs[0].Hintable = true
+	p, err := NewPreparer(1024, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := cmd.Runs[0]
+	key, err := text.GlyphKey(run.Face, font.GID(run.Glyphs[0].ID), run.Size, run.Glyphs[0].X, run.Face.Variations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hinted := key
+	hinted.Hint = true
+	for _, tt := range []struct {
+		look          layout.TextLook
+		plain, hinted bool
+	}{
+		{layout.TextLook{}, true, false},
+		{layout.TextLook{Thickness: 1}, true, false},
+		{layout.TextLook{Thickness: 1, Hint: true}, false, true},
+		{layout.TextLook{Hint: true}, false, true},
+		{layout.TextLook{}, true, false},
+	} {
+		p.SetText(tt.look)
+		if _, err := p.Prepare([]layout.Command{cmd}, 1, 400, 100); err != nil {
+			t.Fatal(err)
+		}
+		_, plain := p.Atlas.Peek(key)
+		if _, ok := p.Atlas.Peek(hinted); plain != tt.plain || ok != tt.hinted {
+			t.Errorf("%+v: plain glyph kept %v, hinted %v", tt.look, plain, ok)
+		}
+	}
+}
+
+// Beside a grid in a full atlas, text takes room for its hinted glyphs only.
+func TestHintedTextInFullAtlas(t *testing.T) {
+	p, err := NewPreparer(64, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SetText(layout.TextLook{Hint: true})
+	e := cjkEngine(t)
+	grid := cellCommand(cellFont(t), &layout.CellGrid{Cols: 1, Rows: 1, Cells: make([]layout.Cell, 1)})[0]
+	for _, s := range []string{"ABCD", "EFGH", "AEW"} {
+		line, n := textCommand(t, e, s, 30)
+		for i := range line.Runs[0].Glyphs {
+			line.Runs[0].Glyphs[i].Hintable = true
+		}
+		preparedText(t, p, 1, n, 1, grid, line)
+		for _, g := range line.Runs[0].Glyphs {
+			key, err := text.GlyphKey(line.Runs[0].Face, font.GID(g.ID), 30, g.X, line.Runs[0].Face.Variations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := p.Atlas.Peek(key); ok {
+				t.Fatalf("%s: a glyph without hinting is in the atlas", s)
+			}
+		}
+	}
+	if p.Atlas.PagesUsed() != p.Atlas.MaxPages {
+		t.Fatal("the atlas is not full")
 	}
 }
