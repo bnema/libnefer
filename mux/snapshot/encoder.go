@@ -29,8 +29,10 @@ func CapturePane(s *vt.Screen) PaneCapture {
 //
 // Keep one Encoder per incarnation: a Build for another incarnation reuses
 // nothing, and its Commit replaces what was remembered. If Publish reports
-// store.ErrCorrupt for an object that is no longer stored, as after a
-// collection removed the incarnation, go on with a new Encoder.
+// store.ErrCorrupt for a remembered object that is no longer stored, go on with
+// a new Encoder. After the incarnation was removed, or collected with a zero
+// reference, only generation 1 without a parent can follow, from a new Encoder:
+// Publish answers a later generation with store.ErrConflict.
 //
 // An Encoder is safe for concurrent use and must not be copied.
 type Encoder struct {
