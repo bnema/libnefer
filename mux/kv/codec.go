@@ -3,12 +3,23 @@ package kv
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"math"
 	"sort"
 )
 
-var ErrCorrupt = errors.New("kv: corrupt store file")
+var (
+	// ErrCorrupt reports a file that Open cannot decode. The file is left as it
+	// is.
+	ErrCorrupt = errors.New("kv: corrupt store file")
+	// ErrVersion reports an intact store file of a format version that this
+	// package does not read. Such an error also matches ErrCorrupt.
+	ErrVersion = errors.New("kv: unsupported store version")
+	// ErrTooLarge reports a key, a value or a number of entries above the
+	// uint32 limit of the file format. Sync and Close then write nothing.
+	ErrTooLarge = errors.New("kv: too large for the file format")
+)
 
 var fileMagic = [4]byte{'V', 'E', 'V', 'K'}
 
@@ -18,6 +29,26 @@ const (
 	entryPrefixLen        = 4 + 4
 	crcLen                = 4
 )
+
+// checkSize reports whether a length or a count fits its field in the file.
+func checkSize(n uint64) error {
+	if n > math.MaxUint32 {
+		return ErrTooLarge
+	}
+	return nil
+}
+
+func checkSizes(data map[string][]byte) error {
+	if err := checkSize(uint64(len(data))); err != nil {
+		return err
+	}
+	for key, value := range data {
+		if err := errors.Join(checkSize(uint64(len(key))), checkSize(uint64(len(value)))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // encodeFile writes magic | version | count | (keyLen key valLen val)* | crc32.
 func encodeFile(data map[string][]byte) []byte {
@@ -52,7 +83,8 @@ func appendCRC(payload []byte) []byte {
 // decodeFile validates the single trailing CRC and rejects every malformed
 // existing file. Callers must not replace or truncate a file that fails here.
 func decodeFile(raw []byte) (map[string][]byte, error) {
-	if len(raw) < filePrefixLen+crcLen {
+	// Magic, version and checksum: another version may have a shorter header.
+	if len(raw) < len(fileMagic)+2+crcLen {
 		return nil, ErrCorrupt
 	}
 	payload := raw[:len(raw)-crcLen]
@@ -60,7 +92,13 @@ func decodeFile(raw []byte) (map[string][]byte, error) {
 	if crc32.ChecksumIEEE(payload) != wantCRC {
 		return nil, ErrCorrupt
 	}
-	if string(payload[:4]) != string(fileMagic[:]) || binary.BigEndian.Uint16(payload[4:6]) != fileVersion {
+	if string(payload[:4]) != string(fileMagic[:]) {
+		return nil, ErrCorrupt
+	}
+	if version := binary.BigEndian.Uint16(payload[4:6]); version != fileVersion {
+		return nil, fmt.Errorf("%w %d (%w)", ErrVersion, version, ErrCorrupt)
+	}
+	if len(payload) < filePrefixLen {
 		return nil, ErrCorrupt
 	}
 

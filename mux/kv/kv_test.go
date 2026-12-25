@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -84,8 +85,9 @@ func TestSyncIsAtomicAcrossKeys(t *testing.T) {
 func TestOpenFailsClosedWithoutMutation(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		raw  []byte
+		name    string
+		raw     []byte
+		version bool
 	}{
 		{name: "empty", raw: []byte{}},
 		{name: "short magic", raw: []byte("VE")},
@@ -94,10 +96,21 @@ func TestOpenFailsClosedWithoutMutation(t *testing.T) {
 			copy(payload[:4], "NOPE")
 			return appendCRC(payload)
 		}()},
-		{name: "unknown version", raw: func() []byte {
+		{name: "unknown version", version: true, raw: func() []byte {
 			payload := append([]byte(nil), validEmptyFile()[:filePrefixLen]...)
 			binary.BigEndian.PutUint16(payload[4:6], 99)
 			return appendCRC(payload)
+		}()},
+		{name: "unknown version shorter than the current header", version: true, raw: func() []byte {
+			payload := append([]byte(nil), validEmptyFile()[:6]...)
+			binary.BigEndian.PutUint16(payload[4:6], 99)
+			return appendCRC(payload)
+		}()},
+		{name: "current version shorter than its header", raw: appendCRC(append([]byte(nil), validEmptyFile()[:6]...))},
+		{name: "unknown version with a bad checksum", raw: func() []byte {
+			raw := validEmptyFile()
+			raw[5] = 99
+			return raw
 		}()},
 		{name: "truncated entry", raw: func() []byte {
 			payload := append([]byte(nil), validEmptyFile()[:filePrefixLen]...)
@@ -113,6 +126,7 @@ func TestOpenFailsClosedWithoutMutation(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, tt.raw, 0o600))
 			_, err := Open(path)
 			require.ErrorIs(t, err, ErrCorrupt)
+			require.Equal(t, tt.version, errors.Is(err, ErrVersion), "%v", err)
 			after, readErr := os.ReadFile(path)
 			require.NoError(t, readErr)
 			require.Equal(t, tt.raw, after)
@@ -169,7 +183,8 @@ func TestStoreLockAndClosedErrors(t *testing.T) {
 	store, err := Open(path)
 	require.NoError(t, err)
 	_, err = Open(path)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrLocked)
+	require.ErrorIs(t, err, syscall.EWOULDBLOCK)
 	require.NoError(t, store.Close())
 	require.NoError(t, store.Close())
 	require.ErrorIs(t, store.Set([]byte("k"), []byte("v")), os.ErrClosed)

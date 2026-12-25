@@ -19,8 +19,8 @@ func Example() {
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "settings.kv")
 
-	// Open fails while another Store has this path open, and with
-	// kv.ErrCorrupt on a file it cannot decode, which it leaves as it is.
+	// Open fails with kv.ErrLocked while another Store has this path open, and
+	// with kv.ErrCorrupt on a file it cannot decode, which it leaves as it is.
 	store, err := kv.Open(path)
 	if err != nil {
 		log.Fatal(err)

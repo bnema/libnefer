@@ -5,16 +5,25 @@
 // opening the same path again fails, in this process or another, until the
 // Store is closed. The lock file stays on disk.
 //
+// Errors: besides those of the file system, Open returns ErrLocked, ErrCorrupt
+// and ErrVersion; Sync and Close return ErrTooLarge; Set, Delete and Sync return
+// os.ErrClosed once the Store is closed.
+//
 // Durability: Set and Delete change memory only. Sync and Close write the whole
 // map to path plus ".tmp", sync it, rename it over path and sync the directory.
 // The file therefore holds either the previous map or the next one, and once
 // Sync returns nil the next one is on stable storage. Open does not sync the
 // parent of a directory it creates. A Close that fails to write still closes
 // the Store, and the changes not yet written are lost.
+//
+// After a failed Sync the new content may already be in place, as when the sync
+// of the directory fails after the rename. A later Sync writes it again, and
+// CloseWithoutSync does not undo it.
 package kv
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,6 +33,10 @@ import (
 
 	"bnema.dev/libnefer/mux/safedir"
 )
+
+// ErrLocked reports that another Store holds the path open, in this process or
+// another. Such an error also matches syscall.EWOULDBLOCK.
+var ErrLocked = errors.New("kv: store is locked")
 
 // Store is an in-memory key/value map persisted by whole-file atomic rewrite.
 // Set and Delete mutate memory only; Sync is the durability barrier.
@@ -134,6 +147,9 @@ func (s *Store) syncLocked() error {
 	if !s.dirty {
 		return nil
 	}
+	if err := checkSizes(s.data); err != nil {
+		return err
+	}
 	data := encodeFile(s.data)
 	tmp := s.path + ".tmp"
 	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
@@ -204,6 +220,9 @@ func acquireLock(path string) (*os.File, error) {
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("%w: %s: %w", ErrLocked, path, err)
+		}
 		return nil, err
 	}
 	return file, nil
