@@ -43,7 +43,8 @@ type Encoder struct {
 }
 
 // Build is one generation being encoded. It is for one goroutine. To give it
-// up, as when its publication fails, drop it: the Encoder has not changed.
+// up, as when its publication fails, drop it: the Encoder has not changed, and
+// a retry encodes again.
 //
 // Two Builds of one Encoder are independent: each reuses what was committed
 // when it began, and the last Commit wins. Publish and commit them in the order
