@@ -298,6 +298,10 @@ type SearchMatch struct {
 	Text            string
 } // End is exclusive display-cell offset.
 
+// Mode is the state of one reader of a Document: a cursor, a viewport, a
+// selection and search matches. Create it with NewMode. Its methods do nothing
+// on a nil *Mode, and cannot move or select without a Document. Setting matches
+// on a Mode does not change those of a copy made before.
 type Mode struct {
 	document    *Document
 	navigator   Navigator

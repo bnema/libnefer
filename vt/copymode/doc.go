@@ -11,7 +11,8 @@
 // every other use of the History and the screen. Afterwards later output,
 // eviction or resizing does not change the snapshot: its positions refer to the
 // captured rows, not to the live terminal. Use a RowID to find a row again in a
-// newer snapshot.
+// newer snapshot. A snapshot keeps rows that CSI 3J erases later; compare
+// vt.History.Erasures to learn that positions and matches from it are obsolete.
 //
 // Snapshot, Document and TextSnapshot do not change after construction and are
 // safe for concurrent reads. Mode, Navigator and Selection are mutable and must
