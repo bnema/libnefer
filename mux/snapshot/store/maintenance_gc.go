@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"bnema.dev/libnefer/mux/snapshot"
 )
@@ -37,7 +38,8 @@ func (r *Repository) SnapshotIncarnations(ctx context.Context) ([]snapshot.Incar
 // A nil keep marks an incarnation the caller has no record of, and removes it
 // whole: pass nil only when those records were loaded and validated. Otherwise
 // *keep is the committed checkpoint, zero when none: its generation and the one
-// before it are kept, and the other generations and their objects removed.
+// before it are kept, and the other generations, their objects and leftover
+// temporary files removed.
 func (r *Repository) CollectIncarnationGarbage(ctx context.Context, id snapshot.IncarnationID, keep *snapshot.CheckpointRef) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -62,8 +64,9 @@ func (r *Repository) CollectIncarnationGarbage(ctx context.Context, id snapshot.
 }
 
 // pruneGenerationsLocked keeps the committed generation and its immediate
-// predecessor. Everything else, including a forward orphan newer than the
-// committed checkpoint, is removed before unreferenced objects are swept. The
+// predecessor. The other generations, including a forward orphan newer than the
+// committed checkpoint, are removed before unreferenced objects and leftover
+// temporary files. The
 // caller holds the incarnation's session lock.
 func (r *Repository) pruneGenerationsLocked(ctx context.Context, id snapshot.IncarnationID, committed snapshot.CheckpointRef) error {
 	generationsDir := filepath.Join(r.sessionPath(id), repositoryGenerations)
@@ -114,7 +117,44 @@ func (r *Repository) pruneGenerationsLocked(ctx context.Context, id snapshot.Inc
 		}
 		r.log.Info("snapshot_garbage_collected", "incarnation", id.String(), "action", "remove-generations", "removed", removed)
 	}
+	if err := r.removeSessionTemporaryFiles(id); err != nil {
+		return fmt.Errorf("remove snapshot temporary files for %s: %w", id.String(), safeFilesystemError(err))
+	}
 	return r.sweepUnreferencedObjects(ctx, id, references)
+}
+
+// removeSessionTemporaryFiles removes what an interrupted write left in the
+// incarnation and generations directories. The object sweep does the shards. The
+// caller holds the session lock, so no write is in flight.
+func (r *Repository) removeSessionTemporaryFiles(id snapshot.IncarnationID) (err error) {
+	root, err := r.openRoot()
+	if err != nil {
+		return err
+	}
+	defer func() { joinCloseError(&err, "close snapshot root", r.closeRoot(root)) }()
+	for _, path := range []string{r.sessionPath(id), filepath.Join(r.sessionPath(id), repositoryGenerations)} {
+		dir, ok := r.repositoryRelative(path)
+		if !ok {
+			return fmt.Errorf("snapshot path outside repository")
+		}
+		entries, err := readRootDirectory(root, dir)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if !isTemporaryFile(entry) {
+				continue
+			}
+			if err := root.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func isTemporaryFile(entry os.DirEntry) bool {
+	return entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), temporaryPrefix)
 }
 
 // reconcileHeadForRetention makes HEAD name the committed checkpoint. The caller
@@ -274,6 +314,12 @@ func (r *Repository) sweepUnreferencedObjects(ctx context.Context, id snapshot.I
 		// back an unreferenced object, which the next pass collects again, and a
 		// later publication revalidates any existing object before reuse.
 		for _, object := range objects {
+			if isTemporaryFile(object) {
+				if err := root.Remove(filepath.Join(dir, object.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("remove snapshot temporary file for %s: %w", id.String(), safeFilesystemError(err))
+				}
+				continue
+			}
 			digest, canonical := parseObjectDigest(object.Name())
 			if !canonical || object.IsDir() {
 				continue

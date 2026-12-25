@@ -108,6 +108,9 @@ func (r *Repository) repositoryRelative(path string) (string, bool) {
 	return rel, true
 }
 
+// temporaryPrefix starts the name of a file that has not been installed yet.
+const temporaryPrefix = ".tmp-"
+
 // createTempAt creates an exclusively owned temporary file in an already
 // validated directory. os.CreateTemp(path) would resolve that path again.
 func (r *Repository) createTempAt(dir string) (temp *os.File, err error) {
@@ -131,7 +134,7 @@ func (r *Repository) createTempAt(dir string) (temp *os.File, err error) {
 		if _, err := rand.Read(random[:]); err != nil {
 			return nil, err
 		}
-		name := ".tmp-" + hex.EncodeToString(random[:])
+		name := temporaryPrefix + hex.EncodeToString(random[:])
 		temp, err = root.OpenFile(filepath.Join(rel, name), syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL, 0o600)
 		if errors.Is(err, os.ErrExist) {
 			continue
