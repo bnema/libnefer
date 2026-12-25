@@ -10,12 +10,18 @@
 // client. The context of RunLauncher bounds a launcher that hangs.
 //
 // The daemon takes its lock with Acquire, not TryAcquire: a client that looks
-// whether the lock is free holds it for a moment.
+// whether the lock is free holds it for a moment. Give Acquire a short timeout of
+// its own, not the context the daemon runs with: a daemon that does not get the
+// lock must exit. Two starts are possible (see Ensure), and with the run context
+// the second daemon would wait for ever, trying again and again, and would take
+// over when the first one stops.
 //
 //	// Daemon.
-//	owner, err := daemon.Acquire(ctx, lockPath, 25*time.Millisecond)
+//	lockCtx, cancel := context.WithTimeout(ctx, time.Second)
+//	owner, err := daemon.Acquire(lockCtx, lockPath, 25*time.Millisecond)
+//	cancel()
 //	if err != nil {
-//		return err
+//		return err // another daemon runs: exit
 //	}
 //	defer owner.Release()
 //

@@ -284,9 +284,14 @@ func TestEnsureContextEndsTheWait(t *testing.T) {
 	tests := []struct {
 		name string
 		held bool
+		// blockFrom is the number of the first dial that returns only when the
+		// context ends, past the budget; 0 means that none does.
+		blockFrom int
 	}{
 		{name: "waiting for the lifetime lock", held: true},
 		{name: "waiting for the started daemon"},
+		{name: "dialing while the lifetime lock is held", held: true, blockFrom: 2},
+		{name: "dialing the started daemon", blockFrom: 4},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,6 +299,16 @@ func TestEnsureContextEndsTheWait(t *testing.T) {
 				var daemon scenario
 				options := daemon.options(t)
 				options.Start = func(context.Context) error { return nil }
+				if tt.blockFrom > 0 {
+					options.Backoff.Total = 500 * time.Millisecond
+					dials := 0
+					options.Dial = func(ctx context.Context) (string, error) {
+						if dials++; dials >= tt.blockFrom {
+							<-ctx.Done()
+						}
+						return "", errRefused
+					}
+				}
 				if tt.held {
 					hold(t, options.LockPath)
 				}

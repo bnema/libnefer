@@ -261,6 +261,11 @@ func retry(ctx context.Context, backoff Backoff, attempt func() (done bool, err 
 		if err != nil || done {
 			return err
 		}
+		// The end of ctx can be what made the attempt fail: it is reported
+		// rather than the end of the budget.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !time.Now().Before(deadline) {
 			return ErrUnreachable
 		}

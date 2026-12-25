@@ -138,12 +138,16 @@ func TestLockExcludesAnotherProcess(t *testing.T) {
 
 func TestAcquireWaits(t *testing.T) {
 	tests := []struct {
-		name    string
-		release bool
-		wantErr error
+		name  string
+		retry time.Duration
+		// releaseAt is when the holder releases the lock; 0 means never.
+		releaseAt   time.Duration
+		wantElapsed time.Duration
+		wantErr     error
 	}{
-		{name: "until the lock is released", release: true},
-		{name: "until the context ends", wantErr: context.DeadlineExceeded},
+		{name: "until the lock is released", retry: 30 * time.Millisecond, releaseAt: time.Second, wantElapsed: 1020 * time.Millisecond},
+		{name: "not more often than every millisecond", retry: time.Nanosecond, releaseAt: 1500 * time.Microsecond, wantElapsed: 2 * time.Millisecond},
+		{name: "until the context ends", retry: 30 * time.Millisecond, wantElapsed: time.Minute, wantErr: context.DeadlineExceeded},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -152,20 +156,18 @@ func TestAcquireWaits(t *testing.T) {
 				holder, err := TryAcquire(path)
 				require.NoError(t, err)
 				defer func() { require.NoError(t, holder.Release()) }()
-				if tt.release {
-					time.AfterFunc(time.Second, func() { _ = holder.Release() })
+				if tt.releaseAt > 0 {
+					time.AfterFunc(tt.releaseAt, func() { _ = holder.Release() })
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
 
 				started := time.Now()
-				owner, err := Acquire(ctx, path, 30*time.Millisecond)
+				owner, err := Acquire(ctx, path, tt.retry)
 
 				require.ErrorIs(t, err, tt.wantErr)
-				if tt.wantErr == nil {
-					require.Equal(t, 1020*time.Millisecond, time.Since(started))
-					require.NoError(t, owner.Release())
-				}
+				require.Equal(t, tt.wantElapsed, time.Since(started))
+				require.NoError(t, owner.Release())
 			})
 		})
 	}

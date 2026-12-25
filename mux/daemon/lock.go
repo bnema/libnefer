@@ -103,9 +103,7 @@ func openLockFile(path string) (*os.File, error) {
 // (at least 1 ms), until it gets it or ctx ends. Only a held lock is retried:
 // other errors are returned at once. See TryAcquire for the file.
 func Acquire(ctx context.Context, path string, retry time.Duration) (*Owner, error) {
-	if retry <= 0 {
-		retry = time.Millisecond
-	}
+	retry = max(retry, time.Millisecond)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
