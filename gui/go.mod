@@ -13,7 +13,7 @@ require (
 )
 
 require (
-	bnema.dev/go-wayland-bindings v0.2.0 // indirect
+	bnema.dev/go-wayland-bindings v0.4.0 // indirect
 	bnema.dev/purego-xkbcommon v0.3.0 // indirect
 	bnema.dev/wlturbo v0.7.0 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect

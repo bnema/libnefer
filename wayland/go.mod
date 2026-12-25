@@ -3,7 +3,7 @@ module bnema.dev/libnefer/wayland
 go 1.27
 
 require (
-	bnema.dev/go-wayland-bindings v0.2.0
+	bnema.dev/go-wayland-bindings v0.4.0
 	bnema.dev/purego-xkbcommon v0.3.0
 	bnema.dev/wlturbo v0.7.0
 	github.com/stretchr/testify v1.12.1
