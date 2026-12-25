@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/libnefer/mux/unixsock"
 )
 
@@ -26,10 +27,8 @@ const (
 	// readyMark is what the ssh of ForwardCommand prints once it has set up its
 	// forwardings.
 	readyMark = "libnefer-forward-ready"
-	// localPathLimit and remotePathLimit are the longest socket paths of this
-	// system and of the longest kind of remote one.
-	localPathLimit  = len(syscall.RawSockaddrUnix{}.Path) - 1
-	remotePathLimit = 107
+	// pathLimit is the longest socket path that ssh takes, on both sides.
+	pathLimit = len(syscall.RawSockaddrUnix{}.Path) - 1
 )
 
 // ForwardCommand returns the ssh command that forwards the Unix socket local of
@@ -39,8 +38,8 @@ const (
 //
 // Both paths must be absolute, so a leading "~" is refused; elsewhere it is an
 // ordinary character, as are colons, spaces, "%" and backslashes. "${" is
-// refused because ssh expands it and offers no way to escape it. A socket path
-// holds at most 107 bytes, 103 for local on macOS. The error matches
+// refused because ssh expands it and offers no way to escape it. A path holds at
+// most 107 bytes, 103 on macOS, where "%" counts twice. The error matches
 // ErrForwardPath.
 //
 // Other forwardings that the OpenSSH configuration sets for target are made as
@@ -48,12 +47,10 @@ const (
 // checks the local socket. The LocalCommand of the configuration is replaced.
 // It needs OpenSSH 8.7 or later.
 func ForwardCommand(target string, o CommandOptions, local, remote string) (Command, error) {
-	for _, side := range []struct {
-		path  string
-		limit int
-	}{{local, localPathLimit}, {remote, remotePathLimit}} {
-		path := side.path
-		if !filepath.IsAbs(path) || len(path) > side.limit || strings.Contains(path, "${") || strings.ContainsRune(path, 0) {
+	for _, path := range []string{local, remote} {
+		// ssh measures the path with its "%" still escaped.
+		length := len(path) + strings.Count(path, "%")
+		if !filepath.IsAbs(path) || length > pathLimit || strings.Contains(path, "${") || strings.ContainsRune(path, 0) {
 			return Command{}, fmt.Errorf("%w: %q", ErrForwardPath, path)
 		}
 	}
@@ -104,6 +101,7 @@ func (e *ForwardError) Unwrap() error { return e.err }
 type Forwarding struct {
 	waiter *processWaiter
 	local  string
+	owner  *daemon.Owner // of local, until ssh is gone
 	// ready is closed when ssh listens, done when ssh is gone.
 	ready, done chan struct{}
 	stopped     atomic.Bool
@@ -122,10 +120,9 @@ type Forwarding struct {
 //
 // local is removed first if it is a socket that nobody listens on, as a killed
 // process leaves it. A socket in use is unixsock.ErrInUse and another file is
-// unixsock.ErrForeignPath. Removing a socket leaves the file local + ".lock".
-//
-// Use one local path for each process: ssh binds it without the lock, so two
-// starts at once can take each other's socket.
+// unixsock.ErrForeignPath. The directory of local is created private, or must
+// already be so. The files local + ".owner", which one Forward holds at a time,
+// and local + ".lock" stay there.
 //
 // ctx limits the start only: ssh then runs until Close or its own failure. Give
 // it a deadline: with a $SHELL that refuses commands, such as nologin, ssh never
@@ -147,11 +144,22 @@ func Forward(ctx context.Context, cmd Command, local string, o Options) (*Forwar
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := removeStale(local); err != nil {
+	// ssh says it is ready even when it could not bind local, so no other Forward
+	// may use the path meanwhile.
+	owner, err := daemon.TryAcquire(local + ".owner")
+	if errors.Is(err, daemon.ErrBusy) {
+		err = unixsock.ErrInUse
+	}
+	if err == nil {
+		if err = removeStale(local); err != nil {
+			_ = owner.Release()
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("ssh: forward: %w", err)
 	}
 
-	f := &Forwarding{local: local, ready: make(chan struct{}), done: make(chan struct{})}
+	f := &Forwarding{local: local, owner: owner, ready: make(chan struct{}), done: make(chan struct{})}
 	child := exec.Command(cmd.Path, cmd.Args...)
 	stderr := NewStderr(0)
 	child.Stderr = stderr
@@ -198,11 +206,14 @@ func (f *Forwarding) run(started chan<- error, o Options) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	err := f.waiter.cmd.Start()
-	started <- err
 	if err != nil {
+		_ = f.owner.Release()
+		started <- err
 		return
 	}
+	started <- nil
 	defer close(f.done)
+	defer func() { _ = f.owner.Release() }()
 
 	// Until ssh is waited for, its group cannot be another one: end what ssh
 	// leaves in it, then give up the number.

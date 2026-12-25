@@ -170,12 +170,14 @@ func TestForwardCommandRefusesPaths(t *testing.T) {
 
 func TestForwardCommandPathLength(t *testing.T) {
 	path := func(n int) string { return "/" + strings.Repeat("a", n-1) }
-	_, err := ForwardCommand("host", CommandOptions{}, path(localPathLimit), path(remotePathLimit))
+	_, err := ForwardCommand("host", CommandOptions{}, path(pathLimit), path(pathLimit))
 	require.NoError(t, err)
-	_, err = ForwardCommand("host", CommandOptions{}, path(localPathLimit+1), "/r")
+	_, err = ForwardCommand("host", CommandOptions{}, path(pathLimit+1), "/r")
 	require.ErrorIs(t, err, ErrForwardPath)
-	_, err = ForwardCommand("host", CommandOptions{}, "/l", path(remotePathLimit+1))
+	_, err = ForwardCommand("host", CommandOptions{}, "/l", path(pathLimit+1))
 	require.ErrorIs(t, err, ErrForwardPath)
+	_, err = ForwardCommand("host", CommandOptions{}, "/l", path(pathLimit-1)+"%")
+	require.ErrorIs(t, err, ErrForwardPath, "ssh counts it twice")
 }
 
 // The longest local path can be bound.
@@ -183,7 +185,7 @@ func TestForwardCommandPathLength(t *testing.T) {
 func TestForwardLocalPathLimit(t *testing.T) {
 	t.Chdir(filepath.Dir(socketPath(t)))
 	// The limit is on the address, which can be relative.
-	listener, err := net.Listen("unix", strings.Repeat("a", localPathLimit))
+	listener, err := net.Listen("unix", strings.Repeat("a", pathLimit))
 	require.NoError(t, err)
 	require.NoError(t, listener.Close())
 }
@@ -319,8 +321,11 @@ func TestForwardStartRefused(t *testing.T) {
 	_, err := Forward(context.Background(), Command{}, "/s", Options{})
 	require.ErrorIs(t, err, ErrCommand)
 
-	_, err = Forward(context.Background(), Command{Path: "/nonexistent/ssh"}, socketPath(t), Options{})
-	require.ErrorIs(t, err, os.ErrNotExist)
+	local := socketPath(t)
+	for range 2 { // the path is free again after a failure
+		_, err = Forward(context.Background(), Command{Path: "/nonexistent/ssh"}, local, Options{})
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -362,6 +367,34 @@ func TestForwardEndsWithItsParent(t *testing.T) {
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
 	_, err = conn.Read(make([]byte, 1))
 	require.ErrorIs(t, err, io.EOF)
+}
+
+// ssh binds late: a second start must not take the socket of the first one, or
+// believe that it is its own.
+// real I/O: spawns real subprocesses and uses Unix sockets.
+func TestForwardOneAtATime(t *testing.T) {
+	local := socketPath(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	listener, err := net.Listen("unix", local+".g")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := Forward(ctx, helper("spawn-hang", local), local, Options{})
+		ended <- err
+	}()
+	grandchild, err := listener.Accept() // the first one runs, without a socket
+	require.NoError(t, err)
+	defer func() { _ = grandchild.Close() }()
+
+	_, err = Forward(context.Background(), helper("serve", local), local, Options{})
+	require.ErrorIs(t, err, unixsock.ErrInUse)
+
+	cancel()
+	require.ErrorIs(t, <-ended, context.Canceled)
+	require.NoError(t, forward(t, "serve", local, Options{}).Close())
+	forward(t, "serve", local, Options{}) // free again after Close
 }
 
 // A command that says it is ready without the local socket is ended.
