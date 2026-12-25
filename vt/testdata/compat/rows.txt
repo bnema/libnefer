@@ -1,0 +1,18 @@
+1 {End:6 Soft:false} "line 0      " 86244708c9cb2e19
+2 {End:6 Soft:false} "line 1      " be70f7a190570076
+3 {End:6 Soft:false} "line 2      " 5dd9cc28dc2793a5
+4 {End:6 Soft:false} "line 3      " ea8046a82c7a562c
+5 {End:6 Soft:false} "line 4      " 13b307bf477bc723
+6 {End:6 Soft:false} "line 5      " b1f46630e711e897
+7 {End:6 Soft:false} "line 6      " 2acb7b9e8af4c179
+8 {End:6 Soft:false} "line 7      " ee27400a9858532c
+9 {End:6 Soft:false} "line 8      " f50ea15e2b351e01
+10 {End:12 Soft:true} "a long line " 2ef4fc7cd266dbcb
+11 {End:12 Soft:true} "that wraps t" 8e9788dc4b7deac4
+12 {End:9 Soft:false} "wice over   " a7a09c8814769cc3
+13 {End:6 Soft:false} "界界 é   " aec8834de8141d81
+14 {End:2 Soft:false} "👍       " d74732927b18b69e
+15 {End:7 Soft:false} "visible  " 1441ee7f948b419e
+16 {End:4 Soft:false} "rows     " af6000ecc022152c
+17 {End:9 Soft:false} "alternate" 605cae5f09f1c272
+next 18
