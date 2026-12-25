@@ -440,3 +440,28 @@ func TestNewScreenWithRestoredViewLargeScreen(t *testing.T) {
 	restored := saveScreen(t, s).restore(t, 2000, 300, HistoryConfig{MaxRows: 1000})
 	require.Equal(t, 301, restored.History().Len())
 }
+
+// TestNewScreenWithRestoredViewDecodesWideRowsOnce: a row as wide as the codec
+// allows takes its cells only once beside the grids of the layout.
+func TestNewScreenWithRestoredViewDecodesWideRowsOnce(t *testing.T) {
+	tail, err := MarshalEmptyHistoryTail()
+	require.NoError(t, err)
+	const columns = 200_000
+	transcript := restoreTranscript(t, columns)
+	allocated := func(restore func() (*Screen, error)) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := restore()
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	config := HistoryConfig{MaxRows: 5000}
+	former := allocated(func() (*Screen, error) {
+		return NewScreenWithRecoveryTranscript(80, 24, config, nil, tail, transcript)
+	})
+	view := allocated(func() (*Screen, error) {
+		return NewScreenWithRestoredView(80, 24, config, nil, tail, transcript)
+	})
+	require.Less(t, view, former*5/2)
+}

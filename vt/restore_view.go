@@ -48,8 +48,14 @@ func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [
 		return nil, err
 	}
 	invalid := func() (*Screen, error) { return nil, fmt.Errorf("restore recovery transcript: %w", errInvalidHistory) }
+	// One row, decoded in turn: growing it, or a second one, would double the
+	// memory that a very wide row takes.
+	widest := 0
+	for _, chunk := range view.chunks {
+		widest = max(widest, chunk.width)
+	}
+	scratch := make([]renderer.Cell, 0, widest)
 	// The rows NewScreenWithRecoveryTranscript would refuse.
-	var scratch []renderer.Cell
 	for _, chunk := range view.chunks {
 		for i := range chunk.len() {
 			if history.maxRows == 0 {
@@ -61,7 +67,7 @@ func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [
 			}
 		}
 	}
-	saved, ok := transcriptBuffer(view, width)
+	saved, ok := transcriptBuffer(view, width, scratch)
 	if !ok {
 		return invalid()
 	}
@@ -124,8 +130,8 @@ func (h *History) holds(row []renderer.Cell) bool {
 // transcriptBuffer returns the transcript rows up to the last one that shows a
 // character, as a grid with an empty row below them for the cursor, or nil when
 // there is none. It fails when the rows differ in width, or when laying them out
-// at width would be too large.
-func transcriptBuffer(view HistoryView, width int) (*buffer, bool) {
+// at width would be too large. scratch holds a row of any of its chunks.
+func transcriptBuffer(view HistoryView, width int, scratch []renderer.Cell) (*buffer, bool) {
 	if view.rows == 0 {
 		return nil, true
 	}
@@ -140,7 +146,6 @@ func transcriptBuffer(view HistoryView, width int) (*buffer, bool) {
 	if width > columns && width > maxHistoryCells/view.rows {
 		return nil, false
 	}
-	scratch := make([]renderer.Cell, 0, columns)
 	rows, y := 0, 0
 	for _, chunk := range view.chunks {
 		for i := range chunk.len() {
