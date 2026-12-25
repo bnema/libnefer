@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 )
 
 // maxResponse bounds the response body.
@@ -28,7 +29,7 @@ type Request struct {
 	Header  http.Header
 	Audio   ai.Audio
 	Fields  map[string]string // empty values are skipped
-	Client  *http.Client      // default: http.DefaultClient; ctx bounds the request
+	Client  *http.Client      // optional; redirects are never followed; ctx bounds the request
 	FileKey string            // multipart field of the audio, default "file"
 }
 
@@ -70,16 +71,12 @@ func Do(ctx context.Context, r Request) (string, error) {
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.Header.Set("Accept", "application/json")
-	client := r.Client
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
+	resp, err := sse.Client(r.Client).Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("send: %w", err)
+		return "", fmt.Errorf("send: %w", sse.TransportError(err))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))

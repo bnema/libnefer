@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +89,55 @@ func TestTranscribeErrorsHoldNoToken(t *testing.T) {
 			assert.Empty(t, he.Code, "no body, so no provider code")
 		}
 	}
+}
+
+// A redirect would carry the account ID, and on a subdomain the token, to
+// another host.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { leaked.Store(true) }))
+	defer other.Close()
+	first := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer first.Close()
+
+	calls := map[string]func(*Transcriber) (string, error){
+		"transcribe": func(tr *Transcriber) (string, error) { return tr.Transcribe(t.Context(), audio, "") },
+		"stream": func(tr *Transcriber) (string, error) {
+			return tr.Stream(t.Context(), bytes.NewReader(nil), "", nil)
+		},
+	}
+	for name, call := range calls {
+		for kind, client := range map[string]*http.Client{"default": nil, "injected": {}} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				creds := aimocks.NewMockCredentialSource(t)
+				creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: "tok", AccountID: "acc"}, nil)
+				_, err := call(&Transcriber{Credentials: creds, BaseURL: first.URL, RealtimeURL: first.URL, Client: client})
+				var he *ai.HTTPError
+				require.ErrorAs(t, err, &he)
+				assert.Equal(t, http.StatusTemporaryRedirect, he.Status)
+				assert.False(t, leaked.Load(), "the redirect target must never be contacted")
+				if client != nil {
+					assert.Nil(t, client.CheckRedirect, "the caller's client must not change")
+				}
+			})
+		}
+	}
+}
+
+func TestTransportErrorsHoldNoURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // refuses connections
+	base := srv.URL + "/private-path"
+	creds := aimocks.NewMockCredentialSource(t)
+	creds.EXPECT().Credential(mock.Anything).Return(ai.Credential{AccessToken: "tok"}, nil)
+	tr := &Transcriber{Credentials: creds, BaseURL: base, RealtimeURL: base}
+
+	_, err := tr.Transcribe(t.Context(), audio, "")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "private-path")
+	_, err = tr.Stream(t.Context(), bytes.NewReader(nil), "", nil)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "private-path")
 }
 
 func TestStreamUnauthorizedHoldsNoToken(t *testing.T) {

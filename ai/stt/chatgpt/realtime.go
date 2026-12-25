@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 )
 
 // DefaultRealtimeURL is OpenAI's Realtime transcription WebSocket.
@@ -46,7 +47,7 @@ func (t *Transcriber) Stream(ctx context.Context, pcm io.Reader, language string
 		endpoint = DefaultRealtimeURL
 	}
 	h := http.Header{"Authorization": {"Bearer " + cred.AccessToken}}
-	c, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: h, HTTPClient: t.Client})
+	c, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: h, HTTPClient: sse.Client(t.Client)})
 	if err != nil {
 		if resp != nil {
 			if resp.StatusCode == 401 || resp.StatusCode == 403 {
@@ -57,7 +58,7 @@ func (t *Transcriber) Stream(ctx context.Context, pcm io.Reader, language string
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("chatgpt: WebSocket connection failed: %w", err)
+		return "", fmt.Errorf("chatgpt: WebSocket connection failed: %w", sse.TransportError(err))
 	}
 	defer func() { _ = c.CloseNow() }()
 	c.SetReadLimit(1 << 20)

@@ -20,7 +20,8 @@ import (
 const DefaultBaseURL = "https://chatgpt.com/backend-api"
 
 // Transcriber implements ai.Transcriber and ai.StreamTranscriber.
-// BaseURL, RealtimeURL and Client override transport for tests.
+// BaseURL, RealtimeURL and Client override transport for tests. Redirects are
+// never followed: they could carry the token or account ID elsewhere.
 type Transcriber struct {
 	Credentials ai.CredentialSource
 	BaseURL     string

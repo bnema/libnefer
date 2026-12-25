@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/ai"
+	"bnema.dev/libnefer/ai/internal/sse"
 	"github.com/coder/websocket"
 )
 
@@ -25,7 +26,8 @@ const DefaultURL = "wss://api.anthropic.com/api/ws/speech_to_text/voice_stream"
 
 const pcmChunkBytes = ai.BytesPerSecond / 10 // 100 ms of PCM
 
-// Transcriber implements ai.Transcriber. URL and Client override transport for tests.
+// Transcriber implements ai.Transcriber. URL and Client override transport for
+// tests. Redirects are never followed: they could carry the token elsewhere.
 type Transcriber struct {
 	Credentials ai.CredentialSource
 	URL         string
@@ -87,7 +89,7 @@ func (t *Transcriber) stream(ctx context.Context, pcm io.Reader, language string
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	h := http.Header{"Authorization": {"Bearer " + cred.AccessToken}, "X-App": {"cli"}}
-	c, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: h, HTTPClient: t.Client})
+	c, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: h, HTTPClient: sse.Client(t.Client)})
 	if err != nil {
 		if resp != nil {
 			if resp.StatusCode == 401 || resp.StatusCode == 403 {
@@ -98,7 +100,7 @@ func (t *Transcriber) stream(ctx context.Context, pcm io.Reader, language string
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("anthropic: WebSocket connection failed: %w", err)
+		return "", fmt.Errorf("anthropic: WebSocket connection failed: %w", sse.TransportError(err))
 	}
 	return t.run(ctx, c, pcm, update, quiet)
 }

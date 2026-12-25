@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -133,6 +135,38 @@ func TestUpgradeRejected(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A redirect could carry the token to another host.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { leaked.Store(true) }))
+	defer other.Close()
+	first := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer first.Close()
+
+	for name, client := range map[string]*http.Client{"default": nil, "injected": {}} {
+		t.Run(name, func(t *testing.T) {
+			tr := &Transcriber{Credentials: credentials(t), URL: first.URL, Client: client}
+			_, err := tr.Stream(t.Context(), bytes.NewReader(nil), "", nil)
+			var he *ai.HTTPError
+			require.ErrorAs(t, err, &he)
+			assert.Equal(t, http.StatusTemporaryRedirect, he.Status)
+			assert.False(t, leaked.Load(), "the redirect target must never be contacted")
+			if client != nil {
+				assert.Nil(t, client.CheckRedirect, "the caller's client must not change")
+			}
+		})
+	}
+}
+
+func TestTransportErrorHoldsNoURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // refuses connections
+	tr := &Transcriber{Credentials: credentials(t), URL: srv.URL + "/private-path"}
+	_, err := tr.Stream(t.Context(), bytes.NewReader(nil), "", nil)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "private-path")
 }
 
 func TestBadWAV(t *testing.T) {
