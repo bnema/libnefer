@@ -574,6 +574,12 @@ func validateManifest(m Manifest) error {
 	if err := validateActive(m.Active, len(m.Tabs)); err != nil {
 		return err
 	}
+	// First: the walks below recurse over the whole tree.
+	for _, tab := range m.Tabs {
+		if tab.Tree != nil && !withinDepth(tab.Tree.Root, 0) {
+			return fmt.Errorf("%w: tree depth", ErrInvalidData)
+		}
+	}
 	for _, node := range manifestNodes(m) {
 		if !validManifestWeight(node.Weight) {
 			return fmt.Errorf("%w: node weight", ErrInvalidData)
@@ -604,6 +610,20 @@ func validateManifest(m Manifest) error {
 		}
 	}
 	return nil
+}
+func withinDepth(node *layout.Node, depth int) bool {
+	if node == nil {
+		return true
+	}
+	if depth > maxTreeDepth {
+		return false
+	}
+	for _, child := range node.Children {
+		if !withinDepth(child, depth+1) {
+			return false
+		}
+	}
+	return true
 }
 func safeDimensions(cols, rows uint16) bool {
 	return cols != 0 && rows != 0 && uint64(cols)*uint64(rows) <= maxSnapshotCells

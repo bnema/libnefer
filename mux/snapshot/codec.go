@@ -22,6 +22,8 @@ var (
 const (
 	maxDecodedBodySize = 256 << 20
 	maxSnapshotCells   = 16 << 20
+	// maxTreeDepth is the number of levels a layout tree may have below its root.
+	maxTreeDepth = 64
 	// 256 MiB accommodates a full 10k-row history at practical terminal widths
 	// while bounding hostile manifests before decoded slices are allocated.
 	maxSnapshotDecodedAllocation = 256 << 20

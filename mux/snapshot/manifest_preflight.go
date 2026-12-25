@@ -182,7 +182,7 @@ func preflightManifestTab(r *payloadReader, budget *manifestPreflightBudget) err
 }
 
 func preflightManifestNode(r *payloadReader, depth int, root bool, budget *manifestPreflightBudget, refs *[]layout.PaneID) error {
-	if depth > 64 || !budget.add(128) {
+	if depth > maxTreeDepth || !budget.add(128) {
 		return fmt.Errorf("%w: tree resource declaration", ErrInvalidData)
 	}
 	kind, err := r.getUint8()
