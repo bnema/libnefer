@@ -1,7 +1,9 @@
 package text
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"unicode"
 
 	"golang.org/x/image/font/sfnt"
@@ -83,7 +85,7 @@ func (f *Face) hintZones() *hintZones {
 // heights is a piecewise linear map of heights above the baseline in pixels,
 // increasing or flat. Outside its knots it has the slope of scale.
 type heights struct {
-	from, to [14]float64
+	from, to [16]float64
 	n        int
 	scale    float64
 }
@@ -151,4 +153,72 @@ func (z *hintZones) heights(size float64) (h heights) {
 	top(z.capital)
 	top(z.ascender)
 	return h
+}
+
+// alignBars moves the horizontal strokes of a glyph between its zones, such as
+// the bars of e and =, so that one edge of each lies between two pixels. Strokes
+// keep their thickness and the parts between them stretch.
+func alignBars(segments []outlineSegment, size float64) {
+	type edge struct{ y, dx float64 }
+	var buf [16]edge
+	edges := buf[:0]
+	var at, start point
+	area, low, high := 0.0, math.Inf(1), math.Inf(-1)
+	line := func(to point) {
+		area += at.x*to.y - to.x*at.y
+		if dx := to.x - at.x; math.Abs(to.y-at.y) < 0.02 && math.Abs(dx) > size/8 && len(edges) < cap(edges) {
+			edges = append(edges, edge{-at.y, dx})
+		}
+		at = to
+	}
+	for i := range segments {
+		s := &segments[i]
+		for _, p := range s.points[:s.count()] {
+			low, high = min(low, -p.y), max(high, -p.y)
+		}
+		end := s.points[s.count()-1]
+		switch s.op {
+		case 0:
+			line(start)
+			at, start = end, end
+		case 1:
+			line(end)
+		default:
+			area += at.x*end.y - end.x*at.y
+			at = end
+		}
+	}
+	line(start)
+	slices.SortFunc(edges, func(a, b edge) int { return cmp.Compare(a.y, b.y) })
+	h := heights{scale: 1}
+	for i := 1; i < len(edges) && h.n < len(h.from)-3; i++ {
+		// The outline is filled on one side: its direction tells the bottom of
+		// a stroke from the bottom of a gap.
+		bottom, top := edges[i-1], edges[i]
+		if (bottom.dx < 0) != (area > 0) || (top.dx < 0) == (area > 0) || top.y-bottom.y > size/5 {
+			continue
+		}
+		up, down := math.Round(top.y)-top.y, math.Round(bottom.y)-bottom.y
+		move := up
+		if math.Abs(down) < math.Abs(up) {
+			move = down
+		}
+		if h.n == 0 && low < bottom.y-0.02 {
+			h.add(low, low)
+		}
+		h.add(bottom.y, bottom.y+move)
+		h.add(top.y, top.y+move)
+	}
+	if h.n == 0 {
+		return
+	}
+	if high > h.from[h.n-1]+0.02 {
+		h.add(high, high)
+	}
+	for i := range segments {
+		for j := range segments[i].points {
+			p := &segments[i].points[j]
+			p.y = -h.at(-p.y)
+		}
+	}
 }

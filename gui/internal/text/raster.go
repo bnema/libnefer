@@ -96,6 +96,9 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 				p.y = -h.at(-p.y)
 			}
 		}
+		if h.n > 0 {
+			alignBars(segments, float64(key.Size)/64)
+		}
 	}
 	if len(segments) == 0 {
 		return Mask{Alpha: image.NewAlpha(image.Rect(0, 0, 0, 0))}, nil

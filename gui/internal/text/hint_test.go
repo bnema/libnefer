@@ -141,3 +141,62 @@ func TestHintWithoutLetters(t *testing.T) {
 		t.Errorf("glyph changed (%v)", err)
 	}
 }
+
+// The bars of e and = have a sharp edge at any size, and the glyph keeps its
+// height.
+func TestHintBars(t *testing.T) {
+	for name, face := range hintFaces(t) {
+		var buf sfnt.Buffer
+		for _, r := range "e=+-HEAt" {
+			id, _ := face.glyphIndex(&buf, r)
+			for size := 10.0; size < 40; size += 0.7 {
+				key, err := GlyphKey(face, id, size, 0, face.Variations)
+				if err != nil {
+					t.Fatal(err)
+				}
+				segments, err := outline(face, id, key.Size)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h := face.hintZones().heights(float64(key.Size) / 64)
+				bounds := func() (low, high float64) {
+					low, high = math.Inf(1), math.Inf(-1)
+					for i := range segments {
+						for _, p := range segments[i].points[:segments[i].count()] {
+							low, high = min(low, p.y), max(high, p.y)
+						}
+					}
+					return low, high
+				}
+				for i := range segments {
+					for j := range segments[i].points {
+						segments[i].points[j].y = -h.at(-segments[i].points[j].y)
+					}
+				}
+				low, high := bounds()
+				alignBars(segments, size)
+				newLow, newHigh := bounds()
+				if limit := 0.51; math.Abs(newLow-low) > limit || math.Abs(newHigh-high) > limit || r != '=' && r != '-' && r != '+' && math.Abs(newLow-low)+math.Abs(newHigh-high) > 0.02 {
+					t.Fatalf("%s %c at %v: from %v..%v to %v..%v", name, r, size, low, high, newLow, newHigh)
+				}
+				sharp := 0
+				var at point
+				for i := range segments {
+					s := &segments[i]
+					end := s.points[s.count()-1]
+					if s.op == 1 && math.Abs(end.y-at.y) < 0.02 && math.Abs(end.x-at.x) > size/8 && math.Abs(end.y-math.Round(end.y)) < 0.03 {
+						sharp++
+					}
+					at = end
+				}
+				want := 1
+				if r == '=' {
+					want = 2
+				}
+				if sharp < want {
+					t.Fatalf("%s %c at %v: %d sharp edges", name, r, size, sharp)
+				}
+			}
+		}
+	}
+}
