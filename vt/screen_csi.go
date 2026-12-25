@@ -139,13 +139,13 @@ func (s *Screen) applyCSI(params string, cmd byte) {
 	case 'A':
 		s.Row = clamp(s.Row-firstPositive(parts, 1), s.cursorMinRow(), s.cursorMaxRow())
 	case 'B':
-		s.Row = clamp(s.Row+firstPositive(parts, 1), s.cursorMinRow(), s.cursorMaxRow())
+		s.Row = clamp(s.Row+min(firstPositive(parts, 1), s.frame.Height), s.cursorMinRow(), s.cursorMaxRow())
 	case 'C':
-		s.Col = clamp(s.Col+firstPositive(parts, 1), 0, s.frame.Width-1)
+		s.Col = clamp(s.Col+min(firstPositive(parts, 1), s.frame.Width), 0, s.frame.Width-1)
 	case 'D':
 		s.Col = clamp(s.Col-firstPositive(parts, 1), 0, s.frame.Width-1)
 	case 'E':
-		s.Row = clamp(s.Row+firstPositive(parts, 1), s.cursorMinRow(), s.cursorMaxRow())
+		s.Row = clamp(s.Row+min(firstPositive(parts, 1), s.frame.Height), s.cursorMinRow(), s.cursorMaxRow())
 		s.Col = 0
 	case 'F':
 		s.Row = clamp(s.Row-firstPositive(parts, 1), s.cursorMinRow(), s.cursorMaxRow())

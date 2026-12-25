@@ -44,7 +44,7 @@ func (s *Screen) cursorMaxRow() int {
 
 func (s *Screen) addressedRow(row int) int {
 	if s.originMode {
-		return clamp(s.scrollTop+row-1, s.cursorMinRow(), s.cursorMaxRow())
+		return clamp(s.scrollTop+min(row, s.frame.Height)-1, s.cursorMinRow(), s.cursorMaxRow())
 	}
 	return clamp(row-1, 0, s.frame.Height-1)
 }

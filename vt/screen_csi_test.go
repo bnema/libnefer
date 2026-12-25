@@ -740,6 +740,35 @@ func TestBackgroundColorErase(t *testing.T) {
 	}
 }
 
+// The largest count a program can send must reach the edge, not wrap around.
+func TestCursorMoveHugeCount(t *testing.T) {
+	t.Parallel()
+
+	const huge = "9223372036854775807"
+	tests := []struct {
+		name             string
+		input            string
+		wantRow, wantCol int
+	}{
+		{name: "up", input: "\x1b[" + huge + "A", wantRow: 0, wantCol: 3},
+		{name: "down", input: "\x1b[" + huge + "B", wantRow: 4, wantCol: 3},
+		{name: "right", input: "\x1b[" + huge + "C", wantRow: 2, wantCol: 9},
+		{name: "left", input: "\x1b[" + huge + "D", wantRow: 2, wantCol: 0},
+		{name: "next line", input: "\x1b[" + huge + "E", wantRow: 4, wantCol: 0},
+		{name: "previous line", input: "\x1b[" + huge + "F", wantRow: 0, wantCol: 0},
+		{name: "address in origin mode", input: "\x1b[3;4r\x1b[?6h\x1b[" + huge + ";4H", wantRow: 3, wantCol: 3},
+		{name: "row in origin mode", input: "\x1b[3;4r\x1b[?6h\x1b[" + huge + "d", wantRow: 3, wantCol: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewScreen(10, 5)
+			s.Write([]byte("\x1b[3;4H" + tt.input))
+			require.Equal(t, []int{tt.wantRow, tt.wantCol}, []int{s.Row, s.Col})
+		})
+	}
+}
+
 func TestCursorMove(t *testing.T) {
 	tests := []struct {
 		name    string
