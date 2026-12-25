@@ -37,6 +37,8 @@ type Transcriber struct {
 var _ ai.Transcriber = (*Transcriber)(nil)
 var _ ai.StreamTranscriber = (*Transcriber)(nil)
 
+// Transcribe sends a whole clip, which must be a WAV file with 16-bit mono PCM
+// at ai.SampleRate Hz.
 func (t *Transcriber) Transcribe(ctx context.Context, audio ai.Audio, language string) (string, error) {
 	pcm, err := wavPCM(audio.Data)
 	if err != nil {
@@ -52,9 +54,10 @@ func (t *Transcriber) Transcribe(ctx context.Context, audio ai.Audio, language s
 	return t.stream(ctx, bytes.NewReader(pcm), language, nil, quiet)
 }
 
-// Stream sends live PCM. EOF finalizes immediately. Cancellation stops network
-// operations; a non-interruptible pcm.Read may remain blocked until its source
-// ends. Recorder readers end on Stop/Cancel. Callbacks run only on the reader.
+// Stream sends live PCM (ai.SampleRate Hz, s16le mono). EOF finalizes
+// immediately. Cancellation stops network operations; a non-interruptible
+// pcm.Read may remain blocked until its source ends. Recorder readers end on
+// Stop/Cancel. Callbacks run only on the reader.
 func (t *Transcriber) Stream(ctx context.Context, pcm io.Reader, language string, update func(string)) (string, error) {
 	return t.stream(ctx, pcm, language, update, 0)
 }

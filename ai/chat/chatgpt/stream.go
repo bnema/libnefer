@@ -25,8 +25,10 @@ var _ ai.Chat = (*Chat)(nil)
 // ai.ErrLoginExpired and other non-200 statuses return *ai.HTTPError; response
 // bodies are never included in errors. Once streaming, the channel is closed
 // after a final Done; cancelling ctx ends it with Done{Err: ctx.Err()}. An
-// incomplete response is ai.ErrIncomplete; a provider error event in
-// mid-stream is an *ai.StreamError.
+// incomplete response is ai.ErrIncomplete, a stream cut short wraps
+// io.ErrUnexpectedEOF, and a provider error event in mid-stream is an
+// *ai.StreamError. ChatRequest.MaxTokens and ToolResult.IsError are not sent,
+// and an image in a tool result is ai.ErrUnsupported.
 func (c *Chat) Stream(ctx context.Context, req ai.ChatRequest) (<-chan ai.Event, error) {
 	httpReq, err := c.buildRequest(ctx, req)
 	if err != nil {

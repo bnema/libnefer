@@ -24,8 +24,10 @@ var _ ai.Chat = (*Chat)(nil)
 // ai.ErrLoginExpired and other non-200 statuses return *ai.HTTPError; response
 // bodies are never included in errors. Once streaming, the channel is closed
 // after a final Done; cancelling ctx ends it with Done{Err: ctx.Err()}. A
-// truncated reply is ai.ErrIncomplete; a provider error event in mid-stream is
-// an *ai.StreamError.
+// truncated reply is ai.ErrIncomplete, a stream cut short wraps
+// io.ErrUnexpectedEOF, and a provider error event in mid-stream is an
+// *ai.StreamError. Tool names must be unique ignoring the Claude Code aliases:
+// "read" and "Read" collide.
 func (c *Chat) Stream(ctx context.Context, req ai.ChatRequest) (<-chan ai.Event, error) {
 	httpReq, err := c.buildRequest(ctx, req)
 	if err != nil {

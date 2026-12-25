@@ -30,10 +30,12 @@ const (
 
 var _ ai.StreamTranscriber = (*Transcriber)(nil)
 
-// Stream sends live PCM to the Realtime API and returns the transcript of the
-// committed audio. EOF commits the buffer. Cancellation stops network
-// operations; a non-interruptible pcm.Read may remain blocked until its source
-// ends. Recorder readers end on Stop/Cancel. update runs only on the reader.
+// Stream sends live PCM (ai.SampleRate Hz, s16le mono) to the Realtime API and
+// returns the transcript of the committed audio. Whether the API accepts a
+// subscription token is unverified. EOF commits the buffer. Cancellation stops
+// network operations; a non-interruptible pcm.Read may remain blocked until its
+// source ends. Recorder readers end on Stop/Cancel. update runs only on the
+// reader.
 func (t *Transcriber) Stream(ctx context.Context, pcm io.Reader, language string, update func(string)) (string, error) {
 	cred, err := t.Credentials.Credential(ctx)
 	if err != nil {

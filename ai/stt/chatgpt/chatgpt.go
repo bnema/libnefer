@@ -30,7 +30,7 @@ type Transcriber struct {
 
 var _ ai.Transcriber = (*Transcriber)(nil)
 
-// Transcribe uploads the audio to /transcribe.
+// Transcribe uploads the audio to /transcribe. An empty language is not sent.
 func (t *Transcriber) Transcribe(ctx context.Context, audio ai.Audio, language string) (string, error) {
 	cred, err := t.Credentials.Credential(ctx)
 	if err != nil {

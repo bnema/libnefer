@@ -74,7 +74,10 @@ func (m Matrix) Require(p Provider, c Capability) error {
 	return nil
 }
 
-// DefaultMatrix is the capability matrix of the built-in providers.
+// DefaultMatrix is the capability matrix of the built-in providers. Its cells
+// rest on tests against local fakes, not on live calls; in particular, whether
+// ChatGPT Realtime (TranscribeStream) accepts a subscription token is
+// unverified.
 var DefaultMatrix = Matrix{
 	ChatGPT: {Transcribe: Yes, TranscribeStream: Yes, Images: Yes, Tools: Yes},
 	Claude:  {Transcribe: Yes, TranscribeStream: Yes, Images: Yes, Tools: Yes},
@@ -85,8 +88,10 @@ func Require(p Provider, c Capability) error { return DefaultMatrix.Require(p, c
 
 // Sentinel errors.
 var (
-	ErrUnsupported  = errors.New("ai: capability not supported")
-	ErrNotLoggedIn  = errors.New("ai: not logged in")
+	ErrUnsupported = errors.New("ai: capability not supported")
+	ErrNotLoggedIn = errors.New("ai: not logged in")
+	// ErrLoginExpired reports a rejected or unrenewable login: HTTP 401, and
+	// also 403 in transcription. Retry once before asking the user to log in.
 	ErrLoginExpired = errors.New("ai: login expired, log in again")
 	// ErrIncomplete reports a reply the model did not finish (a token limit,
 	// a paused turn or an exceeded context window).
@@ -107,7 +112,9 @@ func (e *UnsupportedError) Error() string {
 func (e *UnsupportedError) Is(target error) bool { return target == ErrUnsupported }
 
 // HTTPError is a non-success HTTP response. It carries only the status and the
-// provider's error code; bodies are never included.
+// provider's error code; bodies are never included. Code is empty for
+// transcription failures and when the provider's code is not a plain
+// identifier.
 type HTTPError struct {
 	Status int
 	Code   string
@@ -151,7 +158,9 @@ type Audio struct {
 
 const redacted = "[redacted]"
 
-// Credential is a ready-to-use secret for one provider. It never prints its secrets.
+// Credential is a ready-to-use secret for one provider. It never prints its
+// secrets, except that fmt cannot redact a value held in an unexported field of
+// your own type.
 type Credential struct {
 	Provider    Provider
 	AccessToken string
@@ -168,7 +177,8 @@ func (c Credential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted
 func (Credential) MarshalJSON() ([]byte, error) { return json.Marshal(redacted) }
 
 // OAuthToken is a stored OAuth 2 token set. It never prints its secrets.
-// The JSON tags are the on-disk auth.json format shared with nefervox.
+// The JSON tags are the on-disk auth.json format shared with nefervox; JSON
+// encoding holds the secrets in clear.
 type OAuthToken struct {
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
@@ -190,7 +200,8 @@ func (t OAuthToken) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted
 
 // StoredCredential is what a login saves for one provider: an API key or an
 // OAuth token. It never prints its secrets. The JSON tags are the on-disk
-// auth.json format shared with nefervox.
+// auth.json format shared with nefervox; JSON encoding holds the secrets in
+// clear.
 type StoredCredential struct {
 	APIKey string      `json:"api_key,omitempty"`
 	OAuth  *OAuthToken `json:"oauth,omitempty"`

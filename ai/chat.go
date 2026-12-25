@@ -30,7 +30,10 @@ type Part interface{ isPart() }
 // Text is plain text.
 type Text struct{ Text string }
 
-// Image is inline image data.
+// Image is inline image data, allowed in user messages and tool results (not
+// ChatGPT tool results). It is sent without resizing, and provider size limits
+// are not checked. Claude takes the media type from the bytes of a PNG, JPEG,
+// GIF or WebP, else from MIME.
 type Image struct {
 	MIME string
 	Data []byte

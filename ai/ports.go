@@ -40,7 +40,9 @@ type StreamTranscriber interface {
 }
 
 // Chat streams a model response. The channel is closed after a final Done
-// event; cancelling ctx ends the stream with Done{Err: ctx.Err()}.
+// event; cancelling ctx ends the stream with Done{Err: ctx.Err()}. Read the
+// channel until it closes or cancel ctx: otherwise the stream blocks. A
+// malformed or incomplete stream ends with Done.Err set, never as a success.
 type Chat interface {
 	Stream(ctx context.Context, req ChatRequest) (<-chan Event, error)
 }

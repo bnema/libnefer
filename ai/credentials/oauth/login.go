@@ -21,17 +21,20 @@ import (
 	"bnema.dev/libnefer/ai"
 )
 
-// Login implements ai.Authenticator with the browser flow.
+// Login implements ai.Authenticator with the browser flow. It listens on the
+// provider's loopback redirect port.
 type Login struct {
 	Store    ai.CredentialStore
 	Provider ai.Provider // store key
 	Client   Client
 	// Addr overrides the configured callback listener (tests use 127.0.0.1:0).
 	Addr string
-	// OpenBrowser opens the URL; the URL is always printed too.
+	// OpenBrowser opens the URL; optional, the URL is always printed too.
 	OpenBrowser func(url string) error
-	Out         io.Writer
-	Timeout     time.Duration
+	// Out receives the URL and progress messages. Required.
+	Out io.Writer
+	// Timeout bounds the login; zero means 5 minutes.
+	Timeout time.Duration
 	// AppName names the application in the browser page; empty means DefaultAppName.
 	AppName string
 }

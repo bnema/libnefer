@@ -18,7 +18,8 @@ import (
 	"bnema.dev/libnefer/ai/internal/atomicfile"
 )
 
-// Store implements ai.CredentialStore.
+// Store implements ai.CredentialStore. Its lock is per Store: processes that
+// write the file at the same time can lose an update.
 type Store struct {
 	Path string
 	mu   sync.Mutex
@@ -50,7 +51,8 @@ func DefaultPath(app string) (string, error) {
 }
 
 // Key is the auth.json key of a provider. It matches what nefervox writes:
-// ai.Claude is stored as "anthropic". Other providers use their own name.
+// ai.Claude is stored as "anthropic". Other providers use their own name. Store
+// methods apply it: pass them ai.Provider values, not keys.
 func Key(p ai.Provider) string {
 	if p == ai.Claude {
 		return "anthropic"
