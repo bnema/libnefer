@@ -168,13 +168,18 @@ func (b *buffer) holdsCursor(y int) bool {
 // blank, so that reflow reads all that is visible.
 func (b *buffer) hydrate() {
 	for y := range b.boundaries {
-		for x := b.frame.Width - 1; x >= b.boundaries[y].End; x-- {
-			if !b.frame.At(x, y).Equal(renderer.BlankCell()) {
-				b.boundaries[y].End = x + 1
-				break
-			}
+		b.boundaries[y].End = b.extent(y)
+	}
+}
+
+// extent is the extent hydrate gives row y.
+func (b *buffer) extent(y int) int {
+	for x := b.frame.Width - 1; x >= b.boundaries[y].End; x-- {
+		if !b.frame.At(x, y).Equal(renderer.BlankCell()) {
+			return x + 1
 		}
 	}
+	return b.boundaries[y].End
 }
 
 type bufferCursor struct{ row, col int }

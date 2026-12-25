@@ -882,3 +882,136 @@ func TestScreenOversizedScrollKeepsImagesOnTheirLine(t *testing.T) {
 		})
 	}
 }
+
+// Rows which a resize moves to history take the primary screen's images along.
+func TestScreenResizeMovesImagesWithHistoryRows(t *testing.T) {
+	setGeometry := func(cols, rows, width, height int) func(*Screen) {
+		return func(s *Screen) {
+			s.SetGeometry(Geometry{Cols: cols, Rows: rows, PixelWidth: width, PixelHeight: height})
+		}
+	}
+	resize := func(cols, rows int) func(*Screen) {
+		return func(s *Screen) { s.Resize(cols, rows) }
+	}
+	moved := map[int64]int64{1: -40, 2: -30, 3: 10}
+	unmoved := map[int64]int64{1: -20, 2: -10, 3: 30}
+	for name, tt := range map[string]struct {
+		limits    *HistoryConfig
+		text      string // written on the cursor's row before the resize
+		alternate bool
+		resize    func(*Screen)
+		want      map[int64]int64
+	}{
+		"SetGeometry shorter":   {resize: setGeometry(10, 2, 100, 20), want: moved},
+		"Resize shorter":        {resize: resize(10, 2), want: moved},
+		"SetGeometry alternate": {alternate: true, resize: setGeometry(10, 2, 100, 20), want: moved},
+		"Resize alternate":      {alternate: true, resize: resize(10, 2), want: moved},
+		// Images are not rescaled: they move by the rows they were placed with.
+		"cell size changes":    {resize: setGeometry(10, 2, 100, 40), want: moved},
+		"pixel size dropped":   {resize: setGeometry(10, 2, 0, 0), want: moved},
+		"SetGeometry reflow":   {text: "abcdefgh", resize: setGeometry(5, 4, 50, 40), want: map[int64]int64{1: -30, 2: -20, 3: 20}},
+		"Resize reflow":        {text: "abcdefgh", resize: resize(5, 4), want: map[int64]int64{1: -30, 2: -20, 3: 20}},
+		"SetGeometry taller":   {resize: setGeometry(10, 6, 100, 60), want: unmoved},
+		"Resize taller":        {resize: resize(10, 6), want: unmoved},
+		"history row limit":    {limits: &HistoryConfig{MaxRows: 2}, resize: resize(10, 2), want: map[int64]int64{2: -30, 3: 10}},
+		"history disabled":     {limits: &HistoryConfig{}, resize: resize(10, 2), want: map[int64]int64{3: 10}},
+		"no history row limit": {limits: &HistoryConfig{MaxBytes: 1 << 20}, resize: resize(10, 2), want: moved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := scrollbackGraphicsScreen(t)
+			if tt.limits != nil {
+				require.NoError(t, screen.History().SetLimits(*tt.limits))
+			}
+			screen.Write([]byte(tt.text))
+			if tt.alternate {
+				screen.Write([]byte("\x1b[?1049h\x1b[4;1H"))
+				screen.Write(screenKittyImageAPC("T"))
+			}
+			tt.resize(screen)
+			if tt.alternate {
+				require.Equal(t, map[int64]int64{0: 30}, placementTops(screen), "alternate images")
+				screen.Write([]byte("\x1b[?1049l"))
+			}
+			require.Equal(t, tt.want, placementTops(screen))
+		})
+	}
+}
+
+// An image whose top row is on the screen follows that row through the reflow.
+func TestScreenResizeReflowImagesFollowTheirRow(t *testing.T) {
+	// The image is placed on the row of IMG.
+	const image = "IMG\x1b_Ga=T,f=32,s=1,v=1,c=1,r=1,z=1,C=1;AQIDBA\x1b\\"
+	const above = "abcdefghi\r\n" + image + "\r\nx\r\n$"
+	const around = "abcdefghi\r\n" + image + "\r\nklmnopqrs\r\n$"
+	const continued = "abcdefghij" + image + "\r\n$"
+	for name, tt := range map[string]struct {
+		cols, toCols, rows int
+		history, alternate bool
+		text               string
+		want               map[int64]int64
+	}{
+		"wraps above":                    {cols: 10, toCols: 3, rows: 4, history: true, text: above, want: map[int64]int64{1: 10}},
+		"wraps above, no history":        {cols: 10, toCols: 3, rows: 4, text: above, want: map[int64]int64{1: 10}},
+		"wraps above, alternate":         {cols: 10, toCols: 3, rows: 4, history: true, alternate: true, text: above, want: map[int64]int64{1: 10}},
+		"wraps above and below":          {cols: 10, toCols: 3, rows: 8, history: true, text: around, want: map[int64]int64{1: 30}},
+		"row goes to history":            {cols: 10, toCols: 3, rows: 4, history: true, text: around, want: map[int64]int64{1: -10}},
+		"row leaves without history":     {cols: 10, toCols: 3, rows: 4, text: around, want: map[int64]int64{}},
+		"join above":                     {cols: 3, toCols: 10, rows: 6, history: true, text: "abcdefghi\r\n" + image + "\r\n$", want: map[int64]int64{1: 10}},
+		"continuation row wraps further": {cols: 10, toCols: 5, rows: 4, history: true, text: continued, want: map[int64]int64{1: 20}},
+		"end of the line cut off":        {cols: 10, toCols: 5, rows: 2, history: true, text: continued[:len(continued)-3] + "\x1b[H", want: map[int64]int64{1: 10}},
+		// Each wide character which does not fit leaves a blank cell at the edge.
+		"wide characters wrap":   {cols: 5, toCols: 2, rows: 8, text: "abcd界cd界x\x1b[3;1H" + image[3:], want: map[int64]int64{1: 40}},
+		"continuation row joins": {cols: 10, toCols: 20, rows: 4, history: true, text: continued, want: map[int64]int64{1: 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := NewScreen(tt.cols, tt.rows)
+			if tt.history {
+				screen = NewScreenWithHistory(tt.cols, tt.rows, HistoryConfig{MaxRows: 100})
+			}
+			geometry := func(cols int) Geometry {
+				return Geometry{Cols: cols, Rows: tt.rows, PixelWidth: cols * 10, PixelHeight: tt.rows * 10}
+			}
+			screen.SetGeometry(geometry(tt.cols))
+			screen.Write([]byte(tt.text))
+			if tt.alternate {
+				screen.Write([]byte("\x1b[?1049h"))
+			}
+			screen.SetGeometry(geometry(tt.toCols))
+			if tt.alternate {
+				screen.Write([]byte("\x1b[?1049l"))
+			}
+			require.Equal(t, tt.want, placementTops(screen))
+		})
+	}
+}
+
+// Rows scrolled off the alternate screen take their images with them, whatever
+// the primary screen holds in history.
+func TestScreenAlternateScrollDropsImages(t *testing.T) {
+	screen := scrollbackGraphicsScreen(t)
+	screen.Write([]byte("\x1b[?1049h\x1b[H"))
+	screen.Write(screenKittyImageAPC("T"))
+	screen.Write([]byte("\x1b[4;1H\n"))
+	require.Empty(t, placementTops(screen))
+}
+
+// Without a history, images leave with their rows; without a pixel size they
+// stay at the origin.
+func TestScreenResizeImagesWithoutHistoryOrPixels(t *testing.T) {
+	for name, tt := range map[string]struct {
+		geometry Geometry
+		want     map[int64]int64
+	}{
+		"no history": {Geometry{Cols: 10, Rows: 4, PixelWidth: 100, PixelHeight: 40}, map[int64]int64{2: 10}},
+		"no pixels":  {Geometry{Cols: 10, Rows: 4}, map[int64]int64{1: 0, 2: 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := NewScreen(10, 4)
+			screen.SetGeometry(tt.geometry)
+			screen.Write([]byte("\x1b_Ga=T,i=1,f=32,s=1,v=1,c=1,r=1,z=1,C=1;AQIDBA\x1b\\"))
+			screen.Write([]byte("\x1b[4;1H\x1b_Ga=T,i=2,f=32,s=1,v=1,c=1,r=1,z=2,C=1;AQIDBA\x1b\\"))
+			screen.Resize(10, 2)
+			require.Equal(t, tt.want, placementTops(screen))
+		})
+	}
+}

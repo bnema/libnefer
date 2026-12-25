@@ -19,9 +19,11 @@ func (s *Screen) SetGeometry(geometry Geometry) {
 	}
 	cellsChanged := s.geometry.Cols != geometry.Cols || s.geometry.Rows != geometry.Rows
 	geometryChanged := s.geometry != geometry
+	// Images were placed with the cells of the geometry being replaced.
+	_, cellHeight, _ := s.kittyCellPixels()
 	s.geometry = geometry
 	if cellsChanged {
-		s.Resize(geometry.Cols, geometry.Rows)
+		s.resize(geometry.Cols, geometry.Rows, cellHeight)
 	} else if geometryChanged {
 		s.dropEscape()
 		s.abortAllKittyPending()

@@ -30,6 +30,13 @@ func (g *screenGraphicsState) snapshot() *graphics.Snapshot {
 	return g.scene.Snapshot()
 }
 
+// scroll is kittygraphics.Session.ScrollPlacements.
+func (g *screenGraphicsState) scroll(dy, floor int64) {
+	if err := g.kitty.ScrollPlacements(dy, floor); err != nil {
+		panic(fmt.Errorf("scroll graphics placements: %w", err))
+	}
+}
+
 // clearPlacements applies the full-screen erase policy (ED 2): the
 // placements visible on screen are removed, those entirely in scrollback stay,
 // and uploaded image data and mappings are kept. The protocol session owns those

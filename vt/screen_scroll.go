@@ -205,18 +205,29 @@ func (s *Screen) scrollGraphicsRegion(top, bottom, rows int) {
 func (s *Screen) scrollAllGraphics(delta int64, cellHeight, rows int) {
 	floor := int64(math.MinInt64) // no bottom is that low: nothing to drop
 	if rows < 0 {
-		floor = s.graphicsScrollbackFloorY(cellHeight, -rows)
+		floor = 0 // the alternate screen has no scrollback
+		if s.alternate == nil {
+			floor = s.graphicsScrollbackFloorY(cellHeight, -rows)
+		}
 	}
-	if err := s.graphics.kitty.ScrollPlacements(delta, floor); err != nil {
-		panic(fmt.Errorf("scroll graphics placements: %w", err))
+	s.graphics.scroll(delta, floor)
+}
+
+// scrollEvictedGraphics moves the primary screen's images, held by g, with the
+// rows a resize sends to its history, also while the alternate screen is active.
+func (s *Screen) scrollEvictedGraphics(g *screenGraphicsState, cellHeight, rows int) {
+	if g == nil || cellHeight <= 0 || rows <= 0 {
+		return
 	}
+	g.scroll(-int64(rows)*int64(cellHeight), s.graphicsScrollbackFloorY(cellHeight, rows))
 }
 
 // graphicsScrollbackFloorY returns the lowest pixel Y that can still be reached
-// by copy-mode/scrollback after scrolling up by addedRows. Placements whose
-// bottom edge falls at or above this floor can no longer be viewed.
+// by copy-mode/scrollback after the primary screen scrolls up by addedRows.
+// Placements whose bottom edge falls at or above this floor can no longer be
+// viewed.
 func (s *Screen) graphicsScrollbackFloorY(cellHeight, addedRows int) int64 {
-	if s.alternate != nil || s.history == nil {
+	if s.history == nil {
 		return 0
 	}
 	limits := s.history.Limits()

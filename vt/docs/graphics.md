@@ -17,7 +17,7 @@
 - Relative placements.
 - Deletion by position or z-index: only `d=i`, `I`, `n`, `N`, `a` and `A` work.
 - Unicode placeholders: `U=1` is ignored and the image is placed normally.
-- Moving images when the screen is resized.
+- Rescaling images on resize. See `Screen.Resize`.
 
 ## Read the images
 
