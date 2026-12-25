@@ -27,7 +27,8 @@
 //
 // Durability: every file is written to a temporary name and synced before it is
 // linked or renamed into place, and the directory is synced after. Publish
-// replaces HEAD last. Manifests and objects are never overwritten. A file or
+// replaces HEAD last. Objects are never overwritten, nor is a manifest that
+// HEAD names. A file or
 // directory that an interrupted Publish left is reused without syncing its
 // parent again, so a later power loss can still remove it. The removals of
 // unreferenced objects are not synced: after a crash, the next collection

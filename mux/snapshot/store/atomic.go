@@ -123,8 +123,9 @@ func (r *Repository) writeImmutable(path string, data []byte, verifier func([]by
 	})
 }
 
-// writeMutable is used only for HEAD, the sole authoritative pointer allowed
-// to advance. The old or fully synced new HEAD is therefore always recoverable.
+// writeMutable atomically replaces HEAD, the sole authoritative pointer, or a
+// manifest that HEAD does not name. The old or the fully synced new file is
+// therefore always recoverable.
 func (r *Repository) writeMutable(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := r.ensurePrivateDirectory(dir); err != nil {

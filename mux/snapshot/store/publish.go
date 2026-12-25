@@ -16,6 +16,11 @@ import (
 // Publishing the current generation again with the same manifest succeeds
 // without changes. Objects already referenced by the current generation may be
 // left out; those given but not referenced are an error.
+//
+// A manifest of the next generation that HEAD does not name is the leftover of
+// an interrupted Publish, and is replaced. Without HEAD a different manifest of
+// generation 1 is refused: CollectIncarnationGarbage with a zero keep
+// (&snapshot.CheckpointRef{}) removes it.
 func (r *Repository) Publish(ctx context.Context, publication snapshot.Publication) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -116,11 +121,8 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 	if err != nil {
 		return err
 	}
-	if exists {
-		if !bytes.Equal(existing, publication.Manifest) {
-			return fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation)
-		}
-	} else {
+	switch {
+	case !exists:
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -132,10 +134,20 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		}); err != nil {
 			return fmt.Errorf("write manifest: %w", err)
 		}
+	case bytes.Equal(existing, publication.Manifest):
+	case current == 0:
+		// Without HEAD, this manifest may have been the current one.
+		return fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation)
+	default:
+		// HEAD names the parent, so nothing names this leftover.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := r.writeMutable(manifestPath, publication.Manifest); err != nil {
+			return fmt.Errorf("replace manifest: %w", err)
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	// No cancellation from here: the manifest is in place, so finish.
 	if err := r.writeMutable(r.headPath(publication.IncarnationID), marshalHead(publication.Generation, sha256.Sum256(publication.Manifest))); err != nil {
 		return fmt.Errorf("write HEAD: %w", err)
 	}
