@@ -1,4 +1,4 @@
-.PHONY: test test-modules test-debug coverage-check coverage-update race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check-modules imports-check examples-check check e2e print-modules print-excluded-modules
+.PHONY: test test-modules test-debug coverage-check coverage-update race vet cross lint mocks mocks-check fakes-check perf-check fmt-check check-modules imports-check examples-check docs-check check e2e print-modules print-excluded-modules
 
 # mockery from PATH, else from the Go bin directory.
 MOCKERY ?= $(or $(shell command -v mockery 2>/dev/null),$(shell go env GOPATH)/bin/mockery)
@@ -87,8 +87,12 @@ imports-check:
 examples-check:
 	$(if $(GUI),cd gui/examples && CGO_ENABLED=0 go build ./... && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 staticcheck ./... && CGO_ENABLED=0 go test ./...)
 
+# Every page, whatever MODULES is.
+docs-check:
+	@scripts/docs-check.sh
+
 # coverage-check runs the module tests, so check does not run them twice.
-check: check-modules fmt-check vet lint coverage-check test-debug fakes-check mocks-check perf-check imports-check examples-check
+check: check-modules fmt-check vet lint coverage-check test-debug fakes-check mocks-check perf-check imports-check examples-check docs-check
 
 # For scripts/check-modules.sh.
 print-modules:

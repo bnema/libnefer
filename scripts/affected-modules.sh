@@ -23,7 +23,7 @@ declare -A changed=()
 for f in "${files[@]}"; do
 	if [[ /$f != */testdata/* ]]; then
 		case $f in
-		README.md | */README.md | docs/*.md | */docs/*.md | ai/CAPABILITIES.md) continue ;;
+		AGENTS.md | */AGENTS.md | README.md | */README.md | docs/*.md | */docs/*.md) continue ;;
 		esac
 	fi
 	case $f in

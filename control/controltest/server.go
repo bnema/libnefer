@@ -77,6 +77,8 @@ type Server struct {
 }
 
 // NewServer starts a server for session id. It is closed when the test ends.
+// Its built-in hello lists no events, like an older server; script OpHello with
+// Handle to advertise some.
 func NewServer(t testing.TB, id string, opts ...Option) *Server {
 	t.Helper()
 	sid, err := control.ParseSessionID(id)

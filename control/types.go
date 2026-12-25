@@ -240,7 +240,8 @@ func (s State) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(s))
 }
 
-// Output is a compositor output.
+// Output is a compositor output. X, Y, Width and Height are in the global
+// logical layout. A server without geometry leaves them and Scale at zero.
 type Output struct {
 	Name        string  `json:"name"`
 	Active      int     `json:"active"`

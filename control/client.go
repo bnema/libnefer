@@ -111,6 +111,10 @@ func WithShot(outputs ...string) ReqOption {
 // are serialized, and a call waiting for its turn honors its context. After a
 // transport or protocol error the Client is closed and nothing is ever
 // re-sent.
+//
+// Do and the input methods return the Reply even when the server reports a
+// failure. After ErrTimeout the reply is partial and the action may have run:
+// check the state before retrying.
 type Client struct {
 	tr    Transport
 	hello Hello
@@ -181,7 +185,9 @@ func resolveSession(id string, opts []Option) (dialConfig, SessionID, error) {
 }
 
 // Dial connects to the session id and performs the hello handshake. The
-// runtime directory must be an absolute path.
+// runtime directory must be an absolute path and private to the user: it is the
+// trust boundary. A missing or symlinked directory or socket below it is
+// ErrSessionNotFound.
 func Dial(ctx context.Context, d Dialer, id string, opts ...Option) (*Client, error) {
 	cfg, sid, err := resolveSession(id, opts)
 	if err != nil {
@@ -474,7 +480,10 @@ func (c *Client) Swipe(ctx context.Context, fingers int, dir string, o ...ReqOpt
 
 // Shot captures outputs (all when empty). With inline the PNG bytes are
 // returned in Shot.PNG; the file is written either way. A zero timeout uses
-// the server default.
+// the server default. When the server reports a failure, the shots it did take
+// are returned with the error. A reply is capped at 1 MiB, which an inline
+// capture of a large output can exceed: that is ErrProtocol and closes the
+// client.
 func (c *Client) Shot(ctx context.Context, outputs []string, inline bool, timeout time.Duration) ([]Shot, error) {
 	if err := ValidateTimeout(timeout); err != nil {
 		return nil, err

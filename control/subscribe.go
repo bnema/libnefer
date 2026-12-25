@@ -164,7 +164,8 @@ func Subscribe(ctx context.Context, d StreamDialer, id string, opts ...Option) (
 
 // Next returns the next event. A cancelled ctx returns ctx.Err() and leaves
 // the subscription usable. After EventDisconnected the next call reconnects
-// with bounded backoff; any reset after a disconnect voids earlier revs.
+// with bounded backoff; any reset after a disconnect voids earlier revs. Call
+// it promptly: the server drops a subscriber it cannot write to for 2 seconds.
 func (s *Subscription) Next(ctx context.Context) (Event, error) {
 	for {
 		if s.closed.Load() {
