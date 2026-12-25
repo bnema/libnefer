@@ -1,38 +1,30 @@
 package snapshot
 
 import (
-	"io/fs"
-	"os"
-	"path/filepath"
 	"testing"
+
+	"bnema.dev/libnefer/mux/layout"
 )
 
-// seedGolden adds the body of each golden file that match accepts. The targets
-// fuzz bodies and wrap them, as a mutated envelope fails its checksum.
-func seedGolden(f *testing.F, match func(path string) bool) {
+// The targets fuzz bodies and wrap them, as a mutated envelope fails its
+// checksum.
+
+// seedManifest returns a manifest with a weighted stack and a process.
+func seedManifest(f *testing.F) []byte {
 	f.Helper()
-	golden := os.DirFS("store/testdata/golden-repository")
-	seeds := 0
-	err := fs.WalkDir(golden, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !match(path) {
-			return err
-		}
-		data, err := fs.ReadFile(golden, path)
-		if err != nil {
-			return err
-		}
-		f.Add(data[manifestHeaderSize:])
-		seeds++
-		return nil
-	})
-	if err != nil || seeds == 0 {
-		f.Fatalf("golden seeds: %d, %v", seeds, err)
+	tree := &layout.Tree{Root: &layout.Node{Kind: layout.Stack, Expanded: "one", Children: []*layout.Node{
+		{Kind: layout.Leaf, Leaf: "one", Weight: 2}, layout.NewLeaf("two"),
+	}}}
+	data, err := MarshalManifest(testManifest(tree, &Process{Argv: []string{"sh"}, Strategy: "exact"}))
+	if err != nil {
+		f.Fatal(err)
 	}
+	return data
 }
 
 // What UnmarshalManifest accepts, MarshalManifest encodes again.
 func FuzzUnmarshalManifest(f *testing.F) {
-	seedGolden(f, func(path string) bool { return filepath.Ext(path) == ".manifest" })
+	f.Add(seedManifest(f)[manifestHeaderSize:])
 	f.Fuzz(func(t *testing.T, body []byte) {
 		data, err := marshalManifestEnvelope(manifestMagic, body)
 		if err != nil {
@@ -54,8 +46,13 @@ func FuzzUnmarshalManifest(f *testing.F) {
 
 // An object that inflates passes PreflightObject with the same kind.
 func FuzzUnmarshalObject(f *testing.F) {
-	// Object files are named by their digest, without extension.
-	seedGolden(f, func(path string) bool { return len(filepath.Base(path)) == 2*len(Digest{}) })
+	for _, kind := range []ObjectKind{HistoryChunk, HistoryTail, RecoveryTranscript} {
+		object, err := MarshalObject(kind, []byte("canonical-vt"))
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(object.Data[manifestHeaderSize:])
+	}
 	f.Fuzz(func(t *testing.T, body []byte) {
 		data, err := marshalManifestEnvelope(objectMagic, body)
 		if err != nil {

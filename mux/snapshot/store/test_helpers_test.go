@@ -44,10 +44,13 @@ func privateDir(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "private")
 }
 
-func canonicalHistoryBlob(t testing.TB, text string) []byte {
+func canonicalHistoryBlob(t testing.TB, lines ...string) []byte {
 	t.Helper()
-	history := vt.NewHistory(vt.HistoryConfig{MaxRows: 1, ChunkRows: 1})
-	if text != "" {
+	history := vt.NewHistory(vt.HistoryConfig{MaxRows: len(lines), ChunkRows: len(lines)})
+	for _, text := range lines {
+		if text == "" {
+			continue
+		}
 		row := make([]renderer.Cell, 0, len(text))
 		for _, r := range text {
 			row = append(row, renderer.Cell{Rune: r})
