@@ -172,7 +172,12 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 			return fmt.Errorf("replace manifest: %w", err)
 		}
 	}
-	// No cancellation from here: the manifest is in place, so finish.
+	return r.commitHead(publication, pending)
+}
+
+// commitHead syncs pending, then makes HEAD name the publication. It takes no
+// context: its manifest is in place, so Publish finishes.
+func (r *Repository) commitHead(publication snapshot.Publication, pending dirSet) error {
 	if err := r.syncDirectories(pending); err != nil {
 		return err
 	}
