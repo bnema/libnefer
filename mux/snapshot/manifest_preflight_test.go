@@ -2,8 +2,8 @@ package snapshot
 
 import (
 	"encoding/binary"
-	"errors"
 	"hash/crc32"
+	"math"
 	"testing"
 
 	"bnema.dev/libnefer/mux/layout"
@@ -155,19 +155,6 @@ func TestManifestObjectRefKinds(t *testing.T) {
 }
 
 func TestManifestPreflightHostileDeclarations(t *testing.T) {
-	t.Run("tab count", func(t *testing.T) {
-		var w payloadWriter
-		w.putUint64(1)
-		if err := w.putString("name"); err != nil {
-			t.Fatalf("putString(name): %v", err)
-		}
-		w.putUint64(1)
-		w.putUint16(0)
-		w.putUint16(^uint16(0))
-		if err := preflightManifest(w.b); !errors.Is(err, ErrInvalidData) {
-			t.Fatalf("preflightManifest() error = %v", err)
-		}
-	})
 	for _, tc := range []struct {
 		name string
 		fn   func(*payloadReader, *manifestPreflightBudget) error
@@ -233,4 +220,134 @@ func testManifest(tree *layout.Tree, process *Process) Manifest {
 			{ID: "two", StableID: "two", Cwd: "/two", Tail: ObjectRef{Kind: HistoryTail, Digest: Digest{4}, Size: minObjectEnvelopeSize}, Transcript: ObjectRef{Kind: RecoveryTranscript, Digest: Digest{5}, Size: minObjectEnvelopeSize}},
 		},
 	}}}
+}
+
+// Every rule on the content of a manifest holds on both sides: MarshalManifest
+// refuses it, and the preflight refuses the same payload before it is decoded.
+func TestManifestRules(t *testing.T) {
+	leaf := func(id layout.PaneID) *layout.Node { return layout.NewLeaf(id) }
+	split := func(dir layout.SplitDir, children ...*layout.Node) *layout.Node {
+		return &layout.Node{Kind: layout.Split, Dir: dir, Children: children}
+	}
+	deep := leaf("one")
+	for range maxTreeDepth + 1 {
+		deep = split(layout.Horizontal, deep)
+	}
+	for _, tc := range []struct {
+		name                   string
+		edit                   func(*ManifestTab)
+		marshalErr, payloadErr string
+	}{
+		{"empty pane ID", func(tab *ManifestTab) { tab.Panes[1].ID = "" }, "snapshot: invalid data: empty pane ID", ""},
+		{"duplicate pane ID", func(tab *ManifestTab) { tab.Panes[1].ID = "one" }, "snapshot: invalid data: duplicate pane ID", ""},
+		{"unknown focus", func(tab *ManifestTab) { tab.Focus = "gone" }, ErrUnknownPane.Error(), ""},
+		{"unknown leaf", func(tab *ManifestTab) { tab.Tree.Root = leaf("gone") }, ErrUnknownPane.Error(), ""},
+		{"unknown expanded pane", func(tab *ManifestTab) {
+			tab.Tree.Root = &layout.Node{Kind: layout.Stack, Expanded: "gone", Children: []*layout.Node{leaf("one")}}
+		}, ErrUnknownPane.Error(), ""},
+		{"split direction", func(tab *ManifestTab) { tab.Tree.Root = split(99, leaf("one")) }, "snapshot: invalid data: split dir", ""},
+		{"depth", func(tab *ManifestTab) { tab.Tree.Root = deep }, "snapshot: invalid data: tree depth", "snapshot: invalid data: tree resource declaration"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := testManifest(&layout.Tree{Root: leaf("one")}, nil)
+			tc.edit(&m.Tabs[0])
+			_, err := MarshalManifest(m)
+			requireErrorText(t, err, tc.marshalErr)
+			body, err := encodeManifest(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.payloadErr == "" {
+				tc.payloadErr = tc.marshalErr
+			}
+			requireErrorText(t, preflightManifest(body), tc.payloadErr)
+		})
+	}
+}
+
+// Counts are checked against what remains of the payload, and every decoded
+// slice and string against the allocation budget, before anything is allocated.
+func TestManifestPreflightBounds(t *testing.T) {
+	payload := func(write func(*payloadWriter)) []byte {
+		var w payloadWriter
+		write(&w)
+		return w.b
+	}
+	strings := func(w *payloadWriter, n int) {
+		for range n {
+			_ = w.putString("")
+		}
+	}
+	// A tab up to its pane count, and a pane up to its sealed count.
+	tab := func(panes uint16) []byte {
+		return payload(func(w *payloadWriter) {
+			strings(w, 1)
+			w.putUint16(1)
+			w.putUint16(1)
+			w.putUint64(0)
+			strings(w, 1)
+			w.putUint8(manifestNodeNil)
+			w.putUint16(panes)
+			w.b = append(w.b, 0, 0)
+		})
+	}
+	pane := func(sealed uint16) []byte {
+		return payload(func(w *payloadWriter) {
+			strings(w, 3)
+			w.putUint16(sealed)
+			writeObjectRef(w, ObjectRef{})
+		})
+	}
+	tabs := payload(func(w *payloadWriter) {
+		w.putUint64(1)
+		w.b = append(w.b, make([]byte, len(IncarnationID{}))...)
+		w.b[8] = 1
+		w.putUint8(0)
+		_ = w.putString("name")
+		w.putUint64(0)
+		w.putUint16(0)
+		w.putUint16(math.MaxUint16)
+	})
+	whole := func(r *payloadReader, _ *manifestPreflightBudget) error { return preflightManifest(r.b) }
+	node := func(r *payloadReader, b *manifestPreflightBudget) error {
+		return preflightManifestNode(r, 0, true, b, nil)
+	}
+	str := skipManifestString
+	paneRefs := func(r *payloadReader, b *manifestPreflightBudget) error {
+		_, err := preflightManifestPane(r, b)
+		return err
+	}
+	tabList := func(r *payloadReader, b *manifestPreflightBudget) error { return preflightManifestTabs(r, b, 0) }
+	const unlimited = maxSnapshotDecodedAllocation
+	for _, tc := range []struct {
+		name  string
+		parse func(*payloadReader, *manifestPreflightBudget) error
+		body  []byte
+		left  uint64 // of the allocation budget
+		want  string
+	}{
+		{"tab count", whole, tabs, unlimited, "tab allocation"},
+		{"pane count", preflightManifestTab, tab(math.MaxUint16), unlimited, "pane allocation"},
+		{"sealed count", paneRefs, pane(math.MaxUint16), unlimited, "sealed allocation"},
+		{"no argument", preflightManifestProcess, []byte{processPresent, 0, 0}, unlimited, "process argv"},
+		{"string budget", str, []byte{0, 0}, 15, "string allocation"},
+		{"node budget", node, []byte{manifestNodeNil}, 127, "tree resource declaration"},
+		{"tab budget", tabList, []byte{0, 1, 0, 0}, 127, "tab allocation"},
+		// What precedes the slice costs 160 and 48.
+		{"pane budget", preflightManifestTab, tab(1), 160 + 255, "pane allocation"},
+		{"sealed budget", paneRefs, pane(1), 48 + 47, "sealed allocation"},
+		{"argument budget", preflightManifestProcess, []byte{processPresent, 0, 1, 0, 0}, 15, "process argv"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budget := manifestPreflightBudget{allocation: maxSnapshotDecodedAllocation - tc.left}
+			requireErrorText(t, tc.parse(&payloadReader{b: tc.body}, &budget), "snapshot: invalid data: "+tc.want)
+		})
+	}
+}
+
+func requireErrorText(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
 }

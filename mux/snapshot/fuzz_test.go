@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// seedGolden adds the files of the golden repository that match accepts.
+// seedGolden adds the body of each golden file that match accepts. The targets
+// fuzz bodies and wrap them, as a mutated envelope fails its checksum.
 func seedGolden(f *testing.F, match func(path string) bool) {
 	f.Helper()
 	golden := os.DirFS("store/testdata/golden-repository")
@@ -20,7 +21,7 @@ func seedGolden(f *testing.F, match func(path string) bool) {
 		if err != nil {
 			return err
 		}
-		f.Add(data)
+		f.Add(data[manifestHeaderSize:])
 		seeds++
 		return nil
 	})
@@ -32,7 +33,11 @@ func seedGolden(f *testing.F, match func(path string) bool) {
 // What UnmarshalManifest accepts, MarshalManifest encodes again.
 func FuzzUnmarshalManifest(f *testing.F) {
 	seedGolden(f, func(path string) bool { return filepath.Ext(path) == ".manifest" })
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(t *testing.T, body []byte) {
+		data, err := marshalManifestEnvelope(manifestMagic, body)
+		if err != nil {
+			t.Skip(err)
+		}
 		manifest, err := UnmarshalManifest(data)
 		if err != nil {
 			return
@@ -51,7 +56,11 @@ func FuzzUnmarshalManifest(f *testing.F) {
 func FuzzUnmarshalObject(f *testing.F) {
 	// Object files are named by their digest, without extension.
 	seedGolden(f, func(path string) bool { return len(filepath.Base(path)) == 2*len(Digest{}) })
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(t *testing.T, body []byte) {
+		data, err := marshalManifestEnvelope(objectMagic, body)
+		if err != nil {
+			t.Skip(err)
+		}
 		kind, payload, err := UnmarshalObject(data)
 		if err != nil {
 			return

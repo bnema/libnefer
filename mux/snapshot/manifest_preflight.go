@@ -62,6 +62,13 @@ func preflightManifest(body []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := preflightManifestTabs(&r, &budget, active); err != nil {
+		return err
+	}
+	return preflightManifestWeights(&r, budget.nodes)
+}
+
+func preflightManifestTabs(r *payloadReader, budget *manifestPreflightBudget, active uint16) error {
 	tabs, err := r.getUint16()
 	if err != nil {
 		return err
@@ -73,11 +80,11 @@ func preflightManifest(body []byte) error {
 		return fmt.Errorf("%w: tab allocation", ErrInvalidData)
 	}
 	for range tabs {
-		if err := preflightManifestTab(&r, &budget); err != nil {
+		if err := preflightManifestTab(r, budget); err != nil {
 			return err
 		}
 	}
-	return preflightManifestWeights(&r, budget.nodes)
+	return nil
 }
 
 type manifestPreflightBudget struct {

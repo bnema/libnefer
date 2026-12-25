@@ -99,6 +99,16 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 	if err := validateManifest(m); err != nil {
 		return nil, err
 	}
+	body, err := encodeManifest(m)
+	if err != nil {
+		return nil, err
+	}
+	return marshalManifestEnvelope(manifestMagic, body)
+}
+
+// encodeManifest encodes without validating, the counterpart of decodeManifest:
+// tests give preflightManifest the payloads that MarshalManifest refuses.
+func encodeManifest(m Manifest) ([]byte, error) {
 	var w payloadWriter
 	w.putUint64(m.Generation)
 	w.b = append(w.b, m.IncarnationID[:]...)
@@ -126,7 +136,7 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 	if err := writeManifestWeights(&w, manifestNodes(m)); err != nil {
 		return nil, err
 	}
-	return marshalManifestEnvelope(manifestMagic, w.b)
+	return w.b, nil
 }
 
 // UnmarshalManifest decodes and validates an encoded manifest. A tab without a
