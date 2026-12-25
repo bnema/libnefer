@@ -259,3 +259,26 @@ func TestHintKeepsAccentsInCell(t *testing.T) {
 		}
 	}
 }
+
+func TestHintStrokeThickness(t *testing.T) {
+	// An outline from the baseline to 700, with a point at each height.
+	outline := func(heights ...float64) (segments []outlineSegment) {
+		for i, y := range append([]float64{0, 700}, heights...) {
+			segments = append(segments, outlineSegment{op: min(i, 1), points: [3]point{{float64(i), -y}}})
+		}
+		return segments
+	}
+	for _, tt := range []struct {
+		segments []outlineSegment
+		want     float64
+	}{
+		{outline(690), 0.01},
+		{outline(697, 600), 0.1}, // uneven top
+		{outline(400), 0.3},
+		{outline(), 0}, // no bar
+	} {
+		if got := barOf(tt.segments, 1000); math.Abs(got-tt.want) > 1e-9 {
+			t.Errorf("%v: %v, want %v", tt.segments, got, tt.want)
+		}
+	}
+}

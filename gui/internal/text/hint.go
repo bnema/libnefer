@@ -68,22 +68,29 @@ func (f *Face) hintZones() *hintZones {
 	_, z.ascender.round = measure('i')
 	z.descender.flat, _ = measure('p')
 	z.descender.round, _ = measure('g')
-	_, top := measure('T')
-	bar := 0.0 // bottom of its bar
-	for _, s := range segments {
-		for _, p := range s.points[:s.count()] {
-			if y := -p.y / size; y < top-0.006 {
-				bar = max(bar, y)
-			}
-		}
-	}
-	if z.stem = top - bar; z.stem > 0.3 {
-		z.stem = 0 // not a stroke
-	}
+	measure('T')
+	z.stem = barOf(segments, size)
 	_, z.ascent, _, _ = f.lineMetrics(&buf, 1)
 	z.ok = ok && z.x.flat > 0 && z.x.round > 0 && math.Abs(z.base.flat) < 0.01
 	*f.zones = z
 	return f.zones
+}
+
+// barOf is the thickness in ems of the stroke at the top of an outline of size
+// pixels, 0 when what is there is too thick for one.
+func barOf(segments []outlineSegment, size float64) float64 {
+	top, bottom := topOf(segments)/size, 0.0
+	for i := range segments {
+		for _, p := range segments[i].points[:segments[i].count()] {
+			if y := -p.y / size; y < top-0.006 {
+				bottom = max(bottom, y)
+			}
+		}
+	}
+	if top-bottom > 0.3 {
+		return 0
+	}
+	return top - bottom
 }
 
 // heights is a piecewise linear map of heights above the baseline in pixels,
