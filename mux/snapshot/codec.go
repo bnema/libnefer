@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"math"
 
 	"bnema.dev/libnefer/mux/layout"
@@ -21,14 +20,8 @@ var (
 )
 
 const (
-	magic                = "VEVS"
-	version              = uint16(5) // Compact VTC1 payloads; dense checkpoints are incompatible.
-	maxDecodedBodySize   = 256 << 20
-	maxSnapshotObjects   = 1 << 16
-	maxSnapshotBytes     = 256 << 20
-	maxSnapshotRows      = 1 << 20
-	maxSnapshotCells     = 16 << 20
-	maxSnapshotTreeNodes = 1 << 15
+	maxDecodedBodySize = 256 << 20
+	maxSnapshotCells   = 16 << 20
 	// 256 MiB accommodates a full 10k-row history at practical terminal widths
 	// while bounding hostile manifests before decoded slices are allocated.
 	maxSnapshotDecodedAllocation = 256 << 20
@@ -37,62 +30,6 @@ const (
 // MaxGenerationPayloadBytes bounds the inflated object payloads of one
 // incremental generation, the same budget an uncompressed checkpoint had.
 const MaxGenerationPayloadBytes = 256 << 20
-
-// Unmarshal first measures the complete manifest and its VT blobs without
-// allocating. After accepting aggregate budgets, it validates references and
-// blob semantics before decoding the session.
-func Unmarshal(b []byte) (Session, error) {
-	if len(b) < 16 {
-		return Session{}, ErrShortPayload
-	}
-	if string(b[:4]) != magic {
-		return Session{}, ErrBadMagic
-	}
-	if binary.BigEndian.Uint16(b[4:6]) != version {
-		return Session{}, ErrBadVersion
-	}
-	if binary.BigEndian.Uint16(b[6:8]) != 0 {
-		return Session{}, fmt.Errorf("%w: flags", ErrInvalidData)
-	}
-	bodyLen := binary.BigEndian.Uint32(b[8:12])
-	if bodyLen > maxDecodedBodySize {
-		return Session{}, fmt.Errorf("%w: body too large", ErrInvalidData)
-	}
-	if uint64(len(b)) < 16+uint64(bodyLen) {
-		return Session{}, ErrShortPayload
-	}
-	if uint64(len(b)) != 16+uint64(bodyLen) {
-		return Session{}, ErrTrailingBytes
-	}
-	body := b[16:]
-	if crc32.ChecksumIEEE(body) != binary.BigEndian.Uint32(b[12:16]) {
-		return Session{}, ErrBadCRC
-	}
-	if err := preflightSession(body); err != nil {
-		return Session{}, err
-	}
-	r := payloadReader{b: body}
-	s, err := readSession(&r)
-	if err != nil {
-		return Session{}, err
-	}
-	if err := r.done(); err != nil {
-		return Session{}, err
-	}
-	for _, tab := range s.Tabs {
-		ids := make(map[layout.PaneID]struct{}, len(tab.Panes))
-		for _, p := range tab.Panes {
-			ids[p.ID] = struct{}{}
-		}
-		if _, ok := ids[tab.Focus]; tab.Focus != "" && !ok {
-			return Session{}, ErrUnknownPane
-		}
-		if err := validateTree(tab.Tree, ids); err != nil {
-			return Session{}, err
-		}
-	}
-	return s, nil
-}
 
 type payloadWriter struct{ b []byte }
 
@@ -258,94 +195,11 @@ func (r *payloadReader) getStrings() ([]string, error) {
 	}
 	return out, nil
 }
-func (r *payloadReader) getBlob() ([]byte, error) {
-	n, err := r.getUint32()
-	if err != nil {
-		return nil, err
-	}
-	if uint64(n) > uint64(len(r.b)) {
-		return nil, ErrShortPayload
-	}
-	blob := append([]byte(nil), r.b[:n]...)
-	r.b = r.b[n:]
-	return blob, nil
-}
 func (r *payloadReader) done() error {
 	if len(r.b) != 0 {
 		return ErrTrailingBytes
 	}
 	return nil
-}
-
-func readSession(r *payloadReader) (Session, error) {
-	name, err := r.getString()
-	if err != nil {
-		return Session{}, err
-	}
-	created, err := r.getUint64()
-	if err != nil {
-		return Session{}, err
-	}
-	active, err := r.getUint16()
-	if err != nil {
-		return Session{}, err
-	}
-	nt, err := r.getUint16()
-	if err != nil {
-		return Session{}, err
-	}
-	if err := validateActive(active, int(nt)); err != nil {
-		return Session{}, err
-	}
-	s := Session{Name: name, CreatedAt: created, Active: active, Tabs: make([]Tab, nt)}
-	for i := range s.Tabs {
-		t, err := readTab(r)
-		if err != nil {
-			return Session{}, err
-		}
-		s.Tabs[i] = t
-	}
-	return s, nil
-}
-
-func readTab(r *payloadReader) (Tab, error) {
-	stableID, err := r.getString()
-	if err != nil {
-		return Tab{}, err
-	}
-	cols, err := r.getUint16()
-	if err != nil {
-		return Tab{}, err
-	}
-	rows, err := r.getUint16()
-	if err != nil {
-		return Tab{}, err
-	}
-	next, err := r.getUint64()
-	if err != nil {
-		return Tab{}, err
-	}
-	focus, err := r.getString()
-	if err != nil {
-		return Tab{}, err
-	}
-	root, err := readNode(r)
-	if err != nil {
-		return Tab{}, err
-	}
-	np, err := r.getUint16()
-	if err != nil {
-		return Tab{}, err
-	}
-	t := Tab{StableID: stableID, Cols: cols, Rows: rows, NextPaneID: next, Focus: layout.PaneID(focus), Tree: &layout.Tree{Root: root, Focus: layout.PaneID(focus)}, Panes: make([]Pane, np)}
-	for i := range t.Panes {
-		p, err := readPane(r)
-		if err != nil {
-			return Tab{}, err
-		}
-		t.Panes[i] = p
-	}
-	return t, nil
 }
 
 func readNode(r *payloadReader) (*layout.Node, error) {
@@ -401,47 +255,6 @@ func readChildren(r *payloadReader) ([]*layout.Node, error) {
 		out[i] = c
 	}
 	return out, nil
-}
-
-func readPane(r *payloadReader) (Pane, error) {
-	id, err := r.getString()
-	if err != nil {
-		return Pane{}, err
-	}
-	stableID, err := r.getString()
-	if err != nil {
-		return Pane{}, err
-	}
-	cwd, err := r.getString()
-	if err != nil {
-		return Pane{}, err
-	}
-	n, err := r.getUint32()
-	if err != nil {
-		return Pane{}, err
-	}
-	if n > maxSnapshotObjects || uint64(n) > uint64(len(r.b))/4 {
-		return Pane{}, fmt.Errorf("%w: sealed chunks", ErrInvalidData)
-	}
-	sealed := make([][]byte, n)
-	for i := range sealed {
-		if sealed[i], err = r.getBlob(); err != nil {
-			return Pane{}, err
-		}
-	}
-	tail, err := r.getBlob()
-	if err != nil {
-		return Pane{}, err
-	}
-	transcript, err := r.getBlob()
-	if err != nil {
-		return Pane{}, err
-	}
-	proc, err := readProcess(r)
-	if err != nil {
-		return Pane{}, err
-	}
-	return Pane{ID: layout.PaneID(id), StableID: stableID, Cwd: cwd, SealedChunks: sealed, Tail: tail, Transcript: transcript, Process: proc}, nil
 }
 
 func readProcess(r *payloadReader) (*Process, error) {

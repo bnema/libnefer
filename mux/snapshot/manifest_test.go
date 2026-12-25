@@ -99,9 +99,8 @@ func TestManifestCodecUsesGenerationAndOrderedTypedReferences(t *testing.T) {
 		t.Fatalf("trailing data error = %v", err)
 	}
 
-	head := Head{Generation: 7, ManifestDigest: sha256.Sum256(encoded)}
-	if head.Generation != manifest.Generation || head.ManifestDigest != ManifestDigest(encoded) {
-		t.Fatalf("head = %#v", head)
+	if ManifestDigest(encoded) != sha256.Sum256(encoded) {
+		t.Fatal("manifest digest is not the SHA-256 of its bytes")
 	}
 }
 

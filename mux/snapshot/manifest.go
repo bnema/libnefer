@@ -12,7 +12,6 @@ import (
 
 const (
 	manifestMagic                = "VEVM"
-	headMagic                    = "VEVH"
 	objectMagic                  = "VEVO"
 	ManifestVersion              = uint16(5) // Objects are zlib-compressed; reject older checkpoints before loading them.
 	objectVersion                = uint16(2) // kind, raw payload length, zlib payload
@@ -51,44 +50,6 @@ type ObjectRef struct {
 	Kind   ObjectKind
 	Digest Digest
 	Size   uint32
-}
-
-// Head is the repository-owned generation pointer. It is deliberately not a
-// VEVM payload.
-type Head struct {
-	Generation     uint64
-	ManifestDigest Digest
-}
-
-// MarshalHead encodes the deterministic, strict VEVH generation pointer.
-func MarshalHead(h Head) ([]byte, error) {
-	if h.Generation == 0 || isZeroDigestBytes(h.ManifestDigest[:]) {
-		return nil, fmt.Errorf("%w: head", ErrInvalidData)
-	}
-	var w payloadWriter
-	w.putUint64(h.Generation)
-	w.b = append(w.b, h.ManifestDigest[:]...)
-	return marshalManifestEnvelope(headMagic, w.b)
-}
-
-// UnmarshalHead decodes a complete VEVH generation pointer.
-func UnmarshalHead(encoded []byte) (Head, error) {
-	body, err := unmarshalManifestEnvelope(encoded, headMagic)
-	if err != nil {
-		return Head{}, err
-	}
-	if len(body) < 8+sha256.Size {
-		return Head{}, ErrShortPayload
-	}
-	if len(body) != 8+sha256.Size {
-		return Head{}, ErrTrailingBytes
-	}
-	head := Head{Generation: binary.BigEndian.Uint64(body[:8])}
-	copy(head.ManifestDigest[:], body[8:])
-	if head.Generation == 0 || isZeroDigestBytes(head.ManifestDigest[:]) {
-		return Head{}, fmt.Errorf("%w: head", ErrInvalidData)
-	}
-	return head, nil
 }
 
 // Manifest is the complete VEVM payload carried directly in a publication.
