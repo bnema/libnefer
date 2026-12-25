@@ -281,18 +281,9 @@ func percentHeights(s *css.Style) bool {
 	return s.Height.Unit == "%" || s.MinHeight.Unit == "%" || s.MaxHeight.Unit == "%" || s.FlexBasis.Unit == "%"
 }
 
-// withoutPercentHeights is a copy of s where those count as unset.
+// withoutPercentHeights is a copy of s without those.
 func withoutPercentHeights(s *css.Style) *css.Style {
-	c := *s
-	if c.Height.Unit == "%" {
-		c.Height = css.Length{Unit: "auto"}
-	}
-	if c.MinHeight.Unit == "%" {
-		c.MinHeight = css.Length{}
-	}
-	if c.MaxHeight.Unit == "%" {
-		c.MaxHeight = css.Length{}
-	}
+	c := layout.IndefiniteHeights(*s)
 	if c.FlexBasis.Unit == "%" {
 		c.FlexBasis = css.Length{Unit: "auto"}
 	}

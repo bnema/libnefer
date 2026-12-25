@@ -17,7 +17,7 @@ Layout is a subset of CSS in logical pixels. [CSS](css.md) lists the properties.
 ## Sizing
 
 - Width fills the parent in a block; height fits the content. Images keep their own size.
-- `px`, `%`, `em` and `rem` work. A percentage height needs a parent with a set height: start with `height: 100%` on the root.
+- `px`, `%`, `em` and `rem` work. A percentage height needs a parent whose height is set, else it counts as `auto`: start with `height: 100%` on the root.
 - Flex supports `flex-grow`, `flex-shrink`, `flex-basis`, `flex-wrap`, `gap`, `justify-content`, `align-items` and `align-self`.
 - Items stretch across the row or column by default.
 - In a row, text shrinks and wraps. Use `white-space: nowrap` or `flex-shrink: 0` to stop it.
@@ -37,7 +37,7 @@ In a column, a child does not shrink below its content unless it clips. If the `
 
 ## Stack
 
-Call `Rect(x, y, w, h)` on a direct child to place it inside the stack. A `Rect` in a `display: flex` stack makes the layout fail.
+Call `Rect(x, y, w, h)` on a direct child to place it inside the stack. With a `Rect` in a `display: flex` stack, `Render` returns an error.
 
 ## Layers and anchors
 
@@ -70,4 +70,4 @@ if m.open {
 
 - No grid, positioning, `z-index`, transforms or `align-content`.
 - No baseline alignment and no margin collapsing.
-- Trees deeper than 256 levels fail to lay out.
+- With a tree deeper than 256 levels, `Render` returns an error.

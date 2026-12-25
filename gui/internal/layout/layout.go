@@ -543,20 +543,25 @@ func (c context) natural(root *Node, availableW float64, definiteHeight bool) (S
 	return Size{safe(math.Max(w, insetW)), safe(math.Max(h, insetH))}, nil
 }
 
-// IndefiniteHeights returns s with percentage height, min-height and max-height
-// replaced by auto (no constraint), for a root whose containing height is not
-// known, such as a surface that does not exist yet.
+// IndefiniteHeights returns s without percentage height, min-height and
+// max-height, which are auto, 0 and no limit when the containing height is not
+// known, as for a surface that does not exist yet.
 func IndefiniteHeights(s css.Style) css.Style {
+	dropPercentHeights(&s)
+	return s
+}
+
+// dropPercentHeights is IndefiniteHeights in place: a Style is large to copy.
+func dropPercentHeights(s *css.Style) {
 	if s.Height.Unit == "%" {
 		s.Height = css.Length{Unit: "auto"}
 	}
 	if s.MinHeight.Unit == "%" {
-		s.MinHeight = css.Length{}
+		s.MinHeight = css.Length{Unit: "px"} // 0: unset is auto for a column item
 	}
 	if s.MaxHeight.Unit == "%" {
 		s.MaxHeight = css.Length{}
 	}
-	return s
 }
 
 // display paints the placed tree into a list sized once from the tree.
@@ -589,9 +594,13 @@ func (c context) display(root *Node, tree *Result) []Command {
 
 type context struct {
 	viewportW float64 // content width of the nearest BlockScroller
-	options   Options
-	arena     *Arena  // storage for results and display; never nil
-	tree      *Result // placed root, set before layers for anchor lookup
+	// autoH says that the height of the containing block depends on its
+	// content, so percentage heights are auto. contentH says it of the height
+	// that a caller of place forces on a node.
+	autoH, contentH bool
+	options         Options
+	arena           *Arena  // storage for results and display; never nil
+	tree            *Result // placed root, set before layers for anchor lookup
 }
 
 // newContext recycles options.Arena, or uses a fresh one.
@@ -738,7 +747,9 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 			count++
 			continue
 		}
+		// Percentage heights need a definite containing height, unavailable here.
 		cs := style(child)
+		dropPercentHeights(&cs)
 		inW, inH := flexInsets(cs, w)
 		margin := edges(cs.Margin, w)
 		measured, _, err := c.intrinsicDepth(child, itemMeasureWidth(child, cs, w, margin.horizontal(), inW, row), depth+1)
@@ -752,13 +763,10 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 				cw += inW
 			}
 		}
-		// Percent heights need a definite containing height, unavailable here.
-		if cs.Height.Unit != "%" {
-			if value, ok := length(cs.Height, 0); ok {
-				ch = value
-				if cs.BoxSizing != css.KeywordBorderBox {
-					ch += inH
-				}
+		if value, ok := length(cs.Height, 0); ok {
+			ch = value
+			if cs.BoxSizing != css.KeywordBorderBox {
+				ch += inH
 			}
 		}
 		cw = boxBound(cw, cs.MinWidth, cs.MaxWidth, w, inW, cs.BoxSizing == css.KeywordBorderBox)
@@ -778,7 +786,7 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 			}
 			it := flexItem{node: child, base: base, cross: ch, grow: safe(cs.FlexGrow), shrink: safe(cs.FlexShrink),
 				marginMain: margin.horizontal(), marginCross: margin.vertical(),
-				autoCross: !child.HasFixedH && (cs.Height.Unit == "%" || !isLength(cs.Height)),
+				autoCross: !child.HasFixedH && !isLength(cs.Height),
 				minCross:  cs.MinHeight, maxCross: cs.MaxHeight, inCross: inH, borderBox: cs.BoxSizing == css.KeywordBorderBox,
 				natural: measured.W, inMain: inW}
 			it.min, it.max = flexBounds(cs, true, w, inW)
@@ -937,6 +945,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	if err := validateStackRects(n, s); err != nil {
 		return nil, err
 	}
+	if c.autoH {
+		dropPercentHeights(&s)
+	}
 	availableW = safe(availableW)
 	availableH = safe(availableH)
 	margin := edges(s.Margin, availableW)
@@ -983,6 +994,8 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 			h += insetH
 		}
 	}
+	c.autoH = !explicitH || forcedH != nil && c.contentH && !n.HasFixedH && !isLength(s.Height)
+	c.contentH = false
 	if !explicitW {
 		w = outerW
 		if n.Kind == Image {
@@ -1148,7 +1161,9 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 			// by the resolved margin so the border box lands exactly at Rect.
 			w, h := safe(rect.W), safe(rect.H)
 			m := edges(style(ch).Margin, r.Content.W)
-			child, err = c.place(ch, coord(r.Content.X+rect.X-m.Left), coord(r.Content.Y+rect.Y-m.Top), r.Content.W, r.Content.H, &w, &h, depth+1)
+			item := c
+			item.contentH = anchored // takes its natural size
+			child, err = item.place(ch, coord(r.Content.X+rect.X-m.Left), coord(r.Content.Y+rect.Y-m.Top), r.Content.W, r.Content.H, &w, &h, depth+1)
 		} else {
 			child, err = c.place(ch, r.Content.X, y, r.Content.W, r.Content.H, nil, nil, depth+1)
 		}
@@ -1281,6 +1296,8 @@ type flexItem struct {
 	base, size, cross, grow, shrink, marginMain, marginCross float64 // sizes are border boxes
 	min, max                                                 float64
 	frozen                                                   bool
+	// definiteMain: no flexing changes the authored flex-basis.
+	definiteMain bool
 	// Stretch applies only to an auto cross size, within the item's cross bounds.
 	autoCross, borderBox bool
 	minCross, maxCross   css.Length
@@ -1489,6 +1506,12 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			continue
 		}
 		st := style(ch)
+		if c.autoH {
+			dropPercentHeights(&st)
+			if !row && st.FlexBasis.Unit == "%" {
+				st.FlexBasis = css.Length{Unit: "auto"}
+			}
+		}
 		m := edges(st.Margin, r.Content.W)
 		inW, inH := flexInsets(st, r.Content.W)
 		inMain, inCross := inW, inH
@@ -1496,6 +1519,7 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			inMain, inCross = inH, inW
 		}
 		it := flexItem{node: ch, grow: safe(st.FlexGrow), shrink: safe(st.FlexShrink)}
+		it.definiteMain = it.grow == 0 && it.shrink == 0 && isLength(st.FlexBasis)
 		if row {
 			it.marginMain = m.horizontal()
 			it.marginCross = m.vertical()
@@ -1625,7 +1649,8 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 				align = s.AlignItems
 			}
 			cross := it.cross
-			if align == css.KeywordStretch && it.autoCross {
+			stretched := align == css.KeywordStretch && it.autoCross
+			if stretched {
 				cross = boxBound(safe(lineCross-it.marginCross), it.minCross, it.maxCross, crossSize, it.inCross, it.borderBox)
 			}
 			offset := 0.0
@@ -1650,7 +1675,11 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 				w = &cross
 				h = &main
 			}
-			child, err := c.place(it.node, x, y, r.Content.W, r.Content.H, w, h, depth+1)
+			// As in CSS, the height of a stretched row item is definite, and that
+			// of a column item is when the column's is or its basis cannot flex.
+			item := c
+			item.contentH = row && !stretched || !row && c.autoH && !it.definiteMain
+			child, err := item.place(it.node, x, y, r.Content.W, r.Content.H, w, h, depth+1)
 			if err != nil {
 				return err
 			}

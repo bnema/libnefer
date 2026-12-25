@@ -112,6 +112,14 @@ func TestBlocksPercentHeightGoesIdle(t *testing.T) {
 	}
 }
 
+// Without a height to refer to, a percentage min-height is 0, not auto.
+func TestBlocksPercentMinHeightIsZero(t *testing.T) {
+	h := newBlockList(t, 100, []Block{{After: 1, Key: "a", Estimate: 10}}, map[string]float64{"a": 50})
+	h.blockStyle = "flex-basis:10px;min-height:50%"
+	h.settle()
+	assert.Equal(t, 10.0, h.node("a").Border.H)
+}
+
 func TestBlocksHidden(t *testing.T) {
 	h := newBlockList(t, 100, []Block{{After: 1, Key: "a", Estimate: 80}}, map[string]float64{"a": 50})
 	h.blockStyle = "display:none"
