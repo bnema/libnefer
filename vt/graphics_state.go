@@ -28,8 +28,9 @@ func (g *screenGraphicsState) snapshot() *graphics.Snapshot {
 	return g.scene.Snapshot()
 }
 
-// clearPlacements applies the ordinary full-screen erase policy without
-// discarding uploaded image mappings. The protocol session owns those
+// clearPlacements applies the full-screen erase policy (ED 2 and ED 3): the
+// placements visible on screen are removed, those entirely in scrollback stay,
+// and uploaded image data and mappings are kept. The protocol session owns those
 // mappings, so the operation goes through Kitty's delete-all-visible command
 // rather than mutating the scene directly.
 func (g *screenGraphicsState) clearPlacements() {

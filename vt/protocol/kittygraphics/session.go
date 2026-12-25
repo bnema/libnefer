@@ -345,7 +345,7 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 	for _, placement := range snapshot.Placements() {
 		aid := placement.AssetID()
 		hasAnyPlacement[aid] = true
-		if bottom, valid := placement.Destination().Bottom(); !valid || bottom > 0 {
+		if reachesScreen(placement) {
 			hasVisible[aid] = true
 		}
 	}
@@ -1038,14 +1038,20 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 		}
 		return s.success(c, id), &Mutation{Kind: MutationDeleteImage, ImageID: id, AssetID: asset}, nil
 	case DeleteAll:
+		// d=a: the placements visible on screen. Those in scrollback stay, and
+		// so does all image data.
 		if s.scene == nil {
 			return s.failure(c, responseID, ErrNoScene)
 		}
-		placementIDs := make([]placementKey, 0, len(s.placements))
-		for placementID := range s.placements {
-			placementIDs = append(placementIDs, placementID)
+		snapshot := s.scene.Snapshot()
+		keys := make([]placementKey, 0, len(s.placements))
+		for key, mapped := range s.placements {
+			if placement, ok := snapshot.Placement(mapped); ok && !reachesScreen(placement) {
+				continue
+			}
+			keys = append(keys, key)
 		}
-		if err := s.removePlacements(placementIDs); err != nil {
+		if err := s.removePlacements(keys); err != nil {
 			return s.failure(c, responseID, err)
 		}
 		return s.success(c, responseID), &Mutation{Kind: MutationDeletePlacements}, nil
@@ -1058,17 +1064,69 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 		if s.scene == nil {
 			return s.failure(c, responseID, ErrNoScene)
 		}
-		if err := s.scene.Clear(); err != nil {
+		kind, err := s.deleteScreenImages()
+		if err != nil {
 			return s.failure(c, responseID, err)
 		}
-		s.images = make(map[uint64]graphics.AssetID)
-		s.imageNumbers = make(map[uint64][]uint64)
-		s.placements = make(map[placementKey]graphics.PlacementID)
-		s.children = make(map[uint64]Child)
-		return s.success(c, responseID), &Mutation{Kind: MutationClear}, nil
+		return s.success(c, responseID), &Mutation{Kind: kind}, nil
 	default:
 		return s.failure(c, responseID, ErrUnsupported)
 	}
+}
+
+// reachesScreen reports whether a placement shows below the top edge of the
+// screen. Placement positions are relative to that edge, so one ending at or
+// above it is entirely in scrollback. Without a cell pixel size placements stay
+// at the origin and always reach the screen.
+func reachesScreen(placement graphics.PlacementView) bool {
+	bottom, valid := placement.Destination().Bottom()
+	return !valid || bottom > 0
+}
+
+// deleteScreenImages applies d=A in one scene generation: it removes the
+// placements which reach the screen, then the data and mappings of every image
+// left without a placement. It returns MutationClear when nothing is left.
+func (s *Session) deleteScreenImages() (MutationKind, error) {
+	snapshot := s.scene.Snapshot()
+	var operations []graphics.Operation
+	removed := make(map[graphics.PlacementID]bool)
+	kept := make(map[graphics.AssetID]bool)
+	for _, placement := range snapshot.Placements() {
+		if !reachesScreen(placement) {
+			kept[placement.AssetID()] = true
+			continue
+		}
+		removed[placement.ID()] = true
+		operations = append(operations, graphics.Operation{Kind: graphics.OperationRemovePlacement, PlacementID: placement.ID()})
+	}
+	for _, asset := range snapshot.Assets() {
+		if !kept[asset.ID()] {
+			operations = append(operations, graphics.Operation{Kind: graphics.OperationRemoveAsset, Asset: asset.ID()})
+		}
+	}
+	if err := s.scene.ApplyOperations(operations); err != nil {
+		return 0, err
+	}
+	for key, mapped := range s.placements {
+		if removed[mapped] {
+			delete(s.placements, key)
+		}
+	}
+	for imageID, asset := range s.images {
+		if !kept[asset] {
+			delete(s.images, imageID)
+		}
+	}
+	s.dropImageNumbers()
+	for childID, child := range s.children {
+		if !kept[child.AssetID] {
+			delete(s.children, childID)
+		}
+	}
+	if len(kept) == 0 {
+		return MutationClear, nil
+	}
+	return MutationDeletePlacements, nil
 }
 
 // deleteSelection finds the image a delete names: by the I key alone when

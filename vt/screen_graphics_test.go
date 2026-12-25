@@ -646,3 +646,71 @@ func TestScreenKittyAnswersRejectedKeys(t *testing.T) {
 
 	require.Equal(t, []string{"\x1b_Gi=1,I=2;EINVAL\x1b\\", "\x1b_Gi=3;EINVAL\x1b\\"}, responses)
 }
+
+// scrollbackGraphicsScreen returns a 10x4 screen with 10x10 pixel cells holding
+// one image per z value: 1 entirely in scrollback (ending exactly at the top
+// edge), 2 straddling the top edge and 3 on the screen.
+func scrollbackGraphicsScreen(t *testing.T) *Screen {
+	t.Helper()
+	screen := NewScreenWithHistory(10, 4, HistoryConfig{MaxRows: 100})
+	screen.SetGeometry(Geometry{Cols: 10, Rows: 4, PixelWidth: 100, PixelHeight: 40})
+	screen.Write([]byte("\x1b_Ga=t,i=1,f=32,s=1,v=1;AQIDBA\x1b\\"))
+	screen.Write([]byte("\x1b_Ga=p,i=1,p=1,c=1,r=1,z=1,C=1;\x1b\\\r\n"))
+	screen.Write([]byte("\x1b_Ga=p,i=1,p=2,c=1,r=2,z=2,C=1;\x1b\\"))
+	screen.Write([]byte("\x1b[4;1H\n\n")) // scroll two rows into history
+	screen.Write([]byte("\x1b_Ga=p,i=1,p=3,c=1,r=1,z=3,C=1;\x1b\\"))
+	require.Equal(t, map[int64]int64{1: -20, 2: -10, 3: 30}, placementTops(screen))
+	return screen
+}
+
+// placementTops maps each placement's z to its top pixel row.
+func placementTops(screen *Screen) map[int64]int64 {
+	tops := map[int64]int64{}
+	for _, placement := range screen.GraphicsSnapshot().Placements() {
+		tops[placement.Layer()] = placement.Destination().Y
+	}
+	return tops
+}
+
+func TestScreenEraseKeepsScrollbackImages(t *testing.T) {
+	for name, sequence := range map[string]string{
+		"delete default": "\x1b_Ga=d\x1b\\",
+		"delete d=a":     "\x1b_Ga=d,d=a\x1b\\",
+		"delete d=A":     "\x1b_Ga=d,d=A\x1b\\",
+		"ED 2":           "\x1b[2J",
+		"ED 3":           "\x1b[3J",
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := scrollbackGraphicsScreen(t)
+			screen.Write([]byte(sequence))
+			require.Equal(t, map[int64]int64{1: -20}, placementTops(screen))
+			require.Equal(t, uint64(1), screen.GraphicsSnapshot().Usage().Assets)
+			// The image number still resolves for a later put.
+			screen.Write(screenKittyPutAPC(1))
+			require.Equal(t, uint64(2), screen.GraphicsSnapshot().Usage().Placements)
+		})
+	}
+}
+
+func TestScreenEraseOnAlternateScreenKeepsPrimaryImages(t *testing.T) {
+	for _, sequence := range []string{"\x1b_Ga=d,d=A\x1b\\", "\x1b[2J"} {
+		screen := scrollbackGraphicsScreen(t)
+		screen.Write([]byte("\x1b[?1049h\x1b[H"))
+		screen.Write(screenKittyImageAPC("T"))
+		screen.Write([]byte(sequence))
+		require.Zero(t, screen.GraphicsSnapshot().Usage().Placements, "%q", sequence)
+		screen.Write([]byte("\x1b[?1049l"))
+		require.Equal(t, map[int64]int64{1: -20, 2: -10, 3: 30}, placementTops(screen), "%q", sequence)
+	}
+}
+
+// Without a pixel size every placement sits at the origin, even after scrolling.
+func TestScreenEraseWithoutPixelGeometryDeletesPlacements(t *testing.T) {
+	for _, sequence := range []string{"\x1b_Ga=d\x1b\\", "\x1b_Ga=d,d=A\x1b\\", "\x1b[2J"} {
+		screen := NewScreenWithHistory(10, 4, HistoryConfig{MaxRows: 100})
+		screen.Write(screenKittyImageAPC("T"))
+		screen.Write([]byte("\x1b[4;1H\n\n\n\n\n"))
+		screen.Write([]byte(sequence))
+		require.Zero(t, screen.GraphicsSnapshot().Usage().Placements, "%q", sequence)
+	}
+}

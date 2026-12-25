@@ -3,6 +3,7 @@ package kittygraphics
 import (
 	"encoding/base64"
 	"errors"
+	"slices"
 	"testing"
 
 	"bnema.dev/libnefer/vt/graphics"
@@ -360,5 +361,63 @@ func TestRejectedKeysAreAnswered(t *testing.T) {
 		if err == nil || got != tt.want || scene.Usage() != (graphics.Usage{}) {
 			t.Errorf("%s: response = %q, %v; want %q", tt.header, got, err, tt.want)
 		}
+	}
+}
+
+// d=a and d=A select the placements reaching below the top edge. d=A also frees
+// the data no remaining placement uses, and only that.
+func TestDeleteAllKeepsPlacementsAboveScreen(t *testing.T) {
+	for _, header := range []string{"a=d", "a=d,d=a", "a=d,d=A"} {
+		t.Run(header, func(t *testing.T) {
+			scene := graphics.NewScene(graphics.Limits{})
+			s := NewSession(scene)
+			// 1: shared by a placement above and one on screen.
+			// 2: on screen only. 3: above only. 4: never placed.
+			for _, image := range []string{"i=1", "i=2", "i=3", "i=4"} {
+				mustSend(t, s, "a=t,f=32,s=1,v=1,"+image, rgba(1))
+			}
+			mustSend(t, s, "a=p,i=1,p=1,z=1", "")
+			mustSend(t, s, "a=p,i=3,p=1,z=3", "")
+			// Move what exists so far just above the top edge.
+			for _, placement := range scene.Snapshot().Placements() {
+				destination := placement.Destination()
+				destination.Y = -destination.Height
+				if err := scene.MovePlacement(placement.ID(), destination); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mustSend(t, s, "a=p,i=1,p=2,z=12", "")
+			mustSend(t, s, "a=p,i=2,p=1,z=2", "")
+
+			result, err := s.Feed(apc(header, ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Mutations) != 1 || result.Mutations[0].Kind != MutationDeletePlacements {
+				t.Fatalf("mutations = %+v", result.Mutations)
+			}
+			var layers []int64
+			for _, placement := range scene.Snapshot().Placements() {
+				layers = append(layers, placement.Layer())
+			}
+			if !slices.Equal(layers, []int64{1, 3}) {
+				t.Fatalf("remaining placements = %v", layers)
+			}
+			freed := header == "a=d,d=A"
+			want := uint64(4)
+			if freed {
+				want = 2
+			}
+			if got := scene.Snapshot().Usage().Assets; got != want {
+				t.Fatalf("assets = %d, want %d", got, want)
+			}
+			for _, image := range []string{"i=1", "i=2", "i=3", "i=4"} {
+				_, err := send(s, "a=p,p=9,"+image, "")
+				gone := freed && (image == "i=2" || image == "i=4")
+				if gone != errors.Is(err, ErrImageNotFound) || !gone && err != nil {
+					t.Errorf("put %s: error = %v, freed = %v", image, err, gone)
+				}
+			}
+		})
 	}
 }
