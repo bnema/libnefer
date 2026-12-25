@@ -397,18 +397,59 @@ func TestPrepareCellsLargeTextBesideFullGrid(t *testing.T) {
 	}
 }
 
-// Text that does not fit in the atlas by itself still fails, with a grid too.
-func TestPrepareCellsKeepsTextAtlasErrors(t *testing.T) {
-	p, err := NewPreparer(64, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+// Text that does not fit in the atlas by itself loses some glyphs, not the
+// frame, with a grid too, and later text is complete.
+func TestPrepareTextLargerThanAtlas(t *testing.T) {
 	e := cjkEngine(t)
-	line, _ := textCommand(t, e, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 30)
+	line, n := textCommand(t, e, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 30)
+	small, m := textCommand(t, e, "AB", 14)
 	grid := cjkCommand(e, cjkGrid(10, 4, 0x4e00), "grid", 800, 600)
-	for _, commands := range [][]layout.Command{{line}, {grid, line}} {
-		if _, err := p.Prepare(commands, 1, 8000, 8000); err == nil {
-			t.Fatal("text larger than the atlas was accepted")
+	for name, commands := range map[string][]layout.Command{"text": {line}, "grid first": {grid, line}, "text first": {line, grid}} {
+		t.Run(name, func(t *testing.T) {
+			p, err := NewPreparer(64, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				frame, err := p.Prepare(commands, 1, 8000, 8000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				drawn := 0
+				for _, q := range frame.Quads {
+					if q.Op == "glyph" {
+						drawn++
+					}
+				}
+				if drawn == 0 || drawn >= n {
+					t.Fatalf("%d of %d glyphs", drawn, n)
+				}
+			}
+			preparedText(t, p, 1, m, 1, small, grid)
+		})
+	}
+}
+
+// A glyph larger than an atlas page, or than what can be drawn, is left out of
+// the frame and is not drawn again in each one.
+func TestPrepareHugeText(t *testing.T) {
+	e := cjkEngine(t)
+	small, n := textCommand(t, e, "Hi", 20)
+	for _, tt := range []struct{ size, scale float64 }{{1500, 1}, {4000, 1}, {3000, 2}} {
+		p, err := NewPreparer(1024, 4)
+		if err != nil {
+			t.Fatal(err)
 		}
+		huge, _ := textCommand(t, e, "Hi", tt.size)
+		grid := cellCommand(cellFont(t), &layout.CellGrid{Cols: 2, Rows: 1, Cells: []layout.Cell{{Rune: 'x', Fg: cellWhite}, {Rune: 0x253c, Fg: cellWhite}}})[0]
+		grid.Cells.Size = tt.size
+		preparedText(t, p, tt.scale, n, 1, small, huge, grid)
+		if !raceEnabled {
+			grid.Cells.Size = 16
+			if got := testing.AllocsPerRun(5, func() { preparedText(t, p, tt.scale, n, 1, small, huge) }); got > 40 {
+				t.Errorf("size %v: %v allocations a frame", tt.size, got)
+			}
+		}
+		preparedText(t, p, tt.scale, n, 1, small)
 	}
 }

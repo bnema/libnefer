@@ -837,7 +837,7 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 // TextRequest is the shaping request of a Text node styled st: what layout
 // measures it with.
 func TextRequest(st *css.Style) text.Request {
-	req := text.Request{Families: st.FontFamily, Weight: float32(st.FontWeight), Italic: st.FontStyle == css.KeywordItalic || st.FontStyle == css.KeywordOblique, Size: safe(st.FontSize.Value), LetterSpacing: coordValue(st.LetterSpacing, 0)}
+	req := text.Request{Families: st.FontFamily, Weight: float32(st.FontWeight), Italic: st.FontStyle == css.KeywordItalic || st.FontStyle == css.KeywordOblique, Size: min(safe(st.FontSize.Value), text.MaxSize), LetterSpacing: coordValue(st.LetterSpacing, 0)}
 	if req.Size == 0 {
 		req.Size = 16
 	}

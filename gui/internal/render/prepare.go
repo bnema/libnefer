@@ -52,6 +52,8 @@ type Frame struct {
 type Preparer struct {
 	Atlas *text.Atlas
 	text  layout.TextLook // of text outside cell grids
+	// overflow is set while a frame is prepared again with an empty atlas.
+	overflow bool
 	// owed is true while the latest issued uploads have not been submitted.
 	owed   bool
 	issued []text.Upload
@@ -127,16 +129,30 @@ func inReach(x, y, reach, advance float64, clip layout.Rect) bool {
 	return !(y+reach <= clip.Y || y-reach >= clip.Y+clip.H || x+reach+advance <= clip.X || x-reach >= clip.X+clip.W)
 }
 
-// textGlyph returns the atlas placement of a glyph of ordinary text.
+// drawable returns mask, or an empty one, which the atlas remembers, when the
+// glyph has no usable outline or is larger than a page: a font or a size must not
+// make a whole frame fail.
+func (p *Preparer) drawable(mask text.Mask, err error) text.Mask {
+	if err != nil || p.tooLarge(mask.Alpha.Rect.Dx(), mask.Alpha.Rect.Dy()) {
+		return text.Mask{Alpha: image.NewAlpha(image.Rectangle{})}
+	}
+	return mask
+}
+
+// tooLarge reports whether a page has no room for a mask with its padding.
+func (p *Preparer) tooLarge(w, h int) bool { return max(w, h)+2 > p.Atlas.Size }
+
+// textGlyph returns the atlas placement of a glyph of ordinary text. In a frame
+// that overflows an empty atlas, glyphs without room are left out.
 func (p *Preparer) textGlyph(face *text.Face, key text.Key) (text.Placement, error) {
 	if place, ok := p.Atlas.Lookup(key); ok {
 		return place, nil
 	}
-	mask, err := text.Rasterize(face, key)
-	if err != nil {
-		return text.Placement{}, err
+	place, err := p.Atlas.Insert(key, p.drawable(text.Rasterize(face, key)))
+	if p.overflow && errors.Is(err, text.ErrAtlasFull) {
+		return text.Placement{Page: -1}, nil
 	}
-	return p.Atlas.Insert(key, mask)
+	return place, err
 }
 
 // reserveText puts every visible text glyph of commands in the atlas and marks
@@ -155,7 +171,7 @@ func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip la
 			}
 		case "text", "preedit-text":
 			for _, run := range cmd.Runs {
-				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
+				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 || run.Size*scale > text.MaxSize {
 					continue
 				}
 				reach := glyphReach * run.Size * scale
@@ -227,9 +243,11 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 		// Glyphs cached over every page can leave no room for new ones, for
 		// example after a grid filled the atlas: start the frame over with an
 		// empty one. Its pages still exist, so text takes its room before any
-		// grid does. Text that does not fit by itself still fails.
+		// grid does. Text that does not fit by itself loses some glyphs.
 		p.Atlas.Clear()
+		p.overflow = true
 		frame, err = p.prepare(quads, commands, scale, width, height)
+		p.overflow = false
 	}
 	return frame, err
 }
@@ -282,6 +300,9 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 			for _, run := range cmd.Runs {
 				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
 					return Frame{}, fmt.Errorf("render: missing or mismatched face for %q", cmd.ID)
+				}
+				if run.Size*scale > text.MaxSize {
+					continue
 				}
 				reach := glyphReach * run.Size * scale
 				for _, glyph := range run.Glyphs {

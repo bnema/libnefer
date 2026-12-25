@@ -32,6 +32,9 @@ func (p *Preparer) boxGlyph(r rune, m text.CellMetrics, line int) (place text.Pl
 	if p.cellFull {
 		return text.Placement{Page: -1}, true
 	}
+	if p.tooLarge(m.Width, m.Height) {
+		return text.Placement{Page: -1}, false
+	}
 	p.cellRasters++
 	b := boxCanvas{image.NewAlpha(image.Rect(0, 0, m.Width, m.Height)), m.Width, m.Height, line}
 	b.draw(r)

@@ -244,7 +244,7 @@ func (e *Engine) shape(text []rune, r Request, direction di.Direction, levels []
 	if e == nil || e.catalog == nil || len(e.catalog.Faces) == 0 {
 		return nil, nil, errors.New("no font catalog")
 	}
-	if r.Size <= 0 || math.IsNaN(r.Size) || math.IsInf(r.Size, 0) || r.Size > 4096 {
+	if r.Size <= 0 || math.IsNaN(r.Size) || math.IsInf(r.Size, 0) || r.Size > MaxSize {
 		return nil, nil, errors.New("invalid font size")
 	}
 	choices := e.catalog.candidates(r)

@@ -56,8 +56,12 @@ func variationHash(v []font.Variation) [32]byte {
 	}
 	return sha256.Sum256(b)
 }
+
+// MaxSize is the largest font size, in physical pixels, that text has.
+const MaxSize = 4096
+
 func GlyphKey(face *Face, id font.GID, physicalSize, originX float64, variations []font.Variation) (Key, error) {
-	if face == nil || !sameVariations(variations, face.Variations) || physicalSize <= 0 || physicalSize > 4096 || math.IsNaN(physicalSize) || math.IsInf(physicalSize, 0) || math.IsNaN(originX) || math.IsInf(originX, 0) {
+	if face == nil || !sameVariations(variations, face.Variations) || physicalSize <= 0 || physicalSize > MaxSize || math.IsNaN(physicalSize) || math.IsInf(physicalSize, 0) || math.IsNaN(originX) || math.IsInf(originX, 0) {
 		return Key{}, errors.New("invalid glyph key")
 	}
 	frac := originX - math.Floor(originX)
@@ -75,7 +79,7 @@ func sameVariations(a, b []font.Variation) bool {
 // Rasterize uses sfnt for static faces and go-text outlines for variable faces.
 // Only Key.Hint hints glyphs, vertically. Masks have one pixel of transparent padding for filtering.
 func Rasterize(face *Face, key Key) (Mask, error) {
-	if face == nil || key.FaceID != face.ID || key.Size <= 0 || key.Size > 4096*64 || key.Phase > 3 {
+	if face == nil || key.FaceID != face.ID || key.Size <= 0 || key.Size > MaxSize*64 || key.Phase > 3 {
 		return Mask{}, errors.New("invalid raster request")
 	}
 	if face.variationHash() != key.Variations {

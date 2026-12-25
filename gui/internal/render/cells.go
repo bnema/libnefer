@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"image"
 	"image/color"
 	"math"
 	"math/bits"
@@ -124,10 +123,7 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	cache.tried = room
 	for y := range cache.rows {
 		if row := &cache.rows[y]; !row.valid || row.missing && retry {
-			complete, err := p.cellRow(row, cache.cells[y*g.Cols:(y+1)*g.Cols], origin.Y+float64(y*m.Height), &place, m, line)
-			if err != nil {
-				return nil, err
-			}
+			complete := p.cellRow(row, cache.cells[y*g.Cols:(y+1)*g.Cols], origin.Y+float64(y*m.Height), &place, m, line)
 			row.valid, row.missing = true, !complete
 		}
 	}
@@ -156,12 +152,12 @@ func (p *Preparer) dropGrids() {
 
 // cellRow builds the quads of one row. complete is false when the atlas had no
 // room for a glyph, which a later frame may find.
-func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cellPlace, m text.CellMetrics, line float64) (complete bool, err error) {
+func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cellPlace, m text.CellMetrics, line float64) (complete bool) {
 	complete = true
 	out.back, out.front, out.pages = out.back[:0], out.front[:0], 0
 	w, h := float64(m.Width), float64(m.Height)
 	if top >= at.clip.Y+at.clip.H || top+h <= at.clip.Y {
-		return complete, nil
+		return complete
 	}
 	for x := 0; x < len(row); {
 		bg, start := row[x].Bg, x
@@ -188,8 +184,8 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 		var full bool
 		if isBox(cell.Rune) {
 			place, full = p.boxGlyph(cell.Rune, m, int(line))
-		} else if place, full, err = p.cellGlyph(at.font, cell, at.size, at.text.Hint); err != nil {
-			return false, err
+		} else {
+			place, full = p.cellGlyph(at.font, cell, at.size, at.text.Hint)
 		}
 		complete = complete && !full
 		if place.Page < 0 || place.Rect.Empty() {
@@ -205,7 +201,7 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 			out.front = append(out.front, glyph)
 		}
 	}
-	return complete, nil
+	return complete
 }
 
 // blend is what the shader needs to blend the character of cell in linear light:
@@ -297,8 +293,8 @@ func (p *Preparer) cellLookup(key text.Key) (text.Placement, bool) {
 	return place, true
 }
 
-// cellInsert adds the mask of a cell character to the atlas. One that does not
-// fit is left out; full reports that it could fit later.
+// cellInsert adds the mask of a cell character, which fits a page, to the atlas.
+// full reports that it had no room there, which a later frame may find.
 func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placement, full bool) {
 	allowed := p.cellPages
 	if bits.OnesCount64(allowed) < p.cellPageLimit() {
@@ -306,10 +302,8 @@ func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placemen
 	}
 	place, err := p.Atlas.InsertIn(key, mask, allowed)
 	if err != nil {
-		size := mask.Alpha.Rect.Size()
-		full = max(size.X, size.Y)+2 <= p.Atlas.Size // with padding
-		p.cellFull = p.cellFull || full
-		return text.Placement{Page: -1}, full
+		p.cellFull = true
+		return text.Placement{Page: -1}, true
 	}
 	if place.Page >= 0 {
 		p.claimPages(1 << place.Page)
@@ -320,29 +314,24 @@ func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placemen
 // cellGlyph returns the atlas placement of a cell's character. A character no
 // font can draw, or that does not fit in the atlas, is left out: program output
 // must not make a whole frame fail. full is as for cellInsert.
-func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64, hint bool) (place text.Placement, full bool, err error) {
+func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64, hint bool) (place text.Placement, full bool) {
 	g := f.Glyph(cell.Rune, cell.Attrs&layout.CellBold != 0, cell.Attrs&layout.CellItalic != 0)
-	if g.Face == nil {
-		return text.Placement{Page: -1}, false, nil
+	if g.Face == nil || size > text.MaxSize {
+		return text.Placement{Page: -1}, false
 	}
 	key, err := text.GlyphKey(g.Face, g.ID, size, 0, g.Face.Variations)
 	if err != nil {
-		return text.Placement{}, false, err
+		return text.Placement{Page: -1}, false
 	}
 	key.Hint = hint && text.Hintable(cell.Rune)
 	if place, ok := p.cellLookup(key); ok {
-		return place, false, nil
+		return place, false
 	}
 	if p.cellFull {
-		return text.Placement{Page: -1}, true, nil
+		return text.Placement{Page: -1}, true
 	}
 	p.cellRasters++
-	mask, err := text.Rasterize(g.Face, key)
-	if err != nil {
-		mask = text.Mask{Alpha: image.NewAlpha(image.Rectangle{})}
-	}
-	place, full = p.cellInsert(key, mask)
-	return place, full, nil
+	return p.cellInsert(key, p.drawable(text.Rasterize(g.Face, key)))
 }
 
 func cellColor(c color.NRGBA) css.Color {
