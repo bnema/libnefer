@@ -180,6 +180,13 @@ func (f *Frame) Root(options ...ContainerOption) Node {
 	f.deliver(root)
 	return n
 }
+
+// restyled reports that the committed frame had other styles: what it measured
+// no longer holds.
+func (f *Frame) restyled() bool {
+	return f.owner != nil && f.owner.committedStyles != nil && f.owner.committedStyles != f.styles
+}
+
 func (f *Frame) compute(e *element) {
 	if e.tooltip != "" {
 		f.hasTooltip = true

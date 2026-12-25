@@ -35,4 +35,5 @@ func (t *headlessTarget) Draw(_ []layout.Command, _ float64, out *session.Output
 func (*headlessTarget) Released(uint64) error       { return nil }
 func (*headlessTarget) Waiting() bool               { return false }
 func (*headlessTarget) SetTextLook(layout.TextLook) {}
+func (*headlessTarget) DropGlyphs()                 {}
 func (*headlessTarget) Close() error                { return nil }

@@ -302,7 +302,10 @@ func (t *Target) Draw(display []layout.Command, scale float64, out *Output) (boo
 }
 
 // SetTextLook changes the look of text outside cell grids from the next Draw on.
-func (t *Target) SetTextLook(look layout.TextLook) { t.Preparer.Text = look }
+func (t *Target) SetTextLook(look layout.TextLook) { t.Preparer.SetText(look) }
+
+// DropGlyphs empties the glyph atlas; the next Draw fills it again.
+func (t *Target) DropGlyphs() { t.Preparer.Atlas.Clear() }
 
 // Waiting reports that the last Draw found a frame blocked only on GPU
 // progress (an image still being drawn, or a release wait not yet installed),

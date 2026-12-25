@@ -41,7 +41,10 @@ func (a CellArea) At(x, y float64) (col, row int) {
 }
 
 // Cells shows a grid of characters, such as a terminal screen. The font comes
-// from font-family and font-size; weight, slant and colors come from each cell.
+// from font-family and font-size, and line-height sets the height of the cells.
+// Slant and colors come from each cell; font-weight is that of cells without
+// CellBold, CellGrid.BoldWeight that of the others. font-weight and line-height
+// inherit, so those of an ancestor apply too.
 // Characters are drawn one per cell, without ligatures or shaping, and cells
 // have whole physical-pixel dimensions, so their logical size depends on the
 // scale.
@@ -62,7 +65,8 @@ func (n Node) Cells(grid *CellGrid, options ...ContainerOption) CellArea {
 	r.mu.Lock()
 	scale := r.scale
 	r.mu.Unlock()
-	m := r.textEngine.CellFont(e.computed.Style.FontFamily).Metrics(cellFontSize(e) * scale)
+	paint := r.cellPaint(e)
+	m := paint.Metrics(scale)
 	area := cellArea(m, scale, r.viewIndex.find(n.frame.layout.Tree, idKey(e.identity)))
 	n.frame.cells = append(n.frame.cells, cellRef{element: e, metrics: m, scale: scale, area: area})
 	return area
@@ -113,8 +117,23 @@ func (r *runtime) cellCommands(dst []layout.Command, e *element, n *layout.Resul
 		return dst
 	}
 	s := e.computed.Style
+	paint := r.cellPaint(e)
 	return append(dst, layout.Command{
 		Op: "cells", ID: n.ID, Rect: n.Content, Opacity: math.Min(1, math.Max(0, s.Opacity)),
-		Cells: &layout.CellPaint{Grid: e.grid, Font: r.textEngine.CellFont(s.FontFamily), Size: cellFontSize(e)},
+		Cells: &paint,
 	})
+}
+
+// cellPaint applies the CSS of e to its grid.
+func (r *runtime) cellPaint(e *element) layout.CellPaint {
+	s := e.computed.Style
+	bold := 700
+	if e.grid != nil && e.grid.BoldWeight > 0 {
+		bold = min(e.grid.BoldWeight, 1000)
+	}
+	req := layout.TextRequest(s)
+	return layout.CellPaint{
+		Grid: e.grid, Font: r.textEngine.CellFont(s.FontFamily, float32(s.FontWeight), float32(bold)), Size: cellFontSize(e),
+		LineHeight: req.LineHeight, SetLineHeight: req.SetLineHeight,
+	}
 }

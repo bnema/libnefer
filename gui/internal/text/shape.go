@@ -22,6 +22,8 @@ type Glyph struct {
 	// rune of the glyph's cluster. It is not a UTF-8 byte offset.
 	Cluster int
 	Missing bool
+	// Hintable tells whether Key.Hint suits the first character of the cluster.
+	Hintable bool
 }
 
 // Run is a shaped span with one face, direction and embedding level.
@@ -99,6 +101,16 @@ func (s *measureScratch) iterate(outs []shaping.Output) shaping.RunIterator {
 }
 
 func NewEngine(c *Catalog) *Engine { return &Engine{catalog: c} }
+
+// Reset drops everything kept for the fonts in use, for when they change: the
+// measurements, the cell fonts, and the files of the faces that were not used
+// since the last Reset. Faces of earlier layouts stay valid.
+func (e *Engine) Reset() {
+	e.cache = measureCache{}
+	e.cells = nil
+	e.scratch = measureScratch{}
+	e.catalog.releaseUnused()
+}
 
 type constantFace struct{ face *font.Face }
 
@@ -447,7 +459,7 @@ func (e *Engine) measure(s string, r Request, width float64) (Layout, error) {
 			cursor := 0.0
 			first := len(glyphs)
 			for _, g := range o.Glyphs {
-				glyphs = append(glyphs, Glyph{ID: g.GlyphID, X: run.X + cursor + float64(g.XOffset)/64, Y: run.Y - float64(g.YOffset)/64, Advance: float64(g.Advance) / 64, Cluster: g.TextIndex(), Missing: g.GlyphID == 0})
+				glyphs = append(glyphs, Glyph{ID: g.GlyphID, X: run.X + cursor + float64(g.XOffset)/64, Y: run.Y - float64(g.YOffset)/64, Advance: float64(g.Advance) / 64, Cluster: g.TextIndex(), Missing: g.GlyphID == 0, Hintable: Hintable(text[g.TextIndex()])})
 				cursor += float64(g.Advance) / 64
 			}
 			if len(glyphs) > first {

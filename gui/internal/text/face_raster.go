@@ -20,6 +20,7 @@ func (f *Face) rasterReady() bool {
 	if f == nil || f.bad {
 		return false
 	}
+	f.used = true
 	if f.Raster != nil || f.Shape != nil {
 		return true
 	}
@@ -34,7 +35,7 @@ func (f *Face) rasterReady() bool {
 	if raster == nil {
 		return f.ready()
 	}
-	f.Raster = raster
+	f.Raster, f.drawn = raster, raster
 	return true
 }
 

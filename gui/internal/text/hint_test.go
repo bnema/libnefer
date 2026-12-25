@@ -18,7 +18,7 @@ func hintFaces(t *testing.T) map[string]*Face {
 	}
 	faces := make(map[string]*Face)
 	for _, family := range []string{"Noto Sans", "Adwaita Sans"} {
-		g := NewEngine(catalog).CellFont([]string{family}).Glyph('x', false, false)
+		g := NewEngine(catalog).CellFont([]string{family}, 400, 700).Glyph('x', false, false)
 		if g.Face == nil || g.Face.Family != family {
 			t.Fatalf("no face for %s: %+v", family, g.Face)
 		}

@@ -5,12 +5,27 @@ import (
 	"slices"
 
 	"github.com/go-text/typesetting/font"
+	ot "github.com/go-text/typesetting/font/opentype"
 	"golang.org/x/image/font/sfnt"
 )
 
 // CellMetrics are the dimensions of a grid cell in whole physical pixels, so
 // every cell of a grid starts on a pixel and glyph masks are shared.
-type CellMetrics struct{ Width, Height, Baseline int }
+type CellMetrics struct {
+	Width, Height, Baseline int
+	// Above is the part of Height a line height added above the text; negative
+	// when it took some away.
+	Above int
+}
+
+// WithHeight returns m with cells of h pixels, 1 to 8192, the text centered in
+// them.
+func (m CellMetrics) WithHeight(h float64) CellMetrics {
+	height := int(math.Round(max(1, min(h, 8192))))
+	above := int(math.Floor(float64(height-m.Height) / 2))
+	m.Height, m.Baseline, m.Above = height, m.Baseline+above, m.Above+above
+	return m
+}
 
 // CellGlyph is the glyph of one character; a nil Face means no font has it.
 type CellGlyph struct {
@@ -26,9 +41,16 @@ type CellFont struct {
 	ascii    [4][128]CellGlyph
 	asciiSet [4][128]bool
 	glyphs   map[cellRune]CellGlyph
+	varied   map[variedFace]*Face
 	buf      sfnt.Buffer
 	size     float64 // of metrics
 	metrics  CellMetrics
+}
+
+// variedFace is a variable face at a weight.
+type variedFace struct {
+	face   *Face
+	weight float32
 }
 
 type cellRune struct {
@@ -52,19 +74,20 @@ func cellStyle(bold, italic bool) uint8 {
 	return s
 }
 
-// CellFont returns the cell font of families, cached by the engine.
-func (e *Engine) CellFont(families []string) *CellFont {
+// CellFont returns the cell font of families with the weights of normal and bold
+// characters, cached by the engine.
+func (e *Engine) CellFont(families []string, weight, bold float32) *CellFont {
 	for _, c := range e.cells {
-		if slices.Equal(c.requests[0].Families, families) {
+		if c.requests[0].Weight == weight && c.requests[1].Weight == bold && slices.Equal(c.requests[0].Families, families) {
 			return c
 		}
 	}
-	c := &CellFont{catalog: e.catalog, glyphs: make(map[cellRune]CellGlyph)}
+	c := &CellFont{catalog: e.catalog, glyphs: make(map[cellRune]CellGlyph), varied: make(map[variedFace]*Face)}
 	families = slices.Clone(families)
 	for style := range c.requests {
-		r := Request{Families: families, Weight: 400, Italic: style&2 != 0}
+		r := Request{Families: families, Weight: weight, Italic: style&2 != 0}
 		if style&1 != 0 {
-			r.Weight = 700
+			r.Weight = bold
 		}
 		c.requests[style] = r
 	}
@@ -82,6 +105,7 @@ func (c *CellFont) Metrics(size float64) CellMetrics {
 	}
 	width, ascent, height := size*0.6, size*0.8, size*1.2
 	if f := c.primary(); f != nil {
+		f = c.vary(f, c.requests[0].Weight)
 		if w, a, h, ok := f.lineMetrics(&c.buf, size); ok && h > 0 {
 			width, ascent, height = w, a, h
 		}
@@ -131,22 +155,41 @@ func (c *CellFont) Glyph(r rune, bold, italic bool) CellGlyph {
 func (c *CellFont) find(r rune, style uint8) CellGlyph {
 	req := c.requests[style]
 	for _, f := range c.catalog.candidates(req) {
-		if g, ok := c.glyph(f, r); ok {
+		if g, ok := c.glyph(f, r, req.Weight); ok {
 			return g
 		}
 	}
 	for _, f := range c.catalog.fallbackWindow([]rune{r}, req) {
-		if g, ok := c.glyph(f, r); ok {
+		if g, ok := c.glyph(f, r, req.Weight); ok {
 			return g
 		}
 	}
 	return CellGlyph{}
 }
 
-func (c *CellFont) glyph(f *Face, r rune) (CellGlyph, bool) {
+func (c *CellFont) glyph(f *Face, r rune, weight float32) (CellGlyph, bool) {
 	if !f.rasterReady() {
 		return CellGlyph{}, false
 	}
 	id, ok := f.glyphIndex(&c.buf, r)
-	return CellGlyph{Face: f, ID: id}, ok
+	if !ok {
+		return CellGlyph{}, false
+	}
+	return CellGlyph{Face: c.vary(f, weight), ID: id}, true
+}
+
+// vary returns f at a weight when it is variable, else f: the weight of a static
+// face is the one candidates chose. An axis the font lacks is ignored and a
+// weight outside its range clamped.
+func (c *CellFont) vary(f *Face, weight float32) *Face {
+	if !f.Variable {
+		return f
+	}
+	key := variedFace{f, weight}
+	v := c.varied[key]
+	if v == nil {
+		v = f.WithVariations([]font.Variation{{Tag: ot.MustNewTag("wght"), Value: weight}})
+		c.varied[key] = v
+	}
+	return v
 }

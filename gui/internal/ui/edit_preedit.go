@@ -35,7 +35,7 @@ func shapeAt(engine *text.Engine, st *css.Style, s string, x, y, wrap, box float
 		for _, run := range line.Runs {
 			rr := layout.Run{Start: run.Start, End: run.End, X: lx + run.X, Y: y + run.Y, Advance: run.Advance, Face: run.Face, FaceID: run.Face.ID, Size: req.Size}
 			for _, g := range run.Glyphs {
-				rr.Glyphs = append(rr.Glyphs, layout.Glyph{ID: uint32(g.ID), X: lx + g.X, Y: y + g.Y, Advance: g.Advance, Cluster: g.Cluster})
+				rr.Glyphs = append(rr.Glyphs, layout.Glyph{ID: uint32(g.ID), X: lx + g.X, Y: y + g.Y, Advance: g.Advance, Cluster: g.Cluster, Hintable: g.Hintable})
 			}
 			runs = append(runs, rr)
 		}

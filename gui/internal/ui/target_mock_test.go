@@ -162,6 +162,39 @@ func (_c *mocktarget_Draw_Call) RunAndReturn(run func(display []layout.Command, 
 	return _c
 }
 
+// DropGlyphs provides a mock function for the type mocktarget
+func (_mock *mocktarget) DropGlyphs() {
+	_mock.Called()
+	return
+}
+
+// mocktarget_DropGlyphs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DropGlyphs'
+type mocktarget_DropGlyphs_Call struct {
+	*mock.Call
+}
+
+// DropGlyphs is a helper method to define mock.On call
+func (_e *mocktarget_Expecter) DropGlyphs() *mocktarget_DropGlyphs_Call {
+	return &mocktarget_DropGlyphs_Call{Call: _e.mock.On("DropGlyphs")}
+}
+
+func (_c *mocktarget_DropGlyphs_Call) Run(run func()) *mocktarget_DropGlyphs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *mocktarget_DropGlyphs_Call) Return() *mocktarget_DropGlyphs_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *mocktarget_DropGlyphs_Call) RunAndReturn(run func()) *mocktarget_DropGlyphs_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Released provides a mock function for the type mocktarget
 func (_mock *mocktarget) Released(buffer uint64) error {
 	ret := _mock.Called(buffer)

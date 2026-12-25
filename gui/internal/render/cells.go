@@ -78,11 +78,8 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	if clip.W == 0 || clip.H == 0 || g.Cols == 0 || g.Rows == 0 {
 		return quads, nil
 	}
-	m := c.Font.Metrics(size)
-	look := g.Text
-	if look.Thickness = min(look.Thickness, 2); !(look.Thickness > 0) {
-		look.Thickness = 0
-	}
+	m := c.Metrics(scale)
+	look := clampLook(g.Text)
 	place := cellPlace{g.Cols, g.Rows, c.Font, size, m, alpha, origin, clip, look}
 	key := cellKey{id: id, grid: g}
 	cache := p.grids[key]
@@ -179,10 +176,10 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 		cell := &row[x]
 		left := at.origin.X + float64(x)*w
 		if cell.Attrs&layout.CellUnderline != 0 {
-			out.front = at.rect(out.front, left, top+math.Min(h-line, float64(m.Baseline)+line), w, line, cell.Fg)
+			out.front = at.rect(out.front, left, top+max(0, min(h-line, float64(m.Baseline)+line)), w, line, cell.Fg)
 		}
 		if cell.Attrs&layout.CellStrikethrough != 0 {
-			out.front = at.rect(out.front, left, top+math.Round(float64(m.Baseline)*0.68), w, line, cell.Fg)
+			out.front = at.rect(out.front, left, top+max(0, min(h-line, float64(m.Above)+math.Round(float64(m.Baseline-m.Above)*0.68))), w, line, cell.Fg)
 		}
 		if cell.Rune <= ' ' {
 			continue
@@ -225,15 +222,17 @@ func (at *cellPlace) blend(cell *layout.Cell) [4]float32 {
 // linear maps an sRGB byte to linear light.
 var linear = func() (t [256]float32) {
 	for i := range t {
-		v := float64(i) / 255
-		if v <= 0.04045 {
-			t[i] = float32(v / 12.92)
-		} else {
-			t[i] = float32(math.Pow((v+0.055)/1.055, 2.4))
-		}
+		t[i] = float32(toLinear(float64(i) / 255))
 	}
 	return t
 }()
+
+func toLinear(v float64) float64 {
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return math.Pow((v+0.055)/1.055, 2.4)
+}
 
 func luminance(c color.NRGBA) float32 {
 	return 0.2126*linear[c.R] + 0.7152*linear[c.G] + 0.0722*linear[c.B]

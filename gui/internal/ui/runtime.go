@@ -130,8 +130,17 @@ func (r *runtime) setStyles(styles *css.Engine) {
 func (r *runtime) applyStyles() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.nextStyles != nil {
-		r.styles, r.nextStyles = r.nextStyles, nil
+	r.swapStyles()
+}
+
+// swapStyles is applyStyles with mu held.
+func (r *runtime) swapStyles() {
+	if r.nextStyles == nil {
+		return
+	}
+	r.styles, r.nextStyles = r.nextStyles, nil
+	if r.textEngine != nil {
+		r.textEngine.Reset()
 	}
 }
 
@@ -204,9 +213,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.keyBuf) // drop the strings the previous frame reported
 	r.keys, r.keyBuf = r.keyBuf[:0], keys
 	r.redraw = false
-	if r.nextStyles != nil {
-		r.styles, r.nextStyles = r.nextStyles, nil
-	}
+	r.swapStyles()
 	r.generation++
 	gen := r.generation
 	previous := r.committed

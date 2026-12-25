@@ -23,7 +23,7 @@ func cellFont(t testing.TB) *text.CellFont {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return text.NewEngine(catalog).CellFont([]string{"Noto Sans"})
+	return text.NewEngine(catalog).CellFont([]string{"Noto Sans"}, 400, 700)
 }
 
 func cellCommand(f *text.CellFont, g *layout.CellGrid) []layout.Command {

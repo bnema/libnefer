@@ -51,8 +51,7 @@ type Frame struct {
 // atlas changes: the next Prepare resends whole pages (placements are kept).
 type Preparer struct {
 	Atlas *text.Atlas
-	// Text is the look of text outside cell grids.
-	Text layout.TextLook
+	text  layout.TextLook // of text outside cell grids
 	// owed is true while the latest issued uploads have not been submitted.
 	owed   bool
 	issued []text.Upload
@@ -169,6 +168,7 @@ func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip la
 					if err != nil {
 						return err
 					}
+					key.Hint = p.text.Hint && glyph.Hintable
 					if _, err := p.textGlyph(run.Face, key); err != nil {
 						return err
 					}
@@ -177,6 +177,31 @@ func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip la
 		}
 	}
 	return nil
+}
+
+// SetText changes the look of text outside cell grids. Glyphs of another shape
+// leave the atlas.
+func (p *Preparer) SetText(look layout.TextLook) {
+	if look.Hint != p.text.Hint {
+		p.Atlas.Clear()
+	}
+	p.text = clampLook(look)
+}
+
+func clampLook(look layout.TextLook) layout.TextLook {
+	if look.Thickness = min(look.Thickness, 2); !(look.Thickness > 0) {
+		look.Thickness = 0
+	}
+	return look
+}
+
+// blend is cellPlace.blend for text outside grids, carried in Quad.Colors.
+func (p *Preparer) blend(c css.Color) (sides css.ColorSides) {
+	if p.text.Thickness > 0 {
+		fg := 0.2126*toLinear(c.R) + 0.7152*toLinear(c.G) + 0.0722*toLinear(c.B)
+		sides.Top = css.Color{R: fg, G: float64(luminance(p.text.Backdrop)), B: p.text.Thickness}
+	}
+	return sides
 }
 
 // Prepare converts logical rectangles once, using layout.Physical as the sole
@@ -253,6 +278,7 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 			stack = stack[:len(stack)-1]
 			continue
 		case "text", "preedit-text":
+			blend := p.blend(cmd.Color)
 			for _, run := range cmd.Runs {
 				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
 					return Frame{}, fmt.Errorf("render: missing or mismatched face for %q", cmd.ID)
@@ -267,6 +293,7 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 					if err != nil {
 						return Frame{}, err
 					}
+					key.Hint = p.text.Hint && glyph.Hintable
 					// Looked up here: a call for each cached glyph costs
 					// several percent of a text frame.
 					place, ok := p.Atlas.Lookup(key)
@@ -280,7 +307,7 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 					}
 					r := layout.Rect{X: float64(int(math.Floor(x)) + place.Origin.X), Y: float64(int(math.Floor(y)) + place.Origin.Y), W: float64(place.Rect.Dx()), H: float64(place.Rect.Dy())}
 					if v := intersect(clip, r); v.W > 0 && v.H > 0 {
-						frame.Quads = append(frame.Quads, Quad{Op: "glyph", Rect: r, Clip: clip, Color: opacity(cmd.Color, cmd.Opacity), Glyph: place})
+						frame.Quads = append(frame.Quads, Quad{Op: "glyph", Rect: r, Clip: clip, Color: opacity(cmd.Color, cmd.Opacity), Colors: blend, Glyph: place})
 					}
 				}
 			}

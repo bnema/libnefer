@@ -75,8 +75,22 @@ type TextLook struct {
 }
 
 // CellPaint is the payload of a "cells" command. Size is the logical font size.
+// With SetLineHeight, cells are LineHeight logical pixels high instead of the
+// line height of the font.
 type CellPaint struct {
 	Grid *CellGrid
 	Font *text.CellFont
 	Size float64
+
+	LineHeight    float64
+	SetLineHeight bool
+}
+
+// Metrics returns the size of the cells in physical pixels.
+func (c *CellPaint) Metrics(scale float64) text.CellMetrics {
+	m := c.Font.Metrics(c.Size * scale)
+	if c.SetLineHeight {
+		m = m.WithHeight(c.LineHeight * scale)
+	}
+	return m
 }

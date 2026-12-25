@@ -30,7 +30,7 @@ func cjkGrid(cols, rows int, first rune) *layout.CellGrid {
 }
 
 func cjkCommand(e *text.Engine, g *layout.CellGrid, id string, w, h float64) layout.Command {
-	return layout.Command{Op: "cells", ID: id, Opacity: 1, Rect: layout.Rect{W: w, H: h}, Cells: &layout.CellPaint{Grid: g, Font: e.CellFont([]string{"IBM Plex Sans JP"}), Size: 14}}
+	return layout.Command{Op: "cells", ID: id, Opacity: 1, Rect: layout.Rect{W: w, H: h}, Cells: &layout.CellPaint{Grid: g, Font: e.CellFont([]string{"IBM Plex Sans JP"}, 400, 700), Size: 14}}
 }
 
 // textCommand is ordinary text; glyphs counts what it draws.

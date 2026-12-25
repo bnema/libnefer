@@ -818,8 +818,12 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 	}
 	if prior != nil {
 		remap.old = prior.vm
-		box.element.widest = prior.widest // a new identity starts at 0
 		box.element.bstate = prior.bstate
+		if !f.restyled() {
+			box.element.widest = prior.widest // a new identity starts at 0
+		} else if box.element.bstate != nil {
+			box.element.bstate.heights = nil
+		}
 	}
 	// Only a VirtualList takes blocks: a Table body has none.
 	if box.element.typ == "virtuallist" {

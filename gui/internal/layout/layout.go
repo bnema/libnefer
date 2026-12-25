@@ -349,6 +349,7 @@ type Glyph struct {
 	ID            uint32
 	X, Y, Advance float64
 	Cluster       int
+	Hintable      bool `json:"-"` // as in text.Glyph
 }
 
 // Output contains a JSON-safe tree and paint list in back-to-front command order.
@@ -1916,7 +1917,7 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 							if colorOf != nil && int(colorOf[k-1]) != ci {
 								continue
 							}
-							backing = append(backing, Glyph{uint32(g.ID), g.X + x0, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster})
+							backing = append(backing, Glyph{uint32(g.ID), g.X + x0, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster, g.Hintable})
 						}
 						if len(backing) == g0 {
 							continue // no glyph of this run has this color

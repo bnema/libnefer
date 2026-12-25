@@ -336,6 +336,10 @@ type Face struct {
 	extents    font.FontExtents
 	hasExtents bool
 	zones      *hintZones // nil until measured
+	used       bool       // since the last releaseUnused
+	// drawn is the Raster that rasterReady opened. Its mapping is never
+	// released, so it is reused.
+	drawn *sfnt.Font
 }
 
 // variationHash returns VariationHash(f.Variations), cached by WithVariations
@@ -516,6 +520,33 @@ func (c *Catalog) indexPositions(todo []int) {
 	c.ranked = c.ranked[:0]
 }
 
+// releaseUnused replaces the faces loaded from files and not used since the last
+// call by faces that are not loaded.
+func (c *Catalog) releaseUnused() {
+	clear(c.ranked)
+	c.ranked = c.ranked[:0]
+	release := func(faces []*Face) {
+		for i, f := range faces {
+			if f.catalog == nil || f.Shape == nil || f.used {
+				continue
+			}
+			faces[i] = &Face{ID: f.ID, Family: f.Family, familyKey: f.familyKey, Aspect: f.Aspect, path: f.path, index: f.index,
+				unicodeRanges: f.unicodeRanges, catalog: c, bad: f.bad, Raster: f.drawn, drawn: f.drawn, extents: f.extents, hasExtents: f.hasExtents}
+		}
+	}
+	if c.lazy != nil {
+		for _, faces := range c.faceAt {
+			release(faces)
+		}
+		c.Faces = slices.Concat(c.faceAt...)
+	} else {
+		release(c.Faces)
+	}
+	for _, f := range c.Faces {
+		f.used = false
+	}
+}
+
 func (c *Catalog) newFace(entry FontFile) *Face {
 	return &Face{ID: fmt.Sprintf("%s/%d", entry.Path, entry.Index), Family: entry.Family, familyKey: font.NormalizeFamily(entry.Family), Aspect: entry.Aspect, path: entry.Path, index: entry.Index, unicodeRanges: entry.UnicodeRanges, catalog: c}
 }
@@ -597,6 +628,7 @@ func (f *Face) ready() bool {
 	if f == nil || f.bad {
 		return false
 	}
+	f.used = true
 	if f.Shape != nil {
 		return true
 	}

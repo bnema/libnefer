@@ -35,7 +35,7 @@ func TestGPUCellThickness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := text.NewEngine(catalog).CellFont([]string{"Noto Sans"})
+	f := text.NewEngine(catalog).CellFont([]string{"Noto Sans"}, 400, 700)
 	black, white := color.NRGBA{A: 255}, color.NRGBA{255, 255, 255, 255}
 	show := func(r rune, fg, bg, backdrop color.NRGBA, weight float64) *image.NRGBA {
 		t.Helper()

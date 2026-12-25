@@ -126,6 +126,7 @@ type target interface {
 	Released(buffer uint64) error
 	Waiting() bool
 	SetTextLook(look layout.TextLook)
+	DropGlyphs()
 	Close() error
 }
 
@@ -275,6 +276,7 @@ func (r *Renderer) SetStyles(src string) error {
 		return errClosed
 	}
 	r.rt.setStyles(css.Compile(css.UA(), css.Parse(src)))
+	r.target.DropGlyphs() // fonts and sizes may differ
 	return nil
 }
 

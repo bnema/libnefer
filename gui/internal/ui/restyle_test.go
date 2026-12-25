@@ -1,9 +1,15 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"testing"
 
+	"bnema.dev/libnefer/gui/internal/css"
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/internal/presentation/session"
+	"bnema.dev/libnefer/gui/internal/render"
+	"bnema.dev/libnefer/gui/internal/text"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,4 +51,148 @@ func TestRendererHasFamily(t *testing.T) {
 	require.True(t, h.r.HasFamily("noto sans"))
 	require.True(t, h.r.HasFamily("system-ui"))
 	require.False(t, h.r.HasFamily("Noto Sanz"))
+}
+
+// preparing is a headless target that prepares its frames as the GPU one does.
+type preparing struct {
+	headlessTarget
+	p *render.Preparer
+}
+
+func (t *preparing) SetTextLook(look layout.TextLook) { t.p.SetText(look) }
+func (t *preparing) DropGlyphs()                      { t.p.Atlas.Clear() }
+
+func (t *preparing) Draw(display []layout.Command, scale float64, out *session.Output) (bool, error) {
+	if _, err := t.p.Prepare(display, scale, int(t.w), int(t.h)); err != nil {
+		return false, err
+	}
+	return t.headlessTarget.Draw(display, scale, out)
+}
+
+func TestRestylingDropsOldGlyphs(t *testing.T) {
+	p, err := render.NewPreparer(1024, 4)
+	require.NoError(t, err)
+	r, err := newRenderer(RendererConfig{}, &preparing{p: p}, text.DirectorySource("../../testdata/fonts"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close() })
+	r.Resize(1000, 400, 1)
+	grid := CellGrid{Cols: 90, Rows: 1, Cells: make([]Cell, 90)}
+	label := ""
+	for i := range grid.Cells {
+		grid.Cells[i] = Cell{Rune: rune('!' + i), Attrs: CellAttrs(i % 2), Fg: color.NRGBA{A: 255}}
+		label += string(rune('!' + i))
+	}
+	var out Output
+	for i := range 100 {
+		sheet := fmt.Sprintf(`app { font-size: %dpx; } cells { height: 60px; font-family: "Adwaita Sans"; font-weight: %d; }`, 20+i%20, 100+100*(i%9))
+		require.NoError(t, r.SetStyles(sheet))
+		r.SetTextLook(TextLook{Hint: i%2 == 0, Thickness: float64(i) / 100})
+		frames := 0
+		for {
+			ok, err := r.Render(&out, &grid, func(f *Frame, g *CellGrid) {
+				root := f.Root()
+				root.Cells(g)
+				root.Text(label)
+			})
+			require.NoError(t, err)
+			if !ok {
+				break
+			}
+			frames++
+			require.Less(t, frames, 5)
+		}
+		_, waits := r.Deadline()
+		require.False(t, waits)
+	}
+	require.Equal(t, 1, p.Atlas.PagesUsed())
+}
+
+// A style change keeps the focus, the text being edited and the scroll offsets.
+func TestSetStylesKeepsState(t *testing.T) {
+	r, err := NewHeadlessRenderer(RendererConfig{}, text.DirectorySource("../../testdata/fonts"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close() })
+	r.Resize(300, 200, 1)
+	value := ""
+	var out Output
+	render := func() {
+		for range 5 {
+			ok, err := r.Render(&out, &value, func(f *Frame, v *string) {
+				root := f.Root()
+				root.Input("Name", v, Key("name"))
+				list := root.Scroll(Key("scroll"), Inline("height:50px"))
+				list.Box(Inline("height:1000px"))
+			})
+			require.NoError(t, err)
+			if !ok {
+				return
+			}
+		}
+	}
+	render()
+	r.Focus("name")
+	render()
+	r.Input(&Input{Kind: InputKey, Keysym: 'a', Text: []byte("a"), Pressed: true})
+	render()
+	scroll := idKey(r.rt.committed.children[1].identity)
+	r.rt.setScroll(scroll, layout.Size{H: 120})
+	require.NoError(t, r.SetStyles("app { font-size: 30px; }"))
+	render()
+	require.True(t, r.FocusWithin("name"))
+	require.Equal(t, 120.0, r.rt.state.scroll[scroll].H)
+	r.Input(&Input{Kind: InputKey, Keysym: 'b', Text: []byte("b"), Pressed: true})
+	render()
+	require.Equal(t, "ab", value)
+}
+
+// Sizes a virtual list measured under the old styles do not outlive them.
+func TestSetStylesForgetsMeasures(t *testing.T) {
+	h := newHScroll(t, hscrollSheet)
+	wide := h.r.committed.children[0].widest
+	require.Positive(t, wide)
+	h.r.setStyles(css.Compile(css.UA(), css.Parse(hscrollSheet+" text { font-size: 8px; }")))
+	h.build()
+	h.build()
+	require.InDelta(t, wide/2, h.r.committed.children[0].widest, wide/10)
+
+	b := newBlockList(t, 100, []Block{{After: 1, Key: "a", Estimate: 30}}, map[string]float64{"a": 50})
+	b.wheel(400) // the block is not built any more
+	require.Equal(t, 50.0, b.list().bstate.heights["a"])
+	b.r.setStyles(css.Compile(css.UA(), css.Sheet{}))
+	b.build()
+	require.NotContains(t, b.list().bstate.heights, "a")
+}
+
+func TestCellsInheritWeightAndLineHeight(t *testing.T) {
+	h := newCellsHarness(t)
+	h.grid.BoldWeight = 900
+	paint := func(sheet string) *layout.CellPaint {
+		t.Helper()
+		require.NoError(t, h.r.SetStyles(sheet))
+		h.r.Resize(320, 200, 1.25)
+		for h.render(t) {
+		}
+		for _, cmd := range h.r.rt.output.Display {
+			if cmd.Op == "cells" {
+				return cmd.Cells
+			}
+		}
+		t.Fatal("no grid")
+		return nil
+	}
+	const cells = ` cells { height: 100px; font-family: "Adwaita Sans"; font-size: 16px; }`
+	normal := paint(cells)
+	height := h.area.Height
+	weight := func(p *layout.CellPaint, bold bool) float32 {
+		return p.Font.Glyph('x', bold, false).Face.Variations[0].Value
+	}
+	require.Equal(t, []float32{400, 900}, []float32{weight(normal, false), weight(normal, true)})
+	light := paint(`app { font-weight: 300; line-height: 2; }` + cells)
+	require.Equal(t, []float32{300, 900}, []float32{weight(light, false), weight(light, true)})
+	require.Equal(t, 32.0, h.area.Height)
+	require.Equal(t, 3, h.area.Rows)
+	paint(`app { line-height: 40px; }` + cells + ` cells { line-height: normal; }`)
+	require.Equal(t, height, h.area.Height)
+	paint(cells + ` cells { line-height: 0; }`)
+	require.Equal(t, 0.8, h.area.Height)
 }
