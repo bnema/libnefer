@@ -20,8 +20,9 @@ const restoredViewRowIDs = 1 << 22
 // primary screen: they keep their colors, attributes and wide cells, and soft
 // wrapped lines wrap and join again. Blank rows at the end of the transcript are
 // dropped, coloured or not. The cursor is at column 0 below the last row, which
-// scrolls when the view is full. Nothing else of the former program remains:
-// pen, modes and margins are those of a new screen.
+// scrolls when the view is full. What the new program prints starts a new
+// logical line, also below a wrapped row. Nothing else of the former program
+// remains: pen, modes and margins are those of a new screen.
 //
 // The sealed and tail rows keep their width and row IDs, in the order they were
 // saved in, which is not always that of the IDs. The transcript rows are in
@@ -46,10 +47,14 @@ func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [
 	const idLimit = maxLiveRowID - restoredViewRowIDs
 	if width <= 0 || height <= 0 {
 		screen, err := NewScreenWithRecoveryTranscript(width, height, config, sealed, tail, transcript)
-		if err == nil && screen.nextRowID > idLimit {
+		if err != nil {
+			return nil, err
+		}
+		if screen.nextRowID > idLimit {
 			return invalid()
 		}
-		return screen, err
+		screen.history.endLastLine()
+		return screen, nil
 	}
 	history, view, err := restoreBeforeTranscript(config, sealed, tail, transcript)
 	if err != nil {
@@ -87,6 +92,7 @@ func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [
 	}
 	screen.nextRowID = counter - 1
 	if saved == nil {
+		history.endLastLine()
 		for i := range screen.buffer.rowIDs {
 			screen.buffer.rowIDs[i] = screen.nextRowIDValue()
 		}
@@ -125,6 +131,19 @@ func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [
 	screen.buffer, screen.frame = saved, saved.frame
 	screen.Row = cursor.row
 	return screen, nil
+}
+
+// endLastLine makes the newest row the end of its logical line, so that what a
+// new program prints does not join it. A chunk is replaced, never changed.
+func (h *History) endLastLine() {
+	if n := len(h.tailBounds); n > 0 {
+		h.tailBounds[n-1].Soft, h.cachedTail = false, nil
+	} else if n := len(h.chunks); n > 0 {
+		chunk := *h.chunks[n-1]
+		chunk.bounds = slices.Clone(chunk.bounds)
+		chunk.bounds[len(chunk.bounds)-1].Soft = false
+		h.chunks[n-1], h.privateHead = &chunk, nil
+	}
 }
 
 // holds reports whether row fits the byte limit. It prepares the accounting

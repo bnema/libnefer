@@ -296,6 +296,10 @@ func restoreMatchesResize(t testing.TB, output []byte, width, height, newW, newH
 	s.Resize(newW, newH)
 	wantHistory, wantView := restoredText(s)
 	gotHistory, gotView := restoredText(restored)
+	if n := len(wantHistory); rows == 0 && n > 0 && s.History().View().Bound(n-1).Soft {
+		// With nothing shown, the restored history ends its last line.
+		wantHistory[n-1] = strings.TrimSuffix(wantHistory[n-1], "+")
+	}
 	require.Equal(t, wantHistory, gotHistory, "history of %q", output)
 	require.Equal(t, wantView, gotView, "view of %q", output)
 	require.Equal(t, s.Row, restored.Row)
@@ -330,6 +334,8 @@ func FuzzNewScreenWithRestoredViewMatchesResize(f *testing.F) {
 	f.Add([]byte("one two three four\r\n\x1b[31m界界界 five\x1b[m\r\nsix"), uint8(8), uint8(12), uint8(5), uint8(3))
 	// An erased row, then a reset: the history is not in ID order.
 	f.Add([]byte("\x1b[X0000000\x1bc"), uint8('H'), uint8(172), uint8(3), uint8(161))
+	// A printed "+" is not the mark of a soft row.
+	f.Add([]byte("+\n"), uint8('A'), uint8(0), uint8(5), uint8(':'))
 	f.Fuzz(func(t *testing.T, output []byte, width, height, newW, newH uint8) {
 		if len(output) > 1024 {
 			return
@@ -507,6 +513,43 @@ func TestNewScreenWithRestoredViewRowIDSpace(t *testing.T) {
 				s.Write([]byte(strings.Repeat("x\r\n", 20)))
 				_, err = s.MarshalLive()
 				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+// TestNewScreenWithRestoredViewStartsANewLine: a wrapped history row with
+// nothing shown below it must not run into what the new program prints.
+func TestNewScreenWithRestoredViewStartsANewLine(t *testing.T) {
+	config := HistoryConfig{MaxRows: 100, ChunkRows: 2}
+	for _, tt := range []struct {
+		name   string
+		sealed bool
+		width  int
+	}{
+		{name: "row in the tail", width: 10},
+		{name: "row in a sealed chunk", sealed: true, width: 10},
+		{name: "no view", width: 0},
+		{name: "no view, sealed", sealed: true, width: 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewScreenWithHistory(10, 2, config)
+			// The wrapped row is in the history, its end is erased with the screen.
+			s.Write([]byte("abcdefghijk\r\n\x1b[2J"))
+			require.True(t, s.History().View().Bound(0).Soft)
+			if tt.sealed {
+				s.History().SealAndView()
+			}
+			saved := saveScreen(t, s)
+			require.Equal(t, tt.sealed, len(saved.sealed) == 1)
+			restored := saved.restore(t, tt.width, 2, config)
+
+			h := restored.History().View()
+			require.Positive(t, h.Len())
+			for y := range h.Len() {
+				old := s.History().View()
+				require.Equal(t, old.Row(y), h.Row(y))
+				require.Equal(t, y < h.Len()-1 && old.Bound(y).Soft, h.Bound(y).Soft, "row %d", y)
 			}
 		})
 	}
