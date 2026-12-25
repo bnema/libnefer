@@ -24,7 +24,7 @@ type zone struct{ flat, round float64 }
 // hintZones are the zones of a face. ok is false when it lacks the letters.
 type hintZones struct {
 	base, x, capital, ascender, descender zone
-	stem                                  float64 // thickness of the bar of T
+	stem                                  float64 // thickness of the bar of T, 0 when unknown
 	ok                                    bool
 }
 
@@ -71,12 +71,14 @@ func (f *Face) hintZones() *hintZones {
 	bar := 0.0 // bottom of its bar
 	for _, s := range segments {
 		for _, p := range s.points[:s.count()] {
-			if y := -p.y / size; y < top-0.03 {
+			if y := -p.y / size; y < top-0.006 {
 				bar = max(bar, y)
 			}
 		}
 	}
-	z.stem = top - bar
+	if z.stem = top - bar; z.stem > 0.3 {
+		z.stem = 0 // not a stroke
+	}
 	z.ok = ok && z.x.flat > 0 && z.x.round > 0 && math.Abs(z.base.flat) < 0.01
 	*f.zones = z
 	return f.zones
@@ -128,7 +130,7 @@ func (z *hintZones) heights(size float64) (h heights) {
 	}
 	h.scale = fit / (z.x.round * size)
 	size *= h.scale
-	grow := max(0, 1-z.stem*size)
+	grow := z.stem > 0 && z.stem*size < 1
 	add := func(em, to float64) { h.add(em*size/h.scale, to) }
 	// Overshoots become whole pixels too, most often none.
 	bottom := func(v zone) {
@@ -138,7 +140,7 @@ func (z *hintZones) heights(size float64) (h heights) {
 	}
 	top := func(v zone) {
 		flat := math.Round(v.flat * size)
-		if grow > 0 {
+		if grow {
 			add(v.flat-z.stem, flat-1)
 		}
 		add(v.flat, flat)
@@ -146,7 +148,7 @@ func (z *hintZones) heights(size float64) (h heights) {
 	}
 	bottom(z.descender)
 	bottom(zone{0, z.base.round})
-	if grow > 0 {
+	if grow {
 		add(z.stem, 1)
 	}
 	top(z.x)

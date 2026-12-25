@@ -200,3 +200,30 @@ func TestHintBars(t *testing.T) {
 		}
 	}
 }
+
+// The bar of T gives the thickness of thin strokes, which hinting makes one
+// pixel; what cannot be a stroke is ignored.
+func TestHintThinStrokes(t *testing.T) {
+	face := hintFaces(t)["Adwaita Sans"]
+	last := 0.0
+	for _, weight := range []float32{100, 200, 400, 900} {
+		thin := face.WithVariations([]font.Variation{{Tag: wght, Value: weight}})
+		z := thin.hintZones()
+		if z.stem <= last || z.stem > 0.2 {
+			t.Fatalf("weight %v: stroke of %v em after %v", weight, z.stem, last)
+		}
+		last = z.stem
+	}
+	z := face.WithVariations([]font.Variation{{Tag: wght, Value: 100}}).hintZones()
+	h := z.heights(20)
+	if got := h.at(z.capital.flat*20) - h.at((z.capital.flat-z.stem)*20); math.Abs(got-1) > 1e-6 {
+		t.Errorf("thin stroke of %v pixels", got)
+	}
+	unknown := *z
+	unknown.stem = 0
+	thick := *z
+	thick.stem = 0.2
+	if h := unknown.heights(20); h != thick.heights(20) {
+		t.Errorf("a face without a known stroke is stretched: %+v", h)
+	}
+}
