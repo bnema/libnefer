@@ -19,17 +19,17 @@ func TestRepositoryRejectsSymlinkedRoot(t *testing.T) {
 	if err := os.Symlink(externalRoot, configuredRoot); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(configuredRoot, nil).openRoot(); err == nil {
+	if _, err := newRepository(t, configuredRoot).openRoot(); err == nil {
 		t.Fatal("openRoot succeeded through configured-root symlink")
 	}
 
 	configuredRoot = privateDir(t)
-	repo := New(configuredRoot, nil)
+	repo := newRepository(t, configuredRoot)
 	publication := repositoryPublication(t, "named", 1, []byte("configured"))
 	if err := repo.Publish(context.Background(), publication); err != nil {
 		t.Fatal(err)
 	}
-	external := New(externalRoot, nil)
+	external := newRepository(t, externalRoot)
 	externalPublication := repositoryPublication(t, publication.Name, 1, []byte("external"))
 	if err := external.Publish(context.Background(), externalPublication); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestOpenRootRejectsUnsafePinnedRoot(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(dir, nil).openRoot(); err == nil || !strings.Contains(err.Error(), "not private") {
+	if _, err := newRepository(t, dir).openRoot(); err == nil || !strings.Contains(err.Error(), "not private") {
 		t.Fatalf("openRoot error = %v, want private-directory rejection", err)
 	}
 }
@@ -75,7 +75,7 @@ func TestOpenRootRejectsUnsafePinnedRoot(t *testing.T) {
 func TestRepositoryRejectsSymlinkedGenerationAndObjectShards(t *testing.T) {
 	for _, target := range []string{repositoryGenerations, repositoryObjectsDir} {
 		t.Run(target, func(t *testing.T) {
-			repo := New(privateDir(t), nil)
+			repo := newRepository(t, privateDir(t))
 			publication := repositoryPublication(t, "named", 1, []byte("state"))
 			if err := repo.Publish(context.Background(), publication); err != nil {
 				t.Fatal(err)
@@ -109,7 +109,7 @@ func TestRepositoryRejectsSymlinkedGenerationAndObjectShards(t *testing.T) {
 
 // real I/O: reads and writes real files in temp directories.
 func TestFinalSymlinksRejectedByRootOperations(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	if err := repo.ensurePrivateDirectory(repo.dir); err != nil {
 		t.Fatal(err)
 	}

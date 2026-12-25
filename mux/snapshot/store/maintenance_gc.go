@@ -163,25 +163,28 @@ func (r *Repository) referencesForGenerations(id snapshot.IncarnationID, entries
 			return nil, err
 		}
 		manifest, err := snapshot.UnmarshalManifest(data)
-		if err != nil || manifest.IncarnationID != id || manifest.Generation != generation {
-			return nil, fmt.Errorf("invalid retained manifest generation %d", generation)
+		if err != nil {
+			return nil, manifestError(fmt.Errorf("invalid retained manifest generation %d: %w", generation, err))
+		}
+		if manifest.IncarnationID != id || manifest.Generation != generation {
+			return nil, withKind(ErrCorrupt, fmt.Errorf("invalid retained manifest generation %d", generation))
 		}
 		if generation == committed.Generation {
 			committedFound = true
 			if sha256.Sum256(data) != committed.ManifestDigest {
-				return nil, fmt.Errorf("committed manifest digest mismatch")
+				return nil, withKind(ErrCorrupt, fmt.Errorf("committed manifest digest mismatch"))
 			}
 		}
 		refs := manifestRefs(manifest)
 		if refs == nil || !withinGenerationBudget(len(data), refs) {
-			return nil, fmt.Errorf("invalid retained manifest references generation %d", generation)
+			return nil, withKind(ErrCorrupt, fmt.Errorf("invalid retained manifest references generation %d", generation))
 		}
 		for digest := range refs {
 			references[digest] = struct{}{}
 		}
 	}
 	if !committedFound {
-		return nil, fmt.Errorf("committed manifest generation %d is missing", committed.Generation)
+		return nil, withKind(os.ErrNotExist, fmt.Errorf("committed manifest generation %d is missing", committed.Generation))
 	}
 	return references, nil
 }

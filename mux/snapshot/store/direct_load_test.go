@@ -15,7 +15,7 @@ import (
 
 // real I/O: publishes and reads checkpoint files.
 func TestIncarnationNamespace(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	id := snapshot.IncarnationID{1}
 	pub := incarnationPublication(t, id, "old", 1, nil)
 	if err := repo.Publish(context.Background(), pub); err != nil {
@@ -39,7 +39,7 @@ func TestIncarnationNamespace(t *testing.T) {
 
 // real I/O: publishes and reads checkpoint files.
 func TestDirectCheckpointLoad(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	id := snapshot.IncarnationID{1}
 	pub := incarnationPublication(t, id, "work", 1, nil)
 	if err := repo.Publish(context.Background(), pub); err != nil {
@@ -71,7 +71,7 @@ func TestLoadCheckpointPreservesManifestVersionError(t *testing.T) {
 		{name: "future", version: snapshot.ManifestVersion + 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := New(privateDir(t), nil)
+			repo := newRepository(t, privateDir(t))
 			id := snapshot.IncarnationID{1}
 			pub := incarnationPublication(t, id, "work", 1, nil)
 			require.NoError(t, repo.Publish(t.Context(), pub))
@@ -159,7 +159,7 @@ func TestLoadCheckpointDoesNotClassifyCorruptionAsManifestVersion(t *testing.T) 
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := New(privateDir(t), nil)
+			repo := newRepository(t, privateDir(t))
 			id := snapshot.IncarnationID{1}
 			pub := incarnationPublication(t, id, "work", 1, nil)
 			require.NoError(t, repo.Publish(t.Context(), pub))
@@ -175,7 +175,7 @@ func TestLoadCheckpointDoesNotClassifyCorruptionAsManifestVersion(t *testing.T) 
 
 // real I/O: publishes and reads checkpoint files.
 func TestReconcileCheckpoint(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	id := snapshot.IncarnationID{1}
 	pub := incarnationPublication(t, id, "work", 1, nil)
 	if err := repo.Publish(context.Background(), pub); err != nil {
@@ -223,7 +223,7 @@ func TestReconcileCheckpointRepairsOnlyDivergentHead(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := New(privateDir(t), nil)
+			repo := newRepository(t, privateDir(t))
 			id := snapshot.IncarnationID{1}
 			pub := incarnationPublication(t, id, "work", 1, nil)
 			require.NoError(t, repo.Publish(t.Context(), pub))
@@ -278,7 +278,7 @@ func TestForwardOrphanRetryValidatesCheckpoint(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			id := snapshot.IncarnationID{1}
 			publication := incarnationPublication(t, id, "work", 1, nil)
-			repository := New(privateDir(t), nil)
+			repository := newRepository(t, privateDir(t))
 
 			// The caller failed to record the checkpoint and publishes it again.
 			require.NoError(t, repository.Publish(t.Context(), publication))

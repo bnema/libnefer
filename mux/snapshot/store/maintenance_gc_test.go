@@ -16,7 +16,7 @@ import (
 // real I/O: reads and writes real files in temp directories.
 func TestCollectGarbageClearsUncommittedCheckpointHead(t *testing.T) {
 	t.Parallel()
-	repository := New(privateDir(t), nil)
+	repository := newRepository(t, privateDir(t))
 	publication := repositoryPublication(t, "work", 1, []byte("first checkpoint"))
 	require.NoError(t, repository.Publish(context.Background(), publication))
 
@@ -72,7 +72,7 @@ func TestCollectIncarnationGarbageKeepsHeadPublishable(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			repository := New(privateDir(t), nil)
+			repository := newRepository(t, privateDir(t))
 			publications := publishGarbageCollectionGenerations(t, repository, "work", 4)
 			id := publications[0].IncarnationID
 			committed := snapshot.CheckpointRef{Generation: 3, ManifestDigest: sha256.Sum256(publications[2].Manifest)}
@@ -121,7 +121,7 @@ func TestCollectGarbageRejectsMalformedAuthorityWithoutMutation(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			repository := New(privateDir(t), nil)
+			repository := newRepository(t, privateDir(t))
 			publications := publishGarbageCollectionGenerations(t, repository, "work", 3)
 			id := publications[0].IncarnationID
 			committed := snapshot.CheckpointRef{Generation: 3, ManifestDigest: sha256.Sum256(publications[2].Manifest)}
@@ -149,7 +149,7 @@ func TestCollectGarbage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			repository := New(privateDir(t), nil)
+			repository := newRepository(t, privateDir(t))
 			publications := publishGarbageCollectionGenerations(t, repository, "work", 4)
 			id := publications[0].IncarnationID
 			keep := make(map[snapshot.IncarnationID]snapshot.CheckpointRef)
@@ -189,7 +189,7 @@ func TestCollectGarbage(t *testing.T) {
 // real I/O: reads and writes real files in temp directories.
 func TestCollectOrphanWithoutSessionsDirectory(t *testing.T) {
 	t.Parallel()
-	repository := New(privateDir(t), nil)
+	repository := newRepository(t, privateDir(t))
 	require.NoError(t, os.Mkdir(repository.dir, 0o700))
 	id := testIncarnationID("work")
 

@@ -11,7 +11,7 @@ import (
 func TestRepositoryPublishesAndLoadsCompleteGeneration(t *testing.T) {
 	t.Parallel()
 	dir := privateDir(t)
-	repo := New(dir, nil)
+	repo := newRepository(t, dir)
 	pub := repositoryPublication(t, "named", 1, []byte("state"))
 	if err := repo.Publish(context.Background(), pub); err != nil {
 		t.Fatalf("Publish: %v", err)

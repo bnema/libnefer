@@ -80,7 +80,7 @@ func historyText(t *testing.T, repo *Repository, ref snapshot.ObjectRef) []strin
 func TestGoldenRepositoryLoads(t *testing.T) {
 	t.Parallel()
 	dir, _ := copyGolden(t)
-	repo := New(dir, nil)
+	repo := newRepository(t, dir)
 	generations := loadGolden(t, repo)
 
 	manifest, err := snapshot.UnmarshalManifest(generations[1].Manifest)
@@ -148,7 +148,7 @@ func TestGoldenRepositoryReencodes(t *testing.T) {
 func TestGoldenRepositoryAcceptsNextGeneration(t *testing.T) {
 	t.Parallel()
 	dir, files := copyGolden(t)
-	repo := New(dir, nil)
+	repo := newRepository(t, dir)
 	current := loadGolden(t, repo)[1]
 	manifest, err := snapshot.UnmarshalManifest(current.Manifest)
 	require.NoError(t, err)

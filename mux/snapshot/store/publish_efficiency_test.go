@@ -14,7 +14,7 @@ import (
 func TestRepositoryPublishRevalidatesUnchangedTenThousandObjectHistory(t *testing.T) {
 	const historyObjects = 10_000
 
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	first, second := largeIncrementalPublications(t, "named", historyObjects)
 	seedCompletePublication(t, repo, first)
 
@@ -41,7 +41,7 @@ func TestRepositoryPublishRevalidatesUnchangedTenThousandObjectHistory(t *testin
 
 func BenchmarkRepositoryPublishUnchangedTenThousandObjectHistory(b *testing.B) {
 	first, second := largeIncrementalPublications(b, "named", 10_000)
-	repo := New(filepath.Join(b.TempDir(), "private"), nil)
+	repo := newRepository(b, filepath.Join(b.TempDir(), "private"))
 	seedCompletePublication(b, repo, first)
 	b.ReportAllocs()
 	b.ResetTimer()

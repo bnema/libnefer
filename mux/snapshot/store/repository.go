@@ -10,7 +10,10 @@
 // the CheckpointRef of a successful publication (its generation and
 // snapshot.ManifestDigest) and gives it to LoadCheckpoint.
 //
-//	repo := store.New(dir, nil)
+//	repo, err := store.New(dir, nil)
+//	if err != nil {
+//		return err
+//	}
 //	if err := repo.Publish(ctx, publication); err != nil {
 //		return err
 //	}
@@ -38,7 +41,10 @@
 package store
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 )
 
@@ -63,10 +69,21 @@ type Repository struct {
 	locks          map[string]*sessionMutex
 }
 
-// New returns a repository rooted at dir, which must be a path as
-// filepath.Clean returns it, other than ".". It creates nothing before the first publication. It
-// reports garbage collection to log; a nil log discards those messages.
-func New(dir string, log *slog.Logger) *Repository {
+// New returns a repository rooted at dir, made absolute against the working
+// directory and cleaned. An empty dir and the filesystem root are refused. It
+// creates nothing before the first publication. It reports garbage collection
+// to log; a nil log discards those messages.
+func New(dir string, log *slog.Logger) (*Repository, error) {
+	if dir == "" {
+		return nil, errors.New("snapshot: empty repository directory")
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot repository directory: %w", err)
+	}
+	if filepath.Dir(dir) == dir {
+		return nil, errors.New("snapshot: the filesystem root cannot be a repository")
+	}
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -74,7 +91,7 @@ func New(dir string, log *slog.Logger) *Repository {
 		dir:   dir,
 		log:   log,
 		locks: make(map[string]*sessionMutex),
-	}
+	}, nil
 }
 
 // sessionMutex is retained by each waiter. That reference makes eviction

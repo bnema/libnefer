@@ -28,7 +28,7 @@ func refuseSync(t *testing.T, dir string) {
 // real I/O: reads and writes real files in temp directories.
 func TestFirstPublishSyncsReusedDirectoriesBeforeHead(t *testing.T) {
 	t.Parallel()
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	publication := repositoryPublication(t, "work", 1, []byte("one"))
 	require.NoError(t, repo.Publish(t.Context(), publication))
 	require.NoError(t, os.Remove(repo.headPath(publication.IncarnationID)))
@@ -43,7 +43,7 @@ func TestFirstPublishSyncsReusedDirectoriesBeforeHead(t *testing.T) {
 // real I/O: reads and writes real files in temp directories.
 func TestHeadRepairSyncsBeforeHead(t *testing.T) {
 	t.Parallel()
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	publication := repositoryPublication(t, "work", 1, []byte("one"))
 	require.NoError(t, repo.Publish(t.Context(), publication))
 	require.NoError(t, os.Remove(repo.headPath(publication.IncarnationID)))
@@ -61,7 +61,7 @@ func TestHeadRepairSyncsBeforeHead(t *testing.T) {
 // real I/O: reads and writes real files in temp directories.
 func TestNextPublishDoesNotSyncDirectoriesAgain(t *testing.T) {
 	t.Parallel()
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	require.NoError(t, repo.Publish(t.Context(), repositoryPublication(t, "work", 1, []byte("one"))))
 	next := repositoryPublicationAfter(t, repo, "work", 2, []byte("two"))
 	refuseSync(t, filepath.Dir(repo.dir))
@@ -72,7 +72,7 @@ func TestNextPublishDoesNotSyncDirectoriesAgain(t *testing.T) {
 // real I/O: reads and writes real files in temp directories.
 func TestReplayedPublishSyncs(t *testing.T) {
 	t.Parallel()
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	publication := repositoryPublication(t, "work", 1, []byte("one"))
 	require.NoError(t, repo.Publish(t.Context(), publication))
 	refuseSync(t, filepath.Dir(repo.dir))
@@ -83,7 +83,7 @@ func TestReplayedPublishSyncs(t *testing.T) {
 // real I/O: reads and writes real files in temp directories.
 func TestReconcileMatchingHeadSyncs(t *testing.T) {
 	t.Parallel()
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	publication := repositoryPublication(t, "work", 1, []byte("one"))
 	require.NoError(t, repo.Publish(t.Context(), publication))
 	ref := snapshot.CheckpointRef{Generation: 1, ManifestDigest: snapshot.ManifestDigest(publication.Manifest)}

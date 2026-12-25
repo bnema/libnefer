@@ -11,7 +11,7 @@ import (
 )
 
 func TestRepositoryPublishAcceptsGenerationOneWithoutParent(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	publication := repositoryPublication(t, "named", 1, []byte("one"))
 
 	if err := repo.Publish(context.Background(), publication); err != nil {
@@ -37,7 +37,7 @@ func TestRepositoryPublishRejectsInvalidLaterParentWithoutMutation(t *testing.T)
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			repo := New(privateDir(t), nil)
+			repo := newRepository(t, privateDir(t))
 			first := repositoryPublication(t, "named", 1, []byte("one"))
 			if err := repo.Publish(context.Background(), first); err != nil {
 				t.Fatalf("Publish generation 1: %v", err)
@@ -68,7 +68,7 @@ func TestRepositoryPublishRejectsInvalidLaterParentWithoutMutation(t *testing.T)
 }
 
 func TestRepositoryPublishAcceptsExactCurrentParent(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	first := repositoryPublication(t, "named", 1, []byte("one"))
 	if err := repo.Publish(context.Background(), first); err != nil {
 		t.Fatalf("Publish generation 1: %v", err)

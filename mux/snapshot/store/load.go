@@ -12,7 +12,29 @@ import (
 	"bnema.dev/libnefer/mux/snapshot"
 )
 
-var ErrInvalidHEAD = errors.New("invalid snapshot HEAD")
+// Current returns the checkpoint that HEAD names, or an error matching
+// os.ErrNotExist when there is none and ErrInvalidHEAD when HEAD is damaged.
+// Only HEAD is read: neither the manifest nor the objects are checked, which
+// LoadCheckpoint does.
+//
+// A program stopped between Publish and its own record of the reference finds
+// the new checkpoint with it, and the parent in the loaded generation.
+func (r *Repository) Current(ctx context.Context, id snapshot.IncarnationID) (snapshot.CheckpointRef, error) {
+	if err := ctx.Err(); err != nil {
+		return snapshot.CheckpointRef{}, err
+	}
+	key, err := incarnationKey(id)
+	if err != nil {
+		return snapshot.CheckpointRef{}, err
+	}
+	lock := r.lockSession(key)
+	defer r.unlockSession(lock)
+	generation, digest, err := r.readHead(id)
+	if err != nil {
+		return snapshot.CheckpointRef{}, err
+	}
+	return snapshot.CheckpointRef{Generation: generation, ManifestDigest: digest}, nil
+}
 
 // LoadCheckpoint returns the generation ref names, after checking the digests
 // of its manifest and objects and the framing of each object, which it does not
@@ -41,18 +63,18 @@ func (r *Repository) loadCheckpointLocked(ctx context.Context, id snapshot.Incar
 		return snapshot.Generation{}, snapshot.Manifest{}, err
 	}
 	if sha256.Sum256(data) != ref.ManifestDigest {
-		return snapshot.Generation{}, snapshot.Manifest{}, fmt.Errorf("manifest digest mismatch")
+		return snapshot.Generation{}, snapshot.Manifest{}, withKind(ErrCorrupt, fmt.Errorf("manifest digest mismatch"))
 	}
 	manifest, err := snapshot.UnmarshalManifest(data)
 	if err != nil {
-		return snapshot.Generation{}, snapshot.Manifest{}, fmt.Errorf("invalid manifest: %w", err)
+		return snapshot.Generation{}, snapshot.Manifest{}, manifestError(fmt.Errorf("invalid manifest: %w", err))
 	}
 	if manifest.IncarnationID != id || manifest.Generation != ref.Generation {
-		return snapshot.Generation{}, snapshot.Manifest{}, fmt.Errorf("invalid manifest")
+		return snapshot.Generation{}, snapshot.Manifest{}, withKind(ErrCorrupt, fmt.Errorf("invalid manifest"))
 	}
 	refs := manifestRefs(manifest)
 	if refs == nil || !withinGenerationBudget(len(data), refs) {
-		return snapshot.Generation{}, snapshot.Manifest{}, fmt.Errorf("snapshot generation too large")
+		return snapshot.Generation{}, snapshot.Manifest{}, withKind(ErrCorrupt, fmt.Errorf("snapshot generation too large"))
 	}
 	objects := make(map[snapshot.Digest][]byte, len(refs))
 	for digest, objectRef := range refs {
@@ -60,11 +82,14 @@ func (r *Repository) loadCheckpointLocked(ctx context.Context, id snapshot.Incar
 			return snapshot.Generation{}, snapshot.Manifest{}, err
 		}
 		object, err := r.readBounded(r.objectPath(id, digest))
+		if errors.Is(err, os.ErrNotExist) {
+			err = withKind(ErrCorrupt, err)
+		}
 		if err != nil {
 			return snapshot.Generation{}, snapshot.Manifest{}, err
 		}
 		if sha256.Sum256(object) != digest || !validObject(object, objectRef) {
-			return snapshot.Generation{}, snapshot.Manifest{}, fmt.Errorf("invalid object")
+			return snapshot.Generation{}, snapshot.Manifest{}, withKind(ErrCorrupt, fmt.Errorf("invalid object"))
 		}
 		objects[digest] = object
 	}
@@ -98,7 +123,7 @@ func (r *Repository) ReconcileCheckpoint(ctx context.Context, id snapshot.Incarn
 		return fmt.Errorf("validate checkpoint before HEAD repair: %w", err)
 	}
 	if manifest.Name == "" {
-		return fmt.Errorf("validate checkpoint before HEAD repair: invalid manifest name")
+		return withKind(ErrCorrupt, fmt.Errorf("validate checkpoint before HEAD repair: invalid manifest name"))
 	}
 	if err := r.syncCheckpoint(id, checkpoint.Objects); err != nil {
 		return err

@@ -14,7 +14,7 @@ import (
 // generation 2 that HEAD does not name, as an interrupted Publish leaves them.
 func leftoverRepository(t *testing.T) (repo *Repository, first, leftover snapshot.Publication) {
 	t.Helper()
-	repo = New(privateDir(t), nil)
+	repo = newRepository(t, privateDir(t))
 	first = repositoryPublication(t, "work", 1, []byte("one"))
 	require.NoError(t, repo.Publish(t.Context(), first))
 	leftover = repositoryPublicationAfter(t, repo, "work", 2, []byte("leftover"))
@@ -116,7 +116,7 @@ func TestPublishRefusesUnsafeLeftoverManifest(t *testing.T) {
 // real I/O: reads and writes real files in temp directories.
 func TestPublishKeepsCurrentGenerationImmutable(t *testing.T) {
 	t.Parallel()
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	first := repositoryPublication(t, "work", 1, []byte("one"))
 	require.NoError(t, repo.Publish(t.Context(), first))
 
@@ -136,7 +136,7 @@ func TestFirstPublicationLeftoverNeedsGarbageCollection(t *testing.T) {
 	for name, keep := range map[string]*snapshot.CheckpointRef{"zero keep": {}, "nil keep": nil} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			repo := New(privateDir(t), nil)
+			repo := newRepository(t, privateDir(t))
 			leftover := repositoryPublication(t, "work", 1, []byte("leftover"))
 			require.NoError(t, repo.Publish(t.Context(), leftover))
 			require.NoError(t, os.Remove(repo.headPath(leftover.IncarnationID)))

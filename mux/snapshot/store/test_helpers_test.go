@@ -30,6 +30,15 @@ func collectAll(ctx context.Context, r *Repository, keep map[snapshot.Incarnatio
 	return collected
 }
 
+func newRepository(t testing.TB, dir string) *Repository {
+	t.Helper()
+	repo, err := New(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
 func privateDir(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "private")

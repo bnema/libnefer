@@ -57,11 +57,11 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		return err
 	}
 	if publication.Generation < current || publication.Generation > current+1 {
-		return fmt.Errorf("snapshot generation %d, current %d: immutable conflict", publication.Generation, current)
+		return withKind(ErrConflict, fmt.Errorf("snapshot generation %d, current %d: immutable conflict", publication.Generation, current))
 	}
 	if publication.Generation == current {
 		if !bytes.Equal(currentManifest, publication.Manifest) {
-			return fmt.Errorf("snapshot generation %d: immutable conflict", publication.Generation)
+			return withKind(ErrConflict, fmt.Errorf("snapshot generation %d: immutable conflict", publication.Generation))
 		}
 		return nil
 	}
@@ -118,7 +118,7 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		}
 		objects := supplied[digest]
 		if len(objects) == 0 {
-			return fmt.Errorf("missing referenced object %x", digest)
+			return withKind(ErrCorrupt, fmt.Errorf("missing referenced object %x", digest))
 		}
 		object, err := r.validateSuppliedObject(objects, digest, ref)
 		if err != nil {
@@ -129,7 +129,7 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		}
 		if err := r.writeImmutable(path, object.Data, func(existing []byte) error {
 			if r.objectDigest(existing) != digest || !validObject(existing, ref) {
-				return fmt.Errorf("existing immutable object is invalid")
+				return withKind(ErrCorrupt, fmt.Errorf("existing immutable object is invalid"))
 			}
 			return nil
 		}); err != nil {
@@ -149,7 +149,7 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		}
 		if err := r.writeImmutable(manifestPath, publication.Manifest, func(existing []byte) error {
 			if !bytes.Equal(existing, publication.Manifest) {
-				return fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation)
+				return withKind(ErrConflict, fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation))
 			}
 			return nil
 		}); err != nil {
@@ -159,7 +159,7 @@ func (r *Repository) Publish(ctx context.Context, publication snapshot.Publicati
 		pending.add(filepath.Dir(manifestPath))
 	case current == 0:
 		// Without HEAD, this manifest may have been the current one.
-		return fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation)
+		return withKind(ErrConflict, fmt.Errorf("manifest generation %d: immutable conflict", publication.Generation))
 	default:
 		// HEAD names the parent, so nothing names this leftover.
 		if err := ctx.Err(); err != nil {
@@ -201,8 +201,9 @@ func (r *Repository) unchangedPublication(ctx context.Context, publication snaps
 func (r *Repository) currentIncarnationPublication(ctx context.Context, publication snapshot.Publication) (uint64, []byte, map[snapshot.Digest]snapshot.ObjectRef, error) {
 	generation, digest, err := r.readHead(publication.IncarnationID)
 	if errors.Is(err, os.ErrNotExist) {
-		if publication.Generation != 1 || publication.ParentCheckpoint != nil {
-			return 0, nil, nil, fmt.Errorf("first snapshot generation must be 1 with no parent")
+		// A manifest of generation 1 has no parent.
+		if publication.Generation != 1 {
+			return 0, nil, nil, withKind(ErrConflict, fmt.Errorf("first snapshot generation must be 1 with no parent"))
 		}
 		return 0, nil, nil, nil
 	}
@@ -214,25 +215,25 @@ func (r *Repository) currentIncarnationPublication(ctx context.Context, publicat
 		return 0, nil, nil, fmt.Errorf("validate current checkpoint: %w", err)
 	}
 	if sha256.Sum256(data) != digest {
-		return 0, nil, nil, fmt.Errorf("validate current checkpoint: manifest digest mismatch")
+		return 0, nil, nil, withKind(ErrCorrupt, fmt.Errorf("validate current checkpoint: manifest digest mismatch"))
 	}
 	manifest, err := snapshot.UnmarshalManifest(data)
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("validate current manifest: %w", err)
+		return 0, nil, nil, manifestError(fmt.Errorf("validate current manifest: %w", err))
 	}
 	if manifest.IncarnationID != publication.IncarnationID || manifest.Generation != generation {
-		return 0, nil, nil, fmt.Errorf("current manifest identity mismatch")
+		return 0, nil, nil, withKind(ErrCorrupt, fmt.Errorf("current manifest identity mismatch"))
 	}
 	// Every child checkpoint is bound to the exact authoritative HEAD.
 	if publication.Generation == generation+1 {
 		wantParent := &snapshot.CheckpointRef{Generation: generation, ManifestDigest: digest}
 		if !checkpointRefEqual(publication.ParentCheckpoint, wantParent) {
-			return 0, nil, nil, fmt.Errorf("publication parent does not match current checkpoint")
+			return 0, nil, nil, withKind(ErrParentMismatch, fmt.Errorf("publication parent does not match current checkpoint"))
 		}
 	}
 	refs := manifestRefs(manifest)
 	if refs == nil || !withinGenerationBudget(len(data), refs) {
-		return 0, nil, nil, fmt.Errorf("invalid current generation")
+		return 0, nil, nil, withKind(ErrCorrupt, fmt.Errorf("invalid current generation"))
 	}
 	return generation, data, refs, ctx.Err()
 }
@@ -383,7 +384,7 @@ func (r *Repository) verifyObjectFile(path string, digest snapshot.Digest, ref s
 		return exists, err
 	}
 	if r.objectDigest(data) != digest || !validObject(data, ref) {
-		return true, fmt.Errorf("existing immutable object is invalid")
+		return true, withKind(ErrCorrupt, fmt.Errorf("existing immutable object is invalid"))
 	}
 	return true, nil
 }

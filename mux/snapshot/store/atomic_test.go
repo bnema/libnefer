@@ -10,7 +10,7 @@ import (
 
 // real I/O: reads and writes real files in temp directories.
 func TestWriteImmutablePublishesAndReusesIdenticalData(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	dir := filepath.Join(repo.dir, "immutable")
 	if err := repo.ensurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestWriteImmutablePublishesAndReusesIdenticalData(t *testing.T) {
 
 // real I/O: reads and writes real files in temp directories.
 func TestWithAtomicTempRemovesPublishedTemporaryFile(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	dir := filepath.Join(repo.dir, "temporary")
 	if err := repo.ensurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestWithAtomicTempRemovesPublishedTemporaryFile(t *testing.T) {
 
 // real I/O: reads and writes real files in temp directories.
 func TestWriteMutableConsumesTemporaryFile(t *testing.T) {
-	repo := New(privateDir(t), nil)
+	repo := newRepository(t, privateDir(t))
 	path := filepath.Join(repo.dir, "HEAD")
 
 	if err := repo.writeMutable(path, []byte("head")); err != nil {
