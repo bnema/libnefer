@@ -815,3 +815,70 @@ func TestScreenRepaintsKeepAllImagesUnderBudget(t *testing.T) {
 		})
 	}
 }
+
+// Images move no further than the text: a count above the region height, the
+// largest included, acts as that height.
+func TestScreenOversizedScrollMovesImagesByRegionHeight(t *testing.T) {
+	const huge = "9223372036854775807"
+	for _, tt := range []struct {
+		setup, final string
+		height       int
+	}{
+		{"", "S", 4},
+		{"", "T", 4},
+		{"\x1b[2;3r", "S", 2},
+		{"\x1b[2;3r", "T", 2},
+		{"\x1b[2;1H", "L", 3},
+		{"\x1b[2;1H", "M", 3},
+	} {
+		run := func(count string) (map[int64]int64, []string) {
+			screen := scrollbackGraphicsScreen(t)
+			// z=5 lies inside every region above.
+			screen.Write([]byte("\x1b[2;1H\x1b_Ga=p,i=1,p=5,c=1,r=1,z=5,C=1;\x1b\\" + tt.setup))
+			screen.Write([]byte("\x1b[" + count + tt.final))
+			var text []string
+			for y := range screen.Rows() {
+				text = append(text, rowText(screen.RowCells(y)))
+			}
+			return placementTops(screen), text
+		}
+		wantTops, wantText := run(strconv.Itoa(tt.height))
+		for _, count := range []string{"100", huge} {
+			tops, text := run(count)
+			require.Equal(t, wantTops, tops, "%q CSI %s %s", tt.setup, count, tt.final)
+			require.Equal(t, wantText, text)
+		}
+	}
+}
+
+// An image keeps its line when the line goes to history, also when the scroll is
+// asked for more rows than there are, by CSI S or by an image taller than the
+// screen.
+func TestScreenOversizedScrollKeepsImagesOnTheirLine(t *testing.T) {
+	for name, sequence := range map[string]string{
+		"CSI S":      "\x1b[100S",
+		"tall image": "\x1b[4;1H\x1b_Ga=T,f=32,s=1,v=1,c=1,r=60,z=99;AQIDBA\x1b\\",
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := NewScreenWithHistory(10, 4, HistoryConfig{MaxRows: 100})
+			screen.SetGeometry(Geometry{Cols: 10, Rows: 4, PixelWidth: 100, PixelHeight: 40})
+			for k := range 8 {
+				screen.Write([]byte(fmt.Sprintf("\r\nL%d ", k)))
+				screen.Write([]byte(fmt.Sprintf("\x1b_Ga=T,f=32,s=1,v=1,c=1,r=1,z=%d,C=1;AQIDBA\x1b\\", k)))
+			}
+			screen.Write([]byte(sequence))
+			view := screen.History().View()
+			tops := placementTops(screen)
+			if top, tall := tops[99]; tall { // drawn on the last line
+				require.Equal(t, "L7", strings.TrimSpace(rowText(view.Row(view.Len()+int(top/10)))))
+				delete(tops, 99)
+			}
+			require.Len(t, tops, 8)
+			for z, top := range tops {
+				row := view.Len() + int(top/10)
+				require.Less(t, row, view.Len(), "image %d is in history", z)
+				require.Equal(t, fmt.Sprintf("L%d", z), strings.TrimSpace(rowText(view.Row(row))), "image %d", z)
+			}
+		})
+	}
+}

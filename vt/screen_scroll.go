@@ -80,11 +80,8 @@ func (s *Screen) scrollUpRegion(top, bottom, n int) (shifted bool) {
 	}
 	w := s.frame.Width
 	height := bottom - top + 1
-	graphicsRows := n
-	if n > height {
-		n = height
-	}
-	s.scrollGraphicsRegion(top, bottom, -graphicsRows)
+	n = min(n, height)
+	s.scrollGraphicsRegion(top, bottom, -n)
 	// VT scroll regions always span the full frame width, so we rotate the
 	// frame's line offsets (recycling and blanking the evicted rows in place)
 	// instead of copying cells. See renderer.Frame.ScrollUp.
@@ -148,11 +145,8 @@ func (s *Screen) scrollDownRegion(top, bottom, n int) {
 	}
 	w := s.frame.Width
 	height := bottom - top + 1
-	graphicsRows := n
-	if n > height {
-		n = height
-	}
-	s.scrollGraphicsRegion(top, bottom, graphicsRows)
+	n = min(n, height)
+	s.scrollGraphicsRegion(top, bottom, n)
 	// Full-width region: rotate line offsets instead of copying cells.
 	s.frame.ScrollDown(top, bottom, n)
 	s.buffer.scrollDown(top, bottom, n)
