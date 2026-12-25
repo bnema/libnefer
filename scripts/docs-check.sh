@@ -17,8 +17,9 @@ trap 'rm -rf "$tmp"' EXIT
 rc=0
 
 for f in "${listed[@]}"; do
+	f=./$f                  # a name may start with a dash
 	[[ -f $f ]] || continue # uncommitted deletion
-	case /$f in
+	case $f in
 	*/testdata/* | */SOURCE.md | */SOURCES.md) continue ;;
 	esac
 	max=$page_words
@@ -33,6 +34,10 @@ for f in "${listed[@]}"; do
 			}
 			words = 0
 		}
+		/^[ \t]*~~~/ && !code {
+			printf "%s:%d: use ``` for code blocks\n", file, NR
+			bad = 1
+		}
 		/^[ \t]*```/ { flush(); code = !code; next }
 		code { next }
 		/^[ \t]*$/ || /^#/ { flush() }
@@ -46,6 +51,10 @@ for f in "${listed[@]}"; do
 		}
 		END {
 			flush()
+			if (code) {
+				printf "%s: code block without an end\n", file
+				bad = 1
+			}
 			if (total > max) {
 				printf "%s: %d words, limit %d\n", file, total, max
 				bad = 1
@@ -55,7 +64,7 @@ for f in "${listed[@]}"; do
 
 	dir=$(dirname "$f")
 	while IFS= read -r link; do
-		if [[ ! -e $dir/$link ]]; then
+		if [[ ! -e $dir/${link//%20/ } ]]; then
 			echo "$f: broken link: $link" >&2
 			rc=1
 		fi
@@ -64,12 +73,11 @@ for f in "${listed[@]}"; do
 
 	module=$dir
 	while [[ ! -f $module/go.mod ]]; do module=$(dirname "$module"); done
-	out=$tmp/${f//\//_}
-	mkdir "$out"
+	out=$(mktemp -d -p "$tmp")
 	awk -v out="$out" '
-		/^```go$/ { first = 1; next }
-		/^```/ { first = 0; if (prog) close(prog); prog = ""; next }
-		first { first = 0; if (/^package /) prog = out "/block" NR ".go" }
+		/^[ \t]*```go[ \t]*$/ { first = 1; next }
+		/^[ \t]*```/ { first = 0; if (prog) close(prog); prog = ""; next }
+		first { first = 0; if (/^[ \t]*package /) prog = out "/block" NR ".go" }
 		prog { print > prog }' "$f"
 	for prog in "$out"/*.go; do
 		[[ -f $prog ]] || continue
