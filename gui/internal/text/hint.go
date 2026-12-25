@@ -25,6 +25,7 @@ type zone struct{ flat, round float64 }
 type hintZones struct {
 	base, x, capital, ascender, descender zone
 	stem                                  float64 // thickness of the bar of T, 0 when unknown
+	ascent                                float64 // of the line, as cells have it
 	ok                                    bool
 }
 
@@ -79,6 +80,7 @@ func (f *Face) hintZones() *hintZones {
 	if z.stem = top - bar; z.stem > 0.3 {
 		z.stem = 0 // not a stroke
 	}
+	_, z.ascent, _, _ = f.lineMetrics(&buf, 1)
 	z.ok = ok && z.x.flat > 0 && z.x.round > 0 && math.Abs(z.base.flat) < 0.01
 	*f.zones = z
 	return f.zones
@@ -155,6 +157,35 @@ func (z *hintZones) heights(size float64) (h heights) {
 	top(z.capital)
 	top(z.ascender)
 	return h
+}
+
+// keepTop squeezes what a hinted glyph has above the capitals, such as an accent,
+// so that it ends in the line of its face when it did without hinting, whose
+// top was plain, and no further out otherwise.
+func (z *hintZones) keepTop(segments []outlineSegment, h *heights, size, plain float64) {
+	limit := max(math.Ceil(plain), math.Round(z.ascent*size))
+	from, high := h.at(z.capital.round*size), topOf(segments)
+	if high <= limit || limit <= from {
+		return
+	}
+	for i := range segments {
+		for j := range segments[i].points {
+			if p := &segments[i].points[j]; -p.y > from {
+				p.y = -(from + (-p.y-from)*(limit-from)/(high-from))
+			}
+		}
+	}
+}
+
+// topOf is the height of the highest point of segments.
+func topOf(segments []outlineSegment) float64 {
+	top := math.Inf(-1)
+	for i := range segments {
+		for _, p := range segments[i].points[:segments[i].count()] {
+			top = max(top, -p.y)
+		}
+	}
+	return top
 }
 
 // alignBars moves the horizontal strokes of a glyph between its zones, such as

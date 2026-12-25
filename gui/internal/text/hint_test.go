@@ -227,3 +227,35 @@ func TestHintThinStrokes(t *testing.T) {
 		t.Errorf("a face without a known stroke is stretched: %+v", h)
 	}
 }
+
+// Hinting pushes no accent out of the cell of its face, nor further out.
+func TestHintKeepsAccentsInCell(t *testing.T) {
+	for name, face := range hintFaces(t) {
+		var buf sfnt.Buffer
+		for _, r := range "ÉÅÊÖŇÑŽ" {
+			id, ok := face.glyphIndex(&buf, r)
+			if !ok {
+				t.Fatalf("%s lacks %c", name, r)
+			}
+			for size := 10.0; size <= 40; size++ {
+				key, err := GlyphKey(face, id, size, 0, face.Variations)
+				if err != nil {
+					t.Fatal(err)
+				}
+				plain, err := Rasterize(face, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				key.Hint = true
+				hinted, err := Rasterize(face, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, ascent, _, _ := face.lineMetrics(&buf, size)
+				if hinted.Origin.Y+1 < min(plain.Origin.Y+1, -int(math.Round(ascent))) {
+					t.Errorf("%s %c at %v: top at %d, %d without hinting", name, r, size, hinted.Origin.Y+1, plain.Origin.Y+1)
+				}
+			}
+		}
+	}
+}

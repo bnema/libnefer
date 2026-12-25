@@ -93,7 +93,9 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 		return Mask{}, err
 	}
 	if key.Hint {
-		h := face.hintZones().heights(float64(key.Size) / 64)
+		size, plain := float64(key.Size)/64, topOf(segments)
+		z := face.hintZones()
+		h := z.heights(size)
 		for i := range segments {
 			for j := range segments[i].points {
 				p := &segments[i].points[j]
@@ -101,7 +103,8 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 			}
 		}
 		if h.n > 0 {
-			alignBars(segments, float64(key.Size)/64)
+			alignBars(segments, size)
+			z.keepTop(segments, &h, size, plain)
 		}
 	}
 	if len(segments) == 0 {
