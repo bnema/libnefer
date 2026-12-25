@@ -8,14 +8,27 @@
 //	<dir>/live/<session>/env
 //	<dir>/live/<name>.fish
 //
-// A session is any 16-byte key the caller chooses, written as 32 lowercase
-// hexadecimal digits. The name is that of the program: it names the script, its
+// A session is any 16-byte key the caller chooses, except the zero key, written
+// as 32 lowercase hexadecimal digits. The methods that take a session reject the
+// zero key, as Prune would never remove its directory. The name is that of the program: it names the script, its
 // fish function and variables, and the variable that hands a shell its launch
 // values, so that the hooks of two programs can run in one shell. See the
 // package example.
 //
 // Concurrency: the caller serializes the calls for one session; calls for
 // different sessions can run at the same time. Call Prune before any of them.
+//
+// Sharing: give each program a directory of its own. Programs sharing one also
+// share <dir>/live, where Prune of one removes the session directories of
+// another that have no working link. Call Prune only while holding the program's
+// single-instance lock, such as the one of the daemon package of this module:
+// it can remove what another instance is writing.
+//
+// Variables: each line of an environment file, and of the launch values, is one
+// variable. Names must be valid shell variable names and values must not
+// contain a newline; nothing checks this. fish splits a variable whose name ends
+// in PATH at colons, and once it holds several values, as one present at launch
+// often does, the hook no longer changes or erases it.
 //
 // Durability: links and files are replaced by a rename, so a reader sees the old
 // one or the new one. Nothing is synced: this state is for a runtime directory
@@ -118,6 +131,14 @@ func New(dir, name string) (*Sockets, error) {
 // PublishEnvironment.
 func (s *Sockets) ShellEnvironmentVariable() string { return s.shellVariable }
 
+// checkSession rejects the zero key, whose directory Prune would never remove.
+func checkSession(session [16]byte) error {
+	if session == [16]byte{} {
+		return errors.New("livesocket: zero session key")
+	}
+	return nil
+}
+
 func (s *Sockets) sessionDir(session [16]byte) string {
 	return filepath.Join(s.root, hex.EncodeToString(session[:]))
 }
@@ -168,13 +189,16 @@ func (s *Sockets) Link(session [16]byte, socket Socket, runtimeDir, value string
 	keep := false
 	if end.dead() {
 		// The session's own link survives a missing end, never a cycle.
-		if end.own && !end.cycle {
+		if end.own && !end.cycle && checkSession(session) == nil {
 			info, err := os.Lstat(address)
 			keep = err == nil && info.Mode()&fs.ModeSymlink != 0
 		}
 		if !keep {
 			return "", fmt.Errorf("livesocket: %s: %w", value, ErrDeadAddress)
 		}
+	}
+	if err := checkSession(session); err != nil {
+		return "", err
 	}
 	if len(address) > unixsock.MaxPathLen {
 		return "", fmt.Errorf("livesocket: address %s exceeds the unix socket path limit", address)
@@ -288,6 +312,9 @@ func (s *Sockets) resolve(session [16]byte, target string) chainEnd {
 // PublishEnvironment atomically replaces the session's environment file with
 // data, one KEY=value line per variable.
 func (s *Sockets) PublishEnvironment(session [16]byte, data []byte) error {
+	if err := checkSession(session); err != nil {
+		return err
+	}
 	return s.writeFile(filepath.Join(s.sessionDir(session), envFileName), data)
 }
 
@@ -304,8 +331,11 @@ func (s *Sockets) WriteFishHook() error {
 // FishHook returns the fish command that installs a prompt hook following the
 // session's environment file, if the hook is available. Run it in a new fish
 // shell, for example with fish -C, and give that shell its launch values in
-// ShellEnvironmentVariable.
+// ShellEnvironmentVariable. There is none for the zero key.
 func (s *Sockets) FishHook(session [16]byte) (string, bool) {
+	if checkSession(session) != nil {
+		return "", false
+	}
 	script := filepath.Join(s.root, s.hookName)
 	if info, err := os.Lstat(script); !s.hookWritten.Load() || err != nil || !info.Mode().IsRegular() {
 		return "", false
@@ -359,6 +389,9 @@ func (s *Sockets) writeFile(path string, data []byte) (retErr error) {
 
 // Unlink removes the session's address for socket, if any.
 func (s *Sockets) Unlink(session [16]byte, socket Socket) error {
+	if err := checkSession(session); err != nil {
+		return err
+	}
 	address, err := s.address(session, socket)
 	if err != nil {
 		return err

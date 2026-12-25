@@ -204,6 +204,37 @@ func TestLinkFailures(t *testing.T) {
 	}
 }
 
+// Prune never removes the directory of the zero key, so nothing may create or
+// use it.
+// real I/O: real filesystem.
+func TestZeroSessionKeyIsRejected(t *testing.T) {
+	var zero [16]byte
+	s := newSockets(t, shortTempDir(t))
+	require.NoError(t, s.WriteFishHook())
+
+	address, err := s.Link(zero, SSHAgent, "", "/run/agent")
+	require.Error(t, err)
+	require.Empty(t, address)
+	require.Error(t, s.PublishEnvironment(zero, []byte("A=1\n")))
+	require.Error(t, s.Unlink(zero, SSHAgent))
+	command, ok := s.FishHook(zero)
+	require.False(t, ok)
+	require.Empty(t, command)
+	require.NoDirExists(t, s.sessionDir(zero))
+
+	// A dead address is still reported first, even beside a link that an
+	// earlier version left under the zero key.
+	require.NoError(t, s.ensureDirs(s.sessionDir(zero)))
+	own := filepath.Join(s.sessionDir(zero), "ssh-agent")
+	require.NoError(t, os.Symlink("/run/gone", own))
+	for _, value := range []string{own, filepath.Join(s.sessionDir(sessionTwo), "ssh-agent")} {
+		_, err := s.Link(zero, SSHAgent, "", value)
+		require.ErrorIs(t, err, ErrDeadAddress)
+	}
+	require.Error(t, s.Unlink(zero, SSHAgent))
+	requireTarget(t, own, "/run/gone")
+}
+
 // real I/O: real filesystem.
 func TestUnlink(t *testing.T) {
 	s := newSockets(t, shortTempDir(t))
