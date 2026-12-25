@@ -2,16 +2,16 @@
 # Written by 'make coverage-update', checked by 'make coverage-check'.
 . 17.6
 guitest 100.0
-host 89.5
+host 89.6
 internal/bidi 88.9
 internal/css 93.7
 internal/edit 90.3
 internal/image 75.0
-internal/layout 94.3
+internal/layout 94.4
 internal/presentation/buffers 91.3
-internal/presentation/session 10.7
+internal/presentation/session 10.5
 internal/presentation/syncobj 33.0
 internal/presentation/vkdevice 10.4
-internal/render 90.5
-internal/text 82.2
+internal/render 96.9
+internal/text 84.4
 internal/ui 94.2
