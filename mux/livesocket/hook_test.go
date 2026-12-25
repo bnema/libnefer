@@ -12,7 +12,9 @@ import (
 // runFish runs script in a real fish with its own configuration directory, and
 // the given variables on top of an empty environment. It returns what the script
 // appended to $out: fish itself writes to its output when a prompt is emitted.
-// Without fish the test is skipped, except in CI, where it must run.
+// Without fish the test is skipped, except in CI, where it must run. In a new
+// home, the first prompt of fish starts a detached process that writes thousands
+// of completions there, after the test: FISH_UNIT_TESTS_RUNNING prevents it.
 func runFish(t *testing.T, script string, env ...string) string {
 	t.Helper()
 	fish, err := exec.LookPath("fish")
@@ -25,7 +27,7 @@ func runFish(t *testing.T, script string, env ...string) string {
 	home := shortTempDir(t)
 	out := filepath.Join(home, "out")
 	cmd := exec.CommandContext(t.Context(), fish, "-c", "set -g out "+FishQuote(out)+"\n"+script)
-	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_DATA_HOME=" + filepath.Join(home, "data")}, env...)
+	cmd.Env = append([]string{"FISH_UNIT_TESTS_RUNNING=1", "PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_DATA_HOME=" + filepath.Join(home, "data")}, env...)
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	result, err := os.ReadFile(out)
