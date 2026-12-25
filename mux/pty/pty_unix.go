@@ -67,9 +67,15 @@ type Options struct {
 	// ReadEndsAtExit makes Read return io.EOF once the program itself has
 	// exited and what it wrote has been read, even while a background process
 	// keeps the terminal. Of what such a process goes on printing, at most
-	// 256 KiB more are read. Without it, io.EOF comes once every process has
-	// left the terminal. The terminal's echo of the last input the program read
-	// is not something it wrote, and can be missing.
+	// 256 KiB more are read. The terminal's echo of the last input the program
+	// read is not something it wrote, and can be missing.
+	//
+	// An io.EOF returned after the program has exited is final: every later Read
+	// returns it, until Close. One returned before is not. It says that no
+	// process had the terminal open then, as without this option, and a program
+	// that closed its descriptors can open /dev/tty again and print. Read does
+	// not tell the two apart. Stop at the first io.EOF unless such output
+	// matters.
 	//
 	// It has no effect on macOS, where a pending Read cannot be interrupted.
 	ReadEndsAtExit bool
@@ -217,7 +223,11 @@ func (p *PTY) watch() {
 // makes reads of the master fail with EIO. A gone child is a normal end of
 // stream, so EIO is mapped to io.EOF here. Close must still be called. On Linux,
 // a Read interrupted by Close returns an error matching os.ErrClosed instead.
-// See Options.ReadEndsAtExit for a program that leaves others on its terminal.
+//
+// io.EOF says that no process has the terminal open. A program that is still
+// running can open /dev/tty again, and a later Read then returns what it prints.
+// With Options.ReadEndsAtExit, io.EOF also comes once the program has exited,
+// and from then on it is final. See that option for when to stop reading.
 func (p *PTY) Read(b []byte) (int, error) {
 	if p.drain == nil {
 		return p.read(b)

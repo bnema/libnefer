@@ -177,6 +177,24 @@ func TestTheEndAtExitIsFinal(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrClosed)
 }
 
+// real I/O: a program leaves its terminal, then opens it again: the io.EOF in
+// between is not the end.
+func TestAnEndBeforeTheExitIsNotFinal(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "gate")
+	f := openFifo(t, gate)
+	p := startTerminal(t, terminal, `exec </dev/null >/dev/null 2>&1; read line <"$0"; exec >/dev/tty; printf back`, gate)
+	require.Empty(t, readToEnd(t, p), "while the program runs without its terminal")
+
+	_, err := fmt.Fprintln(f, "go")
+	require.NoError(t, err)
+	wait(t, p.exited, "the exit")
+
+	require.Equal(t, "back", readToEnd(t, p))
+	n, err := p.Read(make([]byte, 1))
+	require.Zero(t, n)
+	require.ErrorIs(t, err, io.EOF, "the end after the exit")
+}
+
 // real I/O: output waits in the terminal of an exited program, once as much was
 // read after the exit as may be. The number is written out: it is the bound that
 // the documentation of Options.ReadEndsAtExit gives.
