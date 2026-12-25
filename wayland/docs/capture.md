@@ -1,146 +1,146 @@
 # Toplevel and output capture
 
-The `bnema.dev/libnefer/wayland/capture` package lists foreign toplevels and captures a single window or a whole output into a caller-owned buffer. A toplevel capture excludes layer-shell surfaces drawn over the window; output capture shows the output scene, subject to compositor omissions. Neither includes the cursor.
+`bnema.dev/libnefer/wayland/capture` lists windows (toplevels) and captures one
+frame of a window or an output into shared memory. The cursor is never included.
+A window capture leaves out overlays drawn over it.
 
-Listing uses `ext_foreign_toplevel_list_v1`. Toplevel capture uses `ext_foreign_toplevel_image_capture_source_manager_v1`; whole-output capture uses `ext_output_image_capture_source_manager_v1`. Both use `ext_image_copy_capture_manager_v1` and `wl_shm` for the frame copy.
+Frames are `argb8888` or `xrgb8888`. Continuous capture and DMA-BUF are not
+provided.
 
-## Scope
-
-- Listing: toplevel `ID`, `Identifier`, `AppID` and `Title`, from `Lister.Toplevels()`.
-- Capture: one frame of a toplevel or output into a `Frame`, as `argb8888` or `xrgb8888`.
-- Not provided: continuous capture, DMA-BUF, cursor capture, virtual input, any allowlist or session policy.
-
-Authorization belongs to the compositor. A refusal comes back as `ErrDenied`.
-
-## Why the other adapters are omitted
-
-Compared with what a NeferWL control socket already offers (headless sessions, and desktop sessions once NV-05 lands):
-
-| Need | Control socket | This module | Decision |
-|---|---|---|---|
-| Inject keys, text, pointer | Yes: `inject` (key, type, pointer, swipe), gated by capabilities (NV-05) | no | **Omitted.** `virtualkeyboard` and `wlrvirtualpointer` exist in the bindings, but a client built on them would duplicate control input and, on NeferWL, bypass the NV-05 grants. Revisit for non-NeferWL compositors only. |
-| Capture a whole output | Yes: `shot` (PNG of the presented scene, selected by output name) | `NewOutputCapturer` | Supports a reusable shm frame selected by output global. |
-| Capture one window without overlays | No: `shot` only selects an output | `NewCapturer` | Supports capture of a single foreign toplevel. |
-| Target a window for input | `do --target mark:NAME` only | n/a | Out of scope (session policy). |
-
-Evidence: `internal/adapters/control/control.go` (ops `do`, `inject`, `shot`; `target must be mark:NAME`) and `shot.go` (`Output` is the only selector) in neferwl.
-
-## Authorization
-
-NeferWL allows capture only when the session is unlocked, the client is not sandboxed, and the executable behind the connection holds `capture` in `/etc/neferwl/permissions`. NeferWL checks at session creation and again per frame. Listing toplevels requires `windows`. An invalid permissions file denies everyone. Ephemeral headless sessions skip these permission checks; sandboxed clients are still refused.
-
-Without a `capture` grant, `Capture` returns `ErrDenied`. See [NeferWL permissions](https://git.bnema.dev/neferwl/src/branch/main/docs/permissions.md) for grant management.
-
-## Usage
-
-Everything runs on the connection's owner goroutine, like the rest of the module. `Capture` dispatches the connection's events while it waits, and hands them to the `Handler` you pass to `NewCapturer` or `NewOutputCapturer` (nil discards them).
-
-Toplevel `Capture` also calls `Lister.Dispatch`, which replaces the slice `Lister.Toplevels()` returned. Keep the `Toplevel` values you need (they are copies), not the slice: do not range over an old `Toplevels()` result across a `Capture` call.
+## List and capture a window
 
 ```go
-conn, err := wayland.Connect(ctx, "")
-if err != nil {
-	return fmt.Errorf("connect: %w", err)
-}
-defer conn.Close()
+package main
 
-lister, err := capture.NewLister(conn)
-if err != nil {
-	return fmt.Errorf("toplevel list: %w", err) // errors.Is(err, capture.ErrUnsupported)
-}
-defer lister.Close()
-capturer, err := capture.NewCapturer(conn, lister, nil)
-if err != nil {
-	return fmt.Errorf("capturer: %w", err)
-}
-defer capturer.Close()
+import (
+	"context"
+	"fmt"
+	"log"
 
-// Apply the compositor's events until the toplevel you want is listed.
-var target capture.Toplevel
-for target.ID == 0 {
-	select {
-	case <-conn.Wake():
-		if err := conn.Dispatch(nil); err != nil {
-			return err
-		}
-	case <-lister.Changed():
-	case <-ctx.Done():
-		return ctx.Err()
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/capture"
+)
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) error {
+	conn, err := wayland.Connect(ctx, "")
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	lister, err := capture.NewLister(conn)
+	if err != nil {
+		return err
+	}
+	defer lister.Close()
+	capturer, err := capture.NewCapturer(conn, lister, nil)
+	if err != nil {
+		return err
+	}
+	defer capturer.Close()
+
+	if err := conn.Roundtrip(); err != nil { // receive the current windows
+		return err
 	}
 	if err := lister.Dispatch(); err != nil {
 		return err
 	}
-	for _, t := range lister.Toplevels() { // valid until the next lister.Dispatch
-		if t.AppID == "firefox" {
-			target = t // a copy: the slice is not kept
-		}
+	toplevels := lister.Toplevels()
+	if len(toplevels) == 0 {
+		return fmt.Errorf("no window listed")
 	}
-}
+	target := toplevels[0] // copy it: Capture replaces the slice
 
-var frame capture.Frame // reuse it: Pix is only reallocated when it is too small
-for range 10 {
-	switch err := capturer.Capture(ctx, target, &frame); {
-	case err == nil:
-		use(frame.Pix, frame.Width, frame.Height, frame.Stride, frame.Format)
-	case errors.Is(err, capture.ErrGone):
-		return nil // the toplevel closed, or the handle is stale
-	case errors.Is(err, capture.ErrDenied):
-		return fmt.Errorf("not allowed to capture: %w", err)
-	default:
-		return err // ErrStopped, ErrUnsupported, ctx.Err(), transport errors
+	var frame capture.Frame // reuse it for the next captures
+	if err := capturer.Capture(ctx, target, &frame); err != nil {
+		return err
 	}
+	fmt.Println(target.AppID, target.Title, frame.Width, frame.Height, len(frame.Pix))
+	return nil
 }
 ```
 
-For whole-output capture, take the `Global` of an output from `conn.Outputs()` and pass it to `Capture`. The output capturer applies a bounded batch of pending connection events before resolving the global.
+To follow windows that open later, call `Lister.Dispatch` when `Lister.Changed`
+fires, and keep dispatching the connection.
+
+## Capture an output
 
 ```go
-outputCapturer, err := capture.NewOutputCapturer(conn, nil)
-if err != nil {
-	return fmt.Errorf("output capturer: %w", err)
-}
-defer outputCapturer.Close()
+package main
 
-var frame capture.Frame
-if err := outputCapturer.Capture(ctx, global, &frame); err != nil {
-	return err
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"bnema.dev/libnefer/wayland"
+	"bnema.dev/libnefer/wayland/capture"
+)
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
 }
-use(frame.Pix, frame.Width, frame.Height, frame.Stride, frame.Format)
+
+func run(ctx context.Context) error {
+	conn, err := wayland.Connect(ctx, "")
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	capturer, err := capture.NewOutputCapturer(conn, nil)
+	if err != nil {
+		return err
+	}
+	defer capturer.Close()
+
+	var frame capture.Frame
+	for _, out := range conn.Outputs() {
+		if err := capturer.Capture(ctx, out.Global, &frame); err != nil {
+			return err
+		}
+		fmt.Println(out.Name, frame.Width, frame.Height, frame.Stride)
+	}
+	return nil
+}
 ```
 
-### Errors
+`Capture` dispatches connection events while it waits. Pass a `wayland.Handler` to
+the constructor to receive them; nil discards them.
+
+## Errors
+
+Match them with `errors.Is`.
 
 | Error | Meaning |
 |---|---|
-| `ErrUnsupported` | A required global is missing (also matches `*wayland.CapabilityError`), or the compositor offers no `argb8888`/`xrgb8888` shm format. |
-| `ErrDenied` | The compositor refused: while the source is available, the session was stopped before constraints or the frame failed for an unknown reason; or the frame failed twice with `buffer_constraints`. |
-| `ErrGone` | The toplevel or output is unavailable, including when removal stops a session or frame. No capture request is sent for an unknown source. |
-| `ErrStopped` | The capture session was stopped while the source is still available. |
-| `wayland.ErrClosed` | The capturer is closed. |
-| `ctx.Err()` | `ctx` ended first. The source, session and frame are destroyed. |
+| `ErrUnsupported` | The compositor lacks a protocol or a usable buffer format |
+| `ErrDenied` | The compositor refused the capture |
+| `ErrGone` | The window or output is closed or unknown |
+| `ErrStopped` | The compositor stopped the session; the source still exists |
+| `wayland.ErrClosed` | The capturer is closed |
+| `ctx.Err()` | The context ended first |
 
-Transport and binding errors are wrapped with the failing step (`capture: create session: ...`) and keep their cause for `errors.Is` and `errors.As`; always match the sentinels with `errors.Is`.
+## NeferWL permissions
 
-A `buffer_constraints` failure is retried once, at once, with the latest constraints the compositor sent (it sends new ones before the failure, or none when the size did not change), before `ErrDenied`. A buffer larger than the protocol can describe (int32 sizes) is `ErrUnsupported`.
-
-### Allocations
-
-The shm buffer is reused while the source keeps its size and format, and `Frame.Pix` is reused when it is large enough. A same-size capture still allocates a small constant number of objects (12 measured: the source, session and frame proxies of the generated bindings, and wlturbo's entries for destroyed objects), independent of the image size. `TestAllocCaptureSteady` and `TestAllocOutputCapture` guard that.
-
-## Tests
-
-The package tests need no compositor: `make check` and `make race` drive the code over a socketpair with the `wireServer` harness (root `capture_*_wire_test.go`).
-
-The headless tests start a NeferWL in an isolated runtime directory. `make e2e`, from the repository root, runs them; to run only the capture ones, from `wayland/`:
+On the desktop and in persistent headless sessions, list your executable in
+`/etc/neferwl/permissions`:
 
 ```sh
-NEFERWL_BIN=$(which neferwl) go test -run Headless ./capture
+sudo neferwl permission add -- /usr/local/bin/myapp capture,windows
 ```
 
-They map a toplevel filled with colour A and a layer-shell overlay filled with colour B over it, then check:
+- Without `capture`, `Capture` returns `ErrDenied`.
+- Without `windows`, the window list stays empty, with no error.
+- A locked session or a sandboxed client cannot capture.
+- Ephemeral headless sessions need no grant.
 
-- **capture**: the frame has the toplevel's size and holds only colour A, while a capture of the output shows the overlay;
-- **wrong target**: capturing a closed toplevel returns `ErrGone`;
-- **cancellation**: cancelling the context leaves the compositor healthy and the connection usable.
-
-Ephemeral headless sessions skip NeferWL's permission checks, so these tests need no grant. The wire tests cover a refused capture (`ErrDenied`).
+See [NeferWL permissions](https://git.bnema.dev/neferwl/src/branch/main/docs/permissions.md).

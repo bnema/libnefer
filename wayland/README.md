@@ -1,14 +1,16 @@
 # wayland
 
-`bnema.dev/libnefer/wayland` is a Wayland client toolkit library for Go: connection, outputs, surface roles, seat and DMA-BUF presentation. It does not render and holds no application policy. No cgo required.
+`bnema.dev/libnefer/wayland` is a Wayland client library for Go: outputs, surfaces,
+input, clipboard, DMA-BUF presentation and capture. It does not render. No cgo.
 
 > [!WARNING]
-> **Early development.** Expect bugs and breaking changes.
+> Early development: expect bugs and breaking changes.
 
 ## Requirements
 
-- Linux, kernel 6.6 or newer (DRM syncobj eventfd).
-- A compositor advertising `zwp_linux_dmabuf_v1` (v4) and `wp_linux_drm_syncobj_manager_v1`.
+- Linux, and Go 1.27.
+- For surfaces, a compositor with linux-dmabuf v4 and linux-drm-syncobj. Layer
+  surfaces also need wlr-layer-shell.
 - `libxkbcommon` at runtime for keyboard input.
 
 ## Install
@@ -17,77 +19,94 @@
 go get bnema.dev/libnefer/wayland
 ```
 
-Requires Go 1.27.
-
-## Usage
-
-The library does not render: the application allocates DMA-BUFs, draws into them and hands them to `Surface.ImportBuffer` and `Surface.Present` with explicit-sync points. The loop runs on one owner goroutine:
+## Open a layer surface
 
 ```go
-conn, err := wayland.Connect(ctx, "")
-if err != nil {
-	return fmt.Errorf("connect: %w", err)
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+
+	"bnema.dev/libnefer/wayland"
+)
+
+type handler struct {
+	wayland.NopHandler // implement only what you need
+	closed             bool
 }
-defer conn.Close()
-surf, err := conn.NewLayerSurface(wayland.LayerConfig{Level: wayland.LayerTop, Width: 240, Height: 90})
-if err != nil {
-	return fmt.Errorf("layer surface: %w", err)
+
+func (h *handler) Configure(id wayland.SurfaceID, width, height int32) {
+	log.Println("surface is presentable:", width, height)
 }
-defer surf.Close()
-for {
-	select {
-	case <-conn.Wake():
-		if err := conn.Dispatch(handler); err != nil { // handler: a wayland.Handler
-			return fmt.Errorf("dispatch: %w", err)
-		}
-	case <-ctx.Done():
-		return nil
+
+func (h *handler) Closed(wayland.SurfaceID) { h.closed = true }
+
+func (h *handler) Error(err error) { log.Println(err) }
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
 	}
 }
-```
 
-The handler receives `Configure`, after which the surface is presentable, then `Frame` when the next `Present` is allowed. Embed `wayland.NopHandler` to implement only the methods you need.
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 
-### Popups
-
-`Conn.NewPopup` creates an `xdg_popup` on a layer surface, a toplevel or another popup: a menu or tooltip placed relative to an anchor rectangle of its parent. With `Grab` the popup takes the keyboard and the compositor dismisses it on a click outside; the grab needs the `PointerEvent.Serial` of the button press that opened it. The compositor can dismiss a popup at any time, so a handler must implement `PopupDone` (embedded `NopHandler` ignores it) and close the popup; close popups before their parent.
-
-```go
-func (h *handler) Pointer(ev *wayland.PointerEvent) {
-	if ev.Kind != wayland.PointerButton || !ev.Pressed {
-		return
-	}
-	popup, err := h.conn.NewPopup(wayland.PopupConfig{
-		Parent: h.bar, // a layer surface
-		Place: wayland.PopupPlacement{
-			Anchor: wayland.Rect{X: 100, Y: 0, Width: 24, Height: 30}, // on the parent, logical px
-			Edge:   wayland.EdgeBottom, Gravity: wayland.EdgeBottomRight,
-			Adjust: wayland.AdjustSlideX | wayland.AdjustFlipY,
-			Width:  200, Height: 120,
-		},
-		Grab: true, Serial: ev.Serial,
-	})
+	conn, err := wayland.Connect(ctx, "")
 	if err != nil {
-		h.err = err
-		return
+		return err
 	}
-	h.popup = popup // presentable after Configure, like any surface
-}
+	defer conn.Close()
 
-func (h *handler) PopupDone(id wayland.SurfaceID) {
-	if h.popup != nil && h.popup.ID() == id {
-		h.err = h.popup.Close()
-		h.popup = nil
+	surf, err := conn.NewLayerSurface(wayland.LayerConfig{Level: wayland.LayerTop, Width: 240, Height: 90})
+	if err != nil {
+		return err
 	}
+	defer surf.Close()
+
+	h := &handler{}
+	for !h.closed {
+		select {
+		case <-conn.Wake():
+			if err := conn.Dispatch(h); err != nil {
+				return err
+			}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	return nil
 }
 ```
 
-`Surface.Reposition` moves a mapped popup (`xdg_wm_base` version 3).
+Nothing shows until you present a buffer. Allocate and draw DMA-BUFs, then call
+`Surface.ImportBuffer`, `ImportTimeline` and `Present`. After `Frame`, you may
+present again.
 
-### Toplevel and output capture
+## Popups
 
-The `capture` package lists foreign toplevels and captures a single window without overlays via `capture.NewCapturer`, or a whole output by registry global via `capture.NewOutputCapturer`. Both copy into reusable shm frames without the cursor. On the NeferWL desktop and in persistent headless sessions, capture requires an unlocked session, an unsandboxed client, and a `capture` grant for its executable in `/etc/neferwl/permissions`; listing toplevels requires `windows`. See [docs/capture.md](docs/capture.md).
+`Conn.NewPopup` opens a menu or tooltip on a surface. A grab needs the `Serial` of
+the `PointerEvent` that opened it. Close the popup on `PopupDone`, and always
+before its parent.
+
+## Capture
+
+The [capture](docs/capture.md) package lists windows and captures a window or an
+output.
+
+## Pitfalls
+
+- Use the connection, surfaces and seat from the goroutine that calls `Dispatch`.
+  Never call `Dispatch` from a handler.
+- Event pointers and `KeyEvent.Text` are valid only during the callback.
+- `Closed` does not close the surface: call `Surface.Close`.
+- The compositor can change its DMA-BUF preference at any time. See
+  "Rebuilding" in `go doc bnema.dev/libnefer/wayland`.
 
 ## License
 
-MIT
+[MIT](LICENSE)

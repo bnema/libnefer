@@ -101,8 +101,8 @@ func (c *Conn) newPositioner(p *PopupPlacement) (*xdgshell.XdgPositioner, error)
 	return pos, nil
 }
 
-// NewPopup creates an xdg_popup on a layer surface, a toplevel or another
-// popup. It becomes presentable after the first Handler.Configure, which
+// NewPopup creates an xdg_popup, such as a menu or tooltip, on a layer surface,
+// a toplevel or another popup. It becomes presentable after the first Handler.Configure, which
 // reports the size the compositor gave it. Handle [Handler.PopupDone]: the
 // compositor dismisses the popup on an outside click or when the grab is
 // denied, and the popup must then be closed.

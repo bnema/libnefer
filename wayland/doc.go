@@ -1,6 +1,7 @@
 // Package wayland is a Wayland client toolkit library for Go: connection,
 // outputs, surface roles, seat and DMA-BUF presentation. It does not render
-// and holds no application policy.
+// and holds no application policy. Keyboard input loads libxkbcommon at
+// runtime.
 //
 // # Rebuilding after a dmabuf feedback change
 //

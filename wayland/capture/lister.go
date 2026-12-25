@@ -63,6 +63,8 @@ type Lister struct {
 
 // NewLister binds ext_foreign_toplevel_list_v1 on c. A missing global yields
 // an error matching both [ErrUnsupported] and [wayland.CapabilityError].
+// NeferWL reports no error to a client that lacks a required windows
+// capability: the list stays empty.
 func NewLister(c *wayland.Conn) (*Lister, error) {
 	l := newLister(nil, connQueue{c})
 	list, _, err := c.Bind(extforeigntoplevellist.ExtForeignToplevelListInterface, 1,

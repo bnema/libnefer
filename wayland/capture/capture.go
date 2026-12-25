@@ -8,11 +8,12 @@ import (
 
 var (
 	// ErrUnsupported reports a missing protocol global or a buffer format the
-	// compositor offers and this package cannot use. A missing global also
-	// unwraps to a [wayland.CapabilityError].
+	// compositor offers and this package cannot use, or a frame too large for the
+	// protocol. A missing global also unwraps to a [wayland.CapabilityError].
 	ErrUnsupported = errors.New("capture: unsupported")
-	// ErrDenied reports a refused session or a frame that failed for an
-	// unknown reason while the source was still valid.
+	// ErrDenied reports a refused session, or a frame that failed for an
+	// unknown reason or twice on buffer constraints, while the source was still
+	// valid.
 	ErrDenied = errors.New("capture: denied")
 	// ErrGone reports a closed or unknown toplevel, or an unavailable output.
 	ErrGone = errors.New("capture: source gone")

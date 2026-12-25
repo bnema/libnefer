@@ -34,13 +34,14 @@ func NewOutputCapturer(c *wayland.Conn, h wayland.Handler) (*OutputCapturer, err
 
 // Capture copies one frame of the output identified by global (see
 // [wayland.Output.Global]) into dst, growing dst.Pix only when it is too
-// small. The capture does not include the cursor. An unknown or not yet
+// small. The capture shows the output scene, overlays included, subject to what
+// the compositor omits. It does not include the cursor. An unknown or not yet
 // described output returns [ErrGone] without sending a capture request.
 // Capture dispatches up to one batch of pending connection events before
 // resolving the output; a removal queued behind a full batch is seen by the
 // next call.
-// Capture returns [ErrDenied] on refusal, [ErrStopped] when an active session
-// stops while the output is still present, [ErrUnsupported] when no usable
+// Capture returns [wayland.ErrClosed] after Close, [ErrDenied] on refusal,
+// [ErrStopped] when an active session stops while the output is still present, [ErrUnsupported] when no usable
 // shm format is offered, and ctx.Err() when ctx ends first. Transport and
 // binding errors are wrapped with the failing step. The source, session and
 // frame objects are destroyed on every path after creation.

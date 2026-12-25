@@ -43,8 +43,8 @@ func (cp *Capturer) Close() error {
 
 // Capture copies one frame of t into dst, growing dst.Pix only when it is too
 // small. The toplevel is captured without the cursor and without any overlay.
-// It returns [ErrGone] for a closed or unknown toplevel without sending a
-// request, [ErrDenied] when the compositor refuses, [ErrUnsupported] when no
+// It returns [wayland.ErrClosed] after Close, [ErrGone] for a closed or unknown
+// toplevel without sending a request, [ErrDenied] when the compositor refuses, [ErrUnsupported] when no
 // usable shm format is offered and ctx.Err() when ctx ends first. Transport
 // and binding errors are wrapped with the failing step ("capture: create
 // session: ..."): match the sentinels with errors.Is. The source, session
