@@ -24,6 +24,12 @@
 // Otherwise a Publish of the same generation can replace the manifest that the
 // record names.
 //
+// Undo: once it is known that the record of a publication was not written,
+// CollectIncarnationGarbage with the recorded reference, or a zero one
+// (&snapshot.CheckpointRef{}) when nothing was recorded, puts HEAD back and
+// removes the newer generation. The next Publish of that generation then
+// succeeds.
+//
 // Concurrency: the methods of a Repository are safe for concurrent use, and
 // those that take an incarnation run one at a time for it. SnapshotIncarnations
 // takes no lock. Nothing coordinates two Repository values or two processes on
