@@ -52,7 +52,7 @@ func (r *Repository) CollectIncarnationGarbage(ctx context.Context, id snapshot.
 		if err := r.removeIncarnationLocked(id); err != nil {
 			return fmt.Errorf("remove orphan snapshot incarnation %s: %w", id.String(), safeFilesystemError(err))
 		}
-		if err := r.syncDirectory(filepath.Join(r.dir, repositorySessionsDir)); err != nil {
+		if err := r.syncDirectory(filepath.Join(r.dir, repositorySessionsDir)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("sync snapshot sessions directory: %w", safeFilesystemError(err))
 		}
 		r.log.Info("snapshot_garbage_collected", "incarnation", id.String(), "action", "remove-incarnation")

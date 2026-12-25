@@ -186,6 +186,17 @@ func TestCollectGarbage(t *testing.T) {
 	}
 }
 
+// real I/O: reads and writes real files in temp directories.
+func TestCollectOrphanWithoutSessionsDirectory(t *testing.T) {
+	t.Parallel()
+	repository := New(privateDir(t), nil)
+	require.NoError(t, os.Mkdir(repository.dir, 0o700))
+	id := testIncarnationID("work")
+
+	require.NoError(t, repository.DeleteIncarnation(t.Context(), id))
+	require.NoError(t, repository.CollectIncarnationGarbage(t.Context(), id, nil))
+}
+
 func publishGarbageCollectionGenerations(t *testing.T, repository *Repository, name string, count uint64) []snapshot.Publication {
 	t.Helper()
 	publications := make([]snapshot.Publication, 0, count)
