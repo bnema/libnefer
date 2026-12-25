@@ -12,6 +12,6 @@ internal/presentation/buffers 91.3
 internal/presentation/session 10.5
 internal/presentation/syncobj 33.0
 internal/presentation/vkdevice 10.4
-internal/render 96.9
-internal/text 84.4
-internal/ui 94.2
+internal/render 97.8
+internal/text 85.8
+internal/ui 94.3
