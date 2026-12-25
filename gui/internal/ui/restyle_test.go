@@ -196,3 +196,64 @@ func TestCellsInheritWeightAndLineHeight(t *testing.T) {
 	paint(cells + ` cells { line-height: 0; }`)
 	require.Equal(t, 0.8, h.area.Height)
 }
+
+// Weights of one variable font in one frame each keep their widths, their
+// glyphs and, in an editor, their caret.
+func TestVariableWeightsInOneFrame(t *testing.T) {
+	p, err := render.NewPreparer(1024, 4)
+	require.NoError(t, err)
+	r, err := newRenderer(RendererConfig{}, &preparing{p: p}, text.DirectorySource("../../testdata/fonts"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close() })
+	require.NoError(t, r.SetStyles(`app { font-family: "Adwaita Sans"; font-size: 20px; align-items: flex-start; display: flex; flex-direction: column; }
+		.title { font-weight: 500; } .badge, input { font-weight: 700; } input { width: 300px; }`))
+	r.Resize(400, 300, 1)
+	const label = "minimum"
+	value := label
+	var out Output
+	var probe float64
+	for range 5 {
+		if _, err := r.Render(&out, &value, func(f *Frame, v *string) {
+			root := f.Root()
+			root.Text(label)
+			root.Text(label, Class("title"))
+			root.Text(label, Class("badge"))
+			root.Input("name", v, Key("name"))
+			probe = root.TextWidth(label, Class("badge"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r.Focus("name")
+	}
+	r.Input(&Input{Kind: InputKey, Keysym: 0xff57, Pressed: true}) // End
+	_, err = r.Render(&out, &value, func(f *Frame, v *string) {
+		root := f.Root()
+		root.Text(label)
+		root.Text(label, Class("title"))
+		root.Text(label, Class("badge"))
+		root.Input("name", v, Key("name"))
+	})
+	require.NoError(t, err)
+	var widths []float64
+	faces := map[*text.Face]bool{}
+	var start, caret float64
+	for _, cmd := range r.rt.output.Display {
+		switch cmd.Op {
+		case "text":
+			run := cmd.Runs[0]
+			last := run.Glyphs[len(run.Glyphs)-1]
+			start = run.Glyphs[0].X
+			widths = append(widths, last.X+last.Advance-start)
+			faces[run.Face] = true
+		case "caret":
+			caret = cmd.Rect.X
+		}
+	}
+	require.Len(t, widths, 4)
+	require.Less(t, widths[0], widths[1])
+	require.Less(t, widths[1], widths[2])
+	require.Equal(t, widths[2], widths[3])
+	require.Equal(t, widths[2], probe)
+	require.InDelta(t, start+widths[3], caret, 0.01, "caret at the end")
+	require.Len(t, faces, 3)
+}

@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
 	"golang.org/x/image/font/sfnt"
 )
 
@@ -36,21 +35,15 @@ type CellGlyph struct {
 // CellFont maps characters to glyphs one by one, without shaping: a cell grid
 // has no ligatures, kerning or bidi. Like its Engine it is single-goroutine.
 type CellFont struct {
+	engine   *Engine
 	catalog  *Catalog
 	requests [4]Request // indexed by cellStyle
 	ascii    [4][128]CellGlyph
 	asciiSet [4][128]bool
 	glyphs   map[cellRune]CellGlyph
-	varied   map[variedFace]*Face
 	buf      sfnt.Buffer
 	size     float64 // of metrics
 	metrics  CellMetrics
-}
-
-// variedFace is a variable face at a weight.
-type variedFace struct {
-	face   *Face
-	weight float32
 }
 
 type cellRune struct {
@@ -82,7 +75,7 @@ func (e *Engine) CellFont(families []string, weight, bold float32) *CellFont {
 			return c
 		}
 	}
-	c := &CellFont{catalog: e.catalog, glyphs: make(map[cellRune]CellGlyph), varied: make(map[variedFace]*Face)}
+	c := &CellFont{engine: e, catalog: e.catalog, glyphs: make(map[cellRune]CellGlyph)}
 	families = slices.Clone(families)
 	for style := range c.requests {
 		r := Request{Families: families, Weight: weight, Italic: style&2 != 0}
@@ -105,7 +98,7 @@ func (c *CellFont) Metrics(size float64) CellMetrics {
 	}
 	width, ascent, height := size*0.6, size*0.8, size*1.2
 	if f := c.primary(); f != nil {
-		f = c.vary(f, c.requests[0].Weight)
+		f = c.engine.atWeight(f, c.requests[0].Weight)
 		if w, a, h, ok := f.lineMetrics(&c.buf, size); ok && h > 0 {
 			width, ascent, height = w, a, h
 		}
@@ -175,21 +168,5 @@ func (c *CellFont) glyph(f *Face, r rune, weight float32) (CellGlyph, bool) {
 	if !ok {
 		return CellGlyph{}, false
 	}
-	return CellGlyph{Face: c.vary(f, weight), ID: id}, true
-}
-
-// vary returns f at a weight when it is variable, else f: the weight of a static
-// face is the one candidates chose. An axis the font lacks is ignored and a
-// weight outside its range clamped.
-func (c *CellFont) vary(f *Face, weight float32) *Face {
-	if !f.Variable {
-		return f
-	}
-	key := variedFace{f, weight}
-	v := c.varied[key]
-	if v == nil {
-		v = f.WithVariations([]font.Variation{{Tag: ot.MustNewTag("wght"), Value: weight}})
-		c.varied[key] = v
-	}
-	return v
+	return CellGlyph{Face: c.engine.atWeight(f, weight), ID: id}, true
 }

@@ -319,6 +319,7 @@ type Face struct {
 	Data          []byte
 	Variations    []font.Variation // immutable after construction; use WithVariations to clone
 	Variable      bool             // fvar table present
+	weights       weightRange      // of a variable face
 	path          string
 	index         int
 	unicodeRanges [4]uint32
@@ -355,13 +356,34 @@ func (f *Face) variationHash() [32]byte {
 // configuring go-text's variation-aware outline and shaping caches independently.
 func (f *Face) WithVariations(v []font.Variation) *Face {
 	clone := *f
-	clone.Shape = font.NewFace(f.Shape.Font)
+	// The shaper keeps one set of coordinates for each *font.Font: give the
+	// clone its own, which shares the tables.
+	shared := *f.Shape.Font
+	clone.Shape = font.NewFace(&shared)
 	clone.Shape.SetVariations(v)
 	clone.zones = nil
 	clone.Variations = append([]font.Variation(nil), v...)
 	clone.variationKey, clone.variationSet = VariationHash(clone.Variations), true
 	return &clone
 }
+
+// weightRange is the range of a wght axis; the zero value means no such axis.
+type weightRange struct{ low, high float32 }
+
+func readWeights(fvar []byte) weightRange {
+	table, _, err := tables.ParseFvar(fvar)
+	if err != nil {
+		return weightRange{}
+	}
+	for _, axis := range table.Axis {
+		if axis.Tag == wght {
+			return weightRange{float32(axis.Minimum), float32(axis.Maximum)}
+		}
+	}
+	return weightRange{}
+}
+
+var wght = ot.MustNewTag("wght")
 
 type Catalog struct {
 	Faces       []*Face
@@ -613,7 +635,7 @@ func Load(source FontSource) (*Catalog, error) {
 			raw, tableErr := loader.RawTable(ot.MustNewTag("fvar"))
 			desc := shape.Describe()
 			id := fmt.Sprintf("%x/%d", sum, index)
-			c.Faces = append(c.Faces, &Face{ID: id, Family: desc.Family, familyKey: font.NormalizeFamily(desc.Family), Aspect: desc.Aspect, Shape: shape, Raster: raster, Data: data, Variable: tableErr == nil && len(raw) > 0})
+			c.Faces = append(c.Faces, &Face{ID: id, Family: desc.Family, familyKey: font.NormalizeFamily(desc.Family), Aspect: desc.Aspect, Shape: shape, Raster: raster, Data: data, Variable: tableErr == nil && len(raw) > 0, weights: readWeights(raw)})
 		}
 	}
 	c.Diagnostics = problems
@@ -676,6 +698,7 @@ func (f *Face) ready() bool {
 	raw, tableErr := loaders[f.index].RawTable(ot.MustNewTag("fvar"))
 	f.Data, f.Shape, f.Raster = data, font.NewFace(parsed), raster
 	f.Variable = tableErr == nil && len(raw) > 0
+	f.weights = readWeights(raw)
 	f.cmap = nil // Shape answers coverage now
 	return true
 }

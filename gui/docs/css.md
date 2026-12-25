@@ -50,7 +50,7 @@ Notation: `L` = nonnegative length (`px|%|em|rem|0`), `S` = signed length, `C` =
 | overflow / overflow-x / overflow-y | visible, hidden, scroll, auto (shorthand 1 or 2 x then y) | visible | no | all |
 | font-family | comma list of quoted names or identifiers (multiword identifiers allowed); serif, sans-serif, monospace, cursive, fantasy, system-ui generic | sans-serif | yes | text and descendants |
 | font-size | L (percent relative to parent's font size) | 16px | yes | text and descendants |
-| font-weight | normal, bold, 100–900 in increments of 100 | 400 | yes | text (nearest face of the family, also for variable fonts), normal cells of `cells` |
+| font-weight | normal, bold, 100–900 in increments of 100 | 400 | yes | text and descendants, normal cells of `cells`; a variable font is drawn at that weight within its `wght` axis, another family uses its nearest face |
 | font-style | normal, italic, oblique | normal | yes | text and descendants |
 | line-height | normal, nonnegative number, or L | normal | yes | text and descendants, rows of `cells` |
 | text-align | start, end, left, right, center | start | yes | text and descendants |

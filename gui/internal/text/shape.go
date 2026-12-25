@@ -59,6 +59,56 @@ type Engine struct {
 	cache   measureCache
 	scratch measureScratch
 	cells   []*CellFont
+	// instances are the variable faces at the weights in use, shared by text
+	// and cell fonts.
+	instances []instance
+}
+
+type instance struct {
+	of     *Face
+	weight float32
+	face   *Face
+}
+
+// maxInstances bounds the instances kept. A frame rarely has more than three
+// weights of a few faces.
+const maxInstances = 32
+
+// atWeight returns f at a CSS weight, 0 meaning 400, clamped to its wght axis.
+// Without that axis it returns f: its weight is the one candidates chose.
+func (e *Engine) atWeight(f *Face, weight float32) *Face {
+	if f.weights == (weightRange{}) {
+		return f
+	}
+	if weight == 0 {
+		weight = 400
+	}
+	weight = max(f.weights.low, min(weight, f.weights.high))
+	for i := range e.instances {
+		if in := &e.instances[i]; in.of == f && in.weight == weight {
+			return in.face
+		}
+	}
+	if len(e.instances) >= maxInstances {
+		e.dropInstances() // text already laid out keeps its own
+	}
+	v := f.WithVariations([]font.Variation{{Tag: wght, Value: weight}})
+	e.instances = append(e.instances, instance{f, weight, v})
+	return v
+}
+
+// dropInstances also drops the shaper, which keeps the faces it has shaped with.
+func (e *Engine) dropInstances() {
+	e.instances = nil
+	e.shaper = shaping.HarfbuzzShaper{}
+}
+
+// instance returns f as r asks for it.
+func (e *Engine) instance(f *Face, r Request) *Face {
+	if len(r.Variations) > 0 {
+		return f.WithVariations(r.Variations)
+	}
+	return e.atWeight(f, r.Weight)
 }
 
 // measureScratch holds per-call buffers reused across measure calls. Nothing
@@ -108,6 +158,7 @@ func NewEngine(c *Catalog) *Engine { return &Engine{catalog: c} }
 func (e *Engine) Reset() {
 	e.cache = measureCache{}
 	e.cells = nil
+	e.dropInstances()
 	e.scratch = measureScratch{}
 	e.catalog.releaseUnused()
 }
@@ -301,9 +352,7 @@ func (e *Engine) shape(text []rune, r Request, direction di.Direction, levels []
 	faces := sc.faces[:0]
 	// Variations belong to the engine invocation; do not mutate the catalog's shared faces.
 	for _, f := range choices {
-		if len(r.Variations) > 0 {
-			f = f.WithVariations(r.Variations)
-		}
+		f = e.instance(f, r)
 		faces = append(faces, f)
 		sc.reverse[f.Shape] = f
 	}
@@ -416,8 +465,9 @@ func (e *Engine) measure(s string, r Request, width float64) (Layout, error) {
 	}
 	baseline := r.Size * 0.8
 	height := r.Size * 1.2
-	if ext, ok := e.catalog.primary(r).Shape.FontHExtents(); ok {
-		unit := r.Size / float64(e.catalog.primary(r).Shape.Upem())
+	primary := e.instance(e.catalog.primary(r), r).Shape
+	if ext, ok := primary.FontHExtents(); ok {
+		unit := r.Size / float64(primary.Upem())
 		baseline = float64(ext.Ascender) * unit
 		height = float64(ext.Ascender-ext.Descender+ext.LineGap) * unit
 	}

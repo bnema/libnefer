@@ -12,10 +12,10 @@ import (
 	"testing"
 )
 
-func goldenPNG(t *testing.T, scale float64) []byte {
+func goldenPNG(t *testing.T, scale float64, weight float32) []byte {
 	t.Helper()
 	c := fixture(t)
-	l, err := NewEngine(c).Measure("office fi سلام कि 日本語 ★", Request{Families: []string{"Noto Sans"}, Size: 20}, 0)
+	l, err := NewEngine(c).Measure("office fi سلام कि 日本語 ★", Request{Families: []string{"Noto Sans"}, Size: 20, Weight: weight}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,13 +56,19 @@ func TestGoldenPending(t *testing.T) {
 	}{{"1", 1}, {"1.25", 1.25}, {"1.5", 1.5}, {"2", 2}} {
 		t.Run(tc.name, func(t *testing.T) {
 			pending := filepath.Join("../../testdata/golden/pending", tc.name+".png")
-			got := goldenPNG(t, tc.scale)
+			got := goldenPNG(t, tc.scale, 0)
 			want, err := os.ReadFile(pending)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(got, want) {
 				t.Errorf("pending CPU image drift: %s", pending)
+			}
+			// Static fonts have one weight here: every other gives the same pixels.
+			for _, weight := range []float32{100, 400, 500, 700, 900} {
+				if !bytes.Equal(goldenPNG(t, tc.scale, weight), want) {
+					t.Errorf("weight %v differs from %s", weight, pending)
+				}
 			}
 			approved := filepath.Join("../../testdata/golden/approved", tc.name+".png")
 			if ref, err := os.ReadFile(approved); err == nil && !bytes.Equal(got, ref) {

@@ -81,4 +81,4 @@ Layout and measured widths never depend on the look. Box drawing characters of a
 
 ## Fonts
 
-System font discovery indexes family and aspect from font metadata without retaining font files in memory. Text measurement loads and caches only selected faces; CSS family requests and script fallback select faces on demand. User font directories precede system directories, with sorted paths breaking ties. Fonts that fail to load are skipped and reported in catalog diagnostics.
+System font discovery indexes family and aspect from font metadata without retaining font files in memory. Text measurement loads and caches only selected faces; CSS family requests and script fallback select faces on demand. A variable font with a `wght` axis is shaped, measured and drawn at the CSS `font-weight`, clamped to that axis, so its widths depend on the weight; its other axes keep their default. All its weights share one loaded file, and text and cell grids share the instance of each weight. User font directories precede system directories, with sorted paths breaking ties. Fonts that fail to load are skipped and reported in catalog diagnostics.
