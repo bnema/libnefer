@@ -465,3 +465,49 @@ func TestNewScreenWithRestoredViewDecodesWideRowsOnce(t *testing.T) {
 	})
 	require.Less(t, view, former*5/2)
 }
+
+// restoreWithNextRowID restores an empty transcript and a tail whose next row ID
+// is next.
+func restoreWithNextRowID(t *testing.T, width, height int, next RowID) (*Screen, error) {
+	t.Helper()
+	tail, err := MarshalHistory(HistoryView{nextRowID: next})
+	require.NoError(t, err)
+	empty, err := MarshalEmptyHistoryTail()
+	require.NoError(t, err)
+	return NewScreenWithRestoredView(width, height, HistoryConfig{MaxRows: 8}, nil, tail, empty)
+}
+
+// TestNewScreenWithRestoredViewRowIDSpace: an accepted screen can scroll and be
+// saved, and a next row ID too close to the end of the space is refused.
+func TestNewScreenWithRestoredViewRowIDSpace(t *testing.T) {
+	const limit = maxLiveRowID - restoredViewRowIDs
+	tests := []struct {
+		name          string
+		width, height int
+		next          RowID
+		ok            bool
+	}{
+		{"at the limit", 8, 3, limit - 3, true},
+		{"over the limit by the height", 8, 3, limit - 2, false},
+		{"over the limit", 8, 3, limit + 1, false},
+		{"end of the space", 8, 3, ^RowID(0) - 2, false},
+		{"no view, at the limit", 0, 0, limit, true},
+		{"no view, over the limit", 0, 0, limit + 2, false},
+		{"no columns, end of the space", 0, 3, ^RowID(0) - 8, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := restoreWithNextRowID(t, tt.width, tt.height, tt.next)
+			if !tt.ok {
+				require.ErrorIs(t, err, errInvalidHistory)
+				return
+			}
+			require.NoError(t, err)
+			if tt.width > 0 {
+				s.Write([]byte(strings.Repeat("x\r\n", 20)))
+				_, err = s.MarshalLive()
+				require.NoError(t, err)
+			}
+		})
+	}
+}

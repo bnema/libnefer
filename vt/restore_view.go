@@ -40,14 +40,21 @@ const restoredViewRowIDs = 1 << 22
 // writes them. A width beyond 1,920,000 cells divided by the number of
 // transcript rows is refused; the width the screen was saved at never is.
 func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [][]byte, tail, transcript []byte) (*Screen, error) {
+	invalid := func() (*Screen, error) { return nil, fmt.Errorf("restore recovery transcript: %w", errInvalidHistory) }
+	// The layout and the view number rows from the next ID: all must stay IDs
+	// that MarshalLive accepts.
+	const idLimit = maxLiveRowID - restoredViewRowIDs
 	if width <= 0 || height <= 0 {
-		return NewScreenWithRecoveryTranscript(width, height, config, sealed, tail, transcript)
+		screen, err := NewScreenWithRecoveryTranscript(width, height, config, sealed, tail, transcript)
+		if err == nil && screen.nextRowID > idLimit {
+			return invalid()
+		}
+		return screen, err
 	}
 	history, view, err := restoreBeforeTranscript(config, sealed, tail, transcript)
 	if err != nil {
 		return nil, err
 	}
-	invalid := func() (*Screen, error) { return nil, fmt.Errorf("restore recovery transcript: %w", errInvalidHistory) }
 	// One row, decoded in turn: growing it, or a second one, would double the
 	// memory that a very wide row takes.
 	widest := 0
@@ -75,7 +82,7 @@ func NewScreenWithRestoredView(width, height int, config HistoryConfig, sealed [
 	screen := NewScreenWithHistory(width, height, config)
 	screen.history = history
 	counter := max(history.nextRowID, view.nextRowID, RowID(1))
-	if counter >= ^RowID(0)-restoredViewRowIDs || uint64(height) > uint64(^RowID(0)-restoredViewRowIDs-counter) {
+	if counter > idLimit || uint64(height) > uint64(idLimit-counter) {
 		return invalid()
 	}
 	screen.nextRowID = counter - 1
