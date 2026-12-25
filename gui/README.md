@@ -39,7 +39,7 @@ if ok, err := r.Render(&out, &model, view); ok && err == nil {
 r.Released(buffer) // when out.ReleaseFD becomes readable
 ```
 
-`RendererConfig.Styles` loads your own CSS; default styles work without it. See `ExampleRenderer` and [runtime](docs/runtime.md) for the full contract.
+`RendererConfig.Styles` loads your own CSS; default styles work without it. `Renderer.SetStyles` and `SetTextLook` change the styles and the look of text while the window runs. See `ExampleRenderer` and [runtime](docs/runtime.md) for the full contract.
 
 ## Hosting on a Wayland surface
 
