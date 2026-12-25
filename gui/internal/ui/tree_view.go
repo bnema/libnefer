@@ -35,7 +35,8 @@ func treeOf(e *element) *element {
 // Tree adds a focusable tree whose TreeItem and TreeBranch descendants
 // select into sel with the List gestures, in depth-first visible order. Right
 // expands the lead branch or goes to its first child; Left collapses it or goes
-// to the parent. A nil sel selects nothing, but Activated still reports.
+// to the parent. With a nil sel nothing is selected and only a double click
+// activates, not Enter.
 func (n Node) Tree(sel *Selection, options ...ContainerOption) (Node, TreeEvent) {
 	box := childOf(n, "tree", "tree", options)
 	if !box.valid() {

@@ -65,8 +65,8 @@ func (e ListEvent) Activated() (string, bool) { return e.activated, e.hasActivat
 
 // List adds a focusable list box whose ListItem children select into sel:
 // click selects one item, Ctrl+click toggles it and Shift+click selects the
-// range from the anchor in visible order (single mode: always one item). A
-// nil sel selects nothing, but Activated still reports.
+// range from the anchor in visible order (single mode: always one item). With a
+// nil sel nothing is selected and only a double click activates, not Enter.
 //
 // The list is one Tab stop. Up, Down, Home, End and Page keys select and scroll
 // to another item; with Shift they extend the range, with Ctrl (multiple mode)

@@ -22,7 +22,8 @@
 ## Read the images
 
 Give the screen its pixel size with `SetGeometry`. Without it, every image lands
-at the top left and does not scroll.
+at the top left and does not scroll. When the terminal size changes, call
+`SetGeometry` instead of `Resize`, which keeps the old pixel size.
 
 ```go
 package main

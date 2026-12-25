@@ -59,7 +59,7 @@ Send `InputFocusOut` when focus leaves, and `InputReset` when you dropped events
 - When the focused control is removed or disabled, nothing has focus.
 - Enter activates on key press, Space on release.
 
-From code, use the `RequestFocus(true)` option or `Renderer.Focus(key)`. Query with `FocusWithin`, `HitWithin` and `VisibleHeight`.
+From code, call `Renderer.Focus(key)`, or pass the `RequestFocus(true)` option for one frame only. Query with `FocusWithin`, `HitWithin` and `VisibleHeight`.
 
 ## Filtering input
 

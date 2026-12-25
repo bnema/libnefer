@@ -11,7 +11,8 @@ func (s *Screen) Geometry() Geometry {
 // SetGeometry updates the frontend-supplied cell and optional pixel geometry.
 // Cell changes retain the existing Resize behavior; pixel-only changes do not
 // touch the text frame or damage state. Kitty images need the pixel sizes:
-// without them every image is placed at the top left and does not scroll.
+// without them every image is placed at the top left and does not scroll. Resize
+// keeps the old pixel sizes.
 func (s *Screen) SetGeometry(geometry Geometry) {
 	if s == nil || !geometry.Valid() {
 		return

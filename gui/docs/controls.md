@@ -51,7 +51,8 @@ Events are snapshots: query them as often as you like.
 |---|---|
 | `Key` | Identity among siblings |
 | `ID`, `Class`, `Inline` | [CSS](css.md). Prefer `Class`: `Inline` parses on every call |
-| `RequestFocus`, `Tooltip` | Take the focus once; hover text |
+| `RequestFocus` | Takes the focus. Pass true for one frame only, or it traps the focus |
+| `Tooltip` | Hover text |
 | `Disabled` | Interactive controls only |
 | `Focusable` | `Pressable` and `SplitPane` |
 | `Placeholder`, `Password` | Editors |
