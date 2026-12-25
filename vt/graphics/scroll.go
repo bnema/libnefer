@@ -160,8 +160,9 @@ func (state *sceneState) compact() {
 // ErrGenerationOverflow when the generation cannot advance.
 //
 // The cost does not grow with the number of placements which stay, except on the
-// first call after a change other than Place or removals made by Apply. Removing placements
-// is paid for over several calls, but releasing an asset copies the asset map.
+// first call after a change other than Place or removals made by Apply.
+// Removing placements is paid for over several calls, but releasing an asset
+// copies the asset map.
 func (s *Scene) ScrollPlacements(dy, floor int64) (removed []PlacementID, released []AssetID, err error) {
 	if s == nil {
 		return nil, nil, fmt.Errorf("scroll placements: %w", ErrInvalidOperation)

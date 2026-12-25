@@ -970,7 +970,11 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		return nil, nil, err
 	}
 	s.placements[key] = sceneID
-	if s.placementKeys != nil {
+	// Deletes leave their entries behind, so it is dropped, to be made again by
+	// the next scroll which needs it, once those are most of it.
+	if len(s.placementKeys) > 2*len(s.placements)+64 {
+		s.placementKeys = nil
+	} else if s.placementKeys != nil {
 		s.placementKeys[sceneID] = key
 	}
 	s.placed(assetID)

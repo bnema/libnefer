@@ -40,8 +40,9 @@ type sceneState struct {
 	usage      Usage
 	// ScrollPlacements shares both maps between states, so a stored placement is
 	// not what a reader sees: originY is added to its Destination.Y, and one
-	// whose stored bottom is at or above cut is gone. usage counts neither. A
-	// write copies the maps and folds both back in.
+	// whose stored bottom is at or above cut is gone, and usage does not count
+	// it. compact drops those records and cloneState also folds originY into the
+	// others. A write which does neither keeps both.
 	originY int64
 	cut     int64 // minInt64 removes nothing, as no bottom is that low
 	// index orders the placements by bottom, or is nil until a scroll needs it.
@@ -215,6 +216,7 @@ func (s *Scene) replaceAsset(id AssetID, blob AssetBlob, copyEncoded bool) (Asse
 	candidate.usage.Assets++
 	candidate.usage.EncodedBytes += uint64(len(replacement.encoded))
 	candidate.usage.DecodedPixels += replacement.pixels
+	candidate.shrink()
 	if err := advanceGeneration(candidate); err != nil {
 		return AssetID{}, fmt.Errorf("replace asset: %w", err)
 	}
@@ -650,6 +652,7 @@ func (s *Scene) applyOperation(state *sceneState, operation Operation) error {
 		}
 		record.id = id
 		state.assets[id] = record
+		state.assetPeak = max(state.assetPeak, len(state.assets))
 		state.usage.Assets++
 		state.usage.EncodedBytes += uint64(len(record.encoded))
 		state.usage.DecodedPixels += record.pixels
@@ -668,6 +671,7 @@ func (s *Scene) applyOperation(state *sceneState, operation Operation) error {
 		record.id = id
 		record.order = takeOrder(state)
 		state.placements[id] = record
+		state.placementPeak = max(state.placementPeak, len(state.placements))
 		state.usage.Placements++
 	case OperationUpdatePlacement:
 		existing, ok := state.placements[operation.PlacementID]
