@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -21,8 +22,15 @@ import (
 // ErrForwardPath reports a socket path that ssh cannot be given.
 var ErrForwardPath = errors.New("ssh: invalid socket path to forward")
 
-// readyMark is what the ssh of ForwardCommand prints once it forwards.
-const readyMark = "libnefer-forward-ready"
+const (
+	// readyMark is what the ssh of ForwardCommand prints once it has set up its
+	// forwardings.
+	readyMark = "libnefer-forward-ready"
+	// localPathLimit and remotePathLimit are the longest socket paths of this
+	// system and of the longest kind of remote one.
+	localPathLimit  = len(syscall.RawSockaddrUnix{}.Path) - 1
+	remotePathLimit = 107
+)
 
 // ForwardCommand returns the ssh command that forwards the Unix socket local of
 // this machine to the Unix socket remote of target, without running a remote
@@ -31,20 +39,29 @@ const readyMark = "libnefer-forward-ready"
 //
 // Both paths must be absolute, so a leading "~" is refused; elsewhere it is an
 // ordinary character, as are colons, spaces, "%" and backslashes. "${" is
-// refused because ssh expands it and offers no way to escape it. The error
-// matches ErrForwardPath.
+// refused because ssh expands it and offers no way to escape it. A socket path
+// holds at most 107 bytes, 103 for local on macOS. The error matches
+// ErrForwardPath.
 //
 // Other forwardings that the OpenSSH configuration sets for target are made as
-// well, and one that fails ends the command.
+// well. One that fails, this one included, does not end the command: Forward
+// checks the local socket. The LocalCommand of the configuration is replaced.
+// It needs OpenSSH 8.7 or later.
 func ForwardCommand(target string, o CommandOptions, local, remote string) (Command, error) {
-	for _, path := range []string{local, remote} {
-		if !filepath.IsAbs(path) || strings.Contains(path, "${") || strings.ContainsRune(path, 0) {
+	for _, side := range []struct {
+		path  string
+		limit int
+	}{{local, localPathLimit}, {remote, remotePathLimit}} {
+		path := side.path
+		if !filepath.IsAbs(path) || len(path) > side.limit || strings.Contains(path, "${") || strings.ContainsRune(path, 0) {
 			return Command{}, fmt.Errorf("%w: %q", ErrForwardPath, path)
 		}
 	}
 	args := append([]string{"-N", "-T"}, o.args()...)
 	for _, option := range []string{
-		"ExitOnForwardFailure=yes",
+		// A forwarding of the configuration that fails, such as a port already
+		// taken, must not prevent this one.
+		"ExitOnForwardFailure=no",
 		"StreamLocalBindMask=0177",
 		"StreamLocalBindUnlink=no",
 		// A master connection would own the forwarding and outlive this command.
@@ -53,7 +70,7 @@ func ForwardCommand(target string, o CommandOptions, local, remote string) (Comm
 		// The configuration must not detach ssh or drop the forwarding.
 		"ForkAfterAuthentication=no",
 		"ClearAllForwardings=no",
-		// ssh runs the local command once its forwardings listen.
+		// ssh runs the local command once it has set up its forwardings.
 		"PermitLocalCommand=yes",
 		"LocalCommand=echo " + readyMark,
 	} {
@@ -92,6 +109,11 @@ type Forwarding struct {
 	stopped     atomic.Bool
 	// err is set before done is closed.
 	err error
+
+	mu sync.Mutex
+	// reaping is set before ssh is waited for: from then on its number, which
+	// is also the one of its group, can be reused.
+	reaping bool
 }
 
 // Forward starts cmd, made by ForwardCommand for the same local, and returns
@@ -102,13 +124,19 @@ type Forwarding struct {
 // process leaves it. A socket in use is unixsock.ErrInUse and another file is
 // unixsock.ErrForeignPath. Removing a socket leaves the file local + ".lock".
 //
-// ctx limits the start only: ssh then runs until Close or its own failure. When
-// ssh ends before it is ready, the error is a *ForwardError.
+// Use one local path for each process: ssh binds it without the lock, so two
+// starts at once can take each other's socket.
+//
+// ctx limits the start only: ssh then runs until Close or its own failure. Give
+// it a deadline: with a $SHELL that refuses commands, such as nologin, ssh never
+// says it is ready. When ssh ends before it is ready, or does not forward local,
+// the error is a *ForwardError.
 //
 // ssh has no terminal, so Ctrl+C does not reach it and it cannot prompt there:
-// it asks through SSH_ASKPASS, or not at all with BatchMode. On Linux it also
-// ends when this process dies. It detects a lost connection as the OpenSSH
-// configuration says, for instance with ServerAliveInterval.
+// it asks through SSH_ASKPASS, or not at all with BatchMode. The processes it
+// starts, such as a proxy, end with it. On Linux ssh also ends when this process
+// dies, without the guarantee for those processes. It detects a lost connection
+// as the OpenSSH configuration says, for instance with ServerAliveInterval.
 func Forward(ctx context.Context, cmd Command, local string, o Options) (*Forwarding, error) {
 	if cmd.Path == "" {
 		return nil, ErrCommand
@@ -153,6 +181,13 @@ func Forward(ctx context.Context, cmd Command, local string, o Options) (*Forwar
 		_ = f.Close()
 		return nil, err
 	}
+	// A stale socket was removed before the start, so this one is new.
+	if info, err := os.Lstat(local); err != nil || info.Mode()&fs.ModeSocket == 0 {
+		if err := f.Close(); err != nil {
+			return nil, err // ssh ended by itself
+		}
+		return nil, f.failure(fmt.Errorf("%w: local socket not forwarded", ErrExit), o)
+	}
 	return f, nil
 }
 
@@ -169,6 +204,17 @@ func (f *Forwarding) run(started chan<- error, o Options) {
 	}
 	defer close(f.done)
 
+	// Until ssh is waited for, its group cannot be another one: end what ssh
+	// leaves in it, then give up the number.
+	pid := f.waiter.cmd.Process.Pid
+	exited := awaitExit(pid)
+	f.mu.Lock()
+	if exited {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	}
+	f.reaping = true
+	f.mu.Unlock()
+
 	err = f.waiter.wait(0)
 	// What stays behind is removed by the next Forward.
 	_ = removeStale(f.local)
@@ -178,11 +224,29 @@ func (f *Forwarding) run(started chan<- error, o Options) {
 	if err == nil {
 		err = ErrExit // ssh is not meant to end by itself
 	}
+	f.err = f.failure(err, o)
+}
+
+// failure logs and returns err with what ssh wrote to standard error.
+func (f *Forwarding) failure(err error, o Options) *ForwardError {
 	stderr := f.waiter.stderr
-	f.err = &ForwardError{Failure: stderr.Failure(), Stderr: stderr.String(), err: err}
 	if o.Logger != nil {
 		o.Logger.Warn("ssh forwarding ended", "err", err, "stderr", stderr.String())
 	}
+	return &ForwardError{Failure: stderr.Failure(), Stderr: stderr.String(), err: err}
+}
+
+// signal sends sig to ssh and to the processes of its group.
+func (f *Forwarding) signal(sig syscall.Signal) {
+	process := f.waiter.cmd.Process
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// Both fail only when the processes are already gone.
+	if !f.reaping {
+		_ = syscall.Kill(-process.Pid, sig)
+	}
+	// Safe after the wait too.
+	_ = process.Signal(sig)
 }
 
 // Done is closed once ssh is gone, after Close or by itself.
@@ -199,9 +263,9 @@ func (f *Forwarding) Err() error {
 	}
 }
 
-// Close ends ssh, waits for it and removes the local socket, unless another
-// process listens there by then. An ssh that does not exit within 3 seconds is
-// killed. It returns Err.
+// Close ends ssh and the processes of its group, waits for ssh and removes the
+// local socket, unless another process listens there by then. An ssh that does
+// not exit within 3 seconds is killed. It returns Err.
 func (f *Forwarding) Close() error {
 	select {
 	case <-f.done:
@@ -209,13 +273,11 @@ func (f *Forwarding) Close() error {
 	default:
 	}
 	f.stopped.Store(true)
-	process := f.waiter.cmd.Process
-	// Both fail only when the process is already gone.
-	_ = process.Signal(syscall.SIGTERM)
+	f.signal(syscall.SIGTERM)
 	select {
 	case <-f.done:
 	case <-time.After(exitTimeout):
-		_ = process.Kill()
+		f.signal(syscall.SIGKILL)
 		<-f.done
 	}
 	return f.err

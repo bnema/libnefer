@@ -45,8 +45,36 @@ func TestForwardHelper(t *testing.T) {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(1)
 	}
+	if mode == "grandchild" {
+		signal.Ignore(syscall.SIGTERM)
+		conn, err := net.Dial("unix", local)
+		if err != nil {
+			os.Exit(2)
+		}
+		_, _ = conn.Read(make([]byte, 1)) // until the test closes it
+		os.Exit(0)
+	}
 	if mode == "stubborn" {
 		signal.Ignore(syscall.SIGTERM)
+	}
+	if mode == "nosocket" {
+		// As ssh when it cannot bind and goes on.
+		fmt.Fprintln(os.Stderr, "remote-secret: cannot bind")
+		fmt.Println(readyMark)
+		time.Sleep(time.Minute)
+		os.Exit(2)
+	}
+	if name, spawns := strings.CutPrefix(mode, "spawn-"); spawns {
+		mode = name
+		child := exec.Command(os.Args[0], helper("grandchild", local+".g").Args...)
+		child.Stderr = os.Stderr // as a proxy, it holds the standard error
+		if err := child.Start(); err != nil {
+			os.Exit(2)
+		}
+		if mode == "hang" {
+			time.Sleep(time.Minute)
+			os.Exit(2)
+		}
 	}
 	listener, err := net.Listen("unix", local)
 	if err != nil {
@@ -117,7 +145,7 @@ func TestForwardCommand(t *testing.T) {
 		"-o", "ConnectTimeout=5",
 		"-o", "Compression=yes",
 		"-o", "BatchMode=yes",
-		"-o", "ExitOnForwardFailure=yes",
+		"-o", "ExitOnForwardFailure=no",
 		"-o", "StreamLocalBindMask=0177",
 		"-o", "StreamLocalBindUnlink=no",
 		"-o", "ControlMaster=no",
@@ -138,6 +166,26 @@ func TestForwardCommandRefusesPaths(t *testing.T) {
 		_, err = ForwardCommand("host", CommandOptions{}, "/l", path)
 		require.ErrorIs(t, err, ErrForwardPath, "remote %q", path)
 	}
+}
+
+func TestForwardCommandPathLength(t *testing.T) {
+	path := func(n int) string { return "/" + strings.Repeat("a", n-1) }
+	_, err := ForwardCommand("host", CommandOptions{}, path(localPathLimit), path(remotePathLimit))
+	require.NoError(t, err)
+	_, err = ForwardCommand("host", CommandOptions{}, path(localPathLimit+1), "/r")
+	require.ErrorIs(t, err, ErrForwardPath)
+	_, err = ForwardCommand("host", CommandOptions{}, "/l", path(remotePathLimit+1))
+	require.ErrorIs(t, err, ErrForwardPath)
+}
+
+// The longest local path can be bound.
+// real I/O: uses a Unix socket.
+func TestForwardLocalPathLimit(t *testing.T) {
+	t.Chdir(filepath.Dir(socketPath(t)))
+	// The limit is on the address, which can be relative.
+	listener, err := net.Listen("unix", strings.Repeat("a", localPathLimit))
+	require.NoError(t, err)
+	require.NoError(t, listener.Close())
 }
 
 // ssh reads back the paths it was given.
@@ -314,4 +362,68 @@ func TestForwardEndsWithItsParent(t *testing.T) {
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
 	_, err = conn.Read(make([]byte, 1))
 	require.ErrorIs(t, err, io.EOF)
+}
+
+// A command that says it is ready without the local socket is ended.
+// real I/O: spawns real subprocesses.
+func TestForwardWithoutLocalSocket(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	local := socketPath(t)
+	f, err := Forward(ctx, helper("nosocket", local), local, Options{})
+	require.Nil(t, f)
+	require.ErrorIs(t, err, ErrExit)
+	require.NotContains(t, err.Error(), "remote-secret")
+	var failure *ForwardError
+	require.ErrorAs(t, err, &failure)
+	require.Contains(t, failure.Stderr, "cannot bind")
+}
+
+// The processes that ssh started end with it, even when they ignore SIGTERM.
+// real I/O: spawns real subprocesses and uses Unix sockets.
+func TestForwardEndsTheProcessesOfSSH(t *testing.T) {
+	for _, mode := range []string{"close", "death", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			local := socketPath(t)
+			listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: local + ".g", Net: "unix"})
+			require.NoError(t, err)
+			defer func() { _ = listener.Close() }()
+			require.NoError(t, listener.SetDeadline(time.Now().Add(30*time.Second)))
+			var grandchild net.Conn
+			accept := func() {
+				grandchild, err = listener.Accept()
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = grandchild.Close() })
+			}
+
+			switch mode {
+			case "close":
+				f := forward(t, "spawn-serve", local, Options{})
+				accept()
+				require.NoError(t, f.Close())
+			case "death":
+				f := forward(t, "spawn-die", local, Options{})
+				accept()
+				_, err := connect(t, local).Write([]byte{'!'})
+				require.NoError(t, err)
+				<-f.Done()
+			case "cancel":
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				failed := make(chan error, 1)
+				go func() {
+					_, err := Forward(ctx, helper("spawn-hang", local), local, Options{})
+					failed <- err
+				}()
+				accept()
+				cancel()
+				require.ErrorIs(t, <-failed, context.Canceled)
+			}
+
+			// The grandchild holds the connection until it dies.
+			require.NoError(t, grandchild.SetReadDeadline(time.Now().Add(10*time.Second)))
+			_, err = grandchild.Read(make([]byte, 1))
+			require.ErrorIs(t, err, io.EOF)
+		})
+	}
 }
