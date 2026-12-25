@@ -68,6 +68,18 @@ jobs:
           go install "github.com/vektra/mockery/v3@$MOCKERY_VERSION"
           go install "honnef.co/go/tools/cmd/staticcheck@$STATICCHECK_VERSION"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      # The mux tests run the fish prompt hook, and fail in CI without fish.
+      - name: Install fish
+        if: env.CI_MODULES != ''
+        run: |
+          case " $CI_MODULES " in
+            *" mux "*)
+              sudo=sudo
+              [ "$(id -u)" != 0 ] || sudo=
+              $sudo apt-get update
+              $sudo apt-get install -y --no-install-recommends fish
+              ;;
+          esac
       - if: env.CI_MODULES != ''
         run: make check MODULES="$CI_MODULES"
       - if: env.CI_MODULES != ''

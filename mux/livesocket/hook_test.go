@@ -12,10 +12,14 @@ import (
 // runFish runs script in a real fish with its own configuration directory, and
 // the given variables on top of an empty environment. It returns what the script
 // appended to $out: fish itself writes to its output when a prompt is emitted.
+// Without fish the test is skipped, except in CI, where it must run.
 func runFish(t *testing.T, script string, env ...string) string {
 	t.Helper()
 	fish, err := exec.LookPath("fish")
 	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("fish is not installed, and CI is set")
+		}
 		t.Skip("fish is not installed")
 	}
 	home := shortTempDir(t)
