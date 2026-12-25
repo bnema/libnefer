@@ -360,6 +360,24 @@ func TestReplyCountsTheInputBeingWritten(t *testing.T) {
 	awaitOutput(t, p, "k\n")
 }
 
+// real I/O: the queue writes to a real terminal. It is filled and stopped before
+// its goroutine starts, so that the goroutine takes the input and ends in one
+// turn: no later turn resets the count of the bytes being written.
+func TestNothingIsBeingWrittenOnceTheQueueStops(t *testing.T) {
+	p := startTerminal(t, Options{}, "exec sleep 60")
+	wake, done := make(chan struct{}, 1), make(chan struct{})
+	p.input.wake, p.input.done = wake, done // Send starts no goroutine
+	p.Send([]byte("k"))
+	p.input.stop()
+
+	go p.input.write(p.master, wake, done)
+	wait(t, p.input.done, "the writer")
+
+	p.input.mu.Lock()
+	defer p.input.mu.Unlock()
+	require.Zero(t, p.input.writing)
+}
+
 // real I/O: a write to the real terminal fails. Linux does not fail one while
 // the terminal is open, whatever the program does, so a deadline does it.
 func TestAFailedWriteStopsTheQueue(t *testing.T) {
