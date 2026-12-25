@@ -154,7 +154,9 @@ func (s *Surface[T]) SetTextLook(look gui.TextLook) {
 // Zoom returns the current zoom.
 func (s *Surface[T]) Zoom() float64 { return s.zoom }
 
-// SetZoom scales the view by z; z <= 0 means 1.
+// SetZoom scales the view by z; z <= 0 means 1. To keep drags and waiting input
+// under the pointer, first call Renderer().RescalePointer(s.Zoom() / z), once
+// the Renderer exists.
 func (s *Surface[T]) SetZoom(z float64) {
 	if z <= 0 {
 		z = 1

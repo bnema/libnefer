@@ -97,8 +97,11 @@ type Input struct {
 }
 
 // Output describes one frame to present, in physical pixels. Every file
-// descriptor stays owned by the Renderer. Slices are reused and valid until the
-// next Render.
+// descriptor stays owned by the Renderer: duplicate it before handing it to a
+// transport that consumes descriptors. Slices are reused and valid until the
+// next Render. Import Planes as a new buffer when NewBuffer is set, and the
+// timelines when NewTimelines is set. The descriptors of Retired buffers stay
+// open until the next Render or Close.
 type Output struct {
 	Buffer            uint64
 	NewBuffer         bool

@@ -14,6 +14,11 @@ type CellGrid = ui.CellGrid
 // TextLook is how characters are drawn: those of a CellGrid, set by its Text
 // field, or all other text, set by RendererConfig.Text and Renderer.SetTextLook.
 // Box drawing characters of a grid ignore it.
+//
+// Thickness goes from 0, blending in sRGB, to 1, blending in linear light; from
+// 1 to 2 all text gets heavier. It needs Backdrop, the color under the text.
+// Hint fits letters, digits and punctuation to whole pixels. Layout and widths
+// never depend on the look.
 type TextLook = ui.TextLook
 
 // Cell is one character of a CellGrid with its attributes and colors. A wide

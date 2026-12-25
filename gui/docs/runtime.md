@@ -1,86 +1,100 @@
-# Immediate runtime
+# Runtime
 
-`NewRenderer(RendererConfig)` opens the GPU named by `MainDevice` (the `dev_t` of linux-dmabuf feedback), loads fonts and the optional `Styles` CSS file, and allocates no images. `Formats` is the compositor's flattened format and modifier list in preference order; `Transparent` selects ARGB8888 instead of XRGB8888. `Text` is the [look](#text-look) of text outside cell grids. `Clipboard` and `IME` are optional ports the application implements. The Renderer imports no Wayland library, starts no goroutine and must be used from one owner goroutine; only `Wake` is safe from any goroutine. Accessibility is not connected.
+For applications that drive a `Renderer` with their own Wayland client. [`host`](../README.md) does all of this for [`wayland`](../../wayland/README.md) surfaces.
 
-A client loop forwards events and presents frames:
-
-- `Resize(width, height, scale)` sets the logical size and scale; invalid values are ignored. Nothing is drawn before the first `Resize`.
-- `Input(*Input)` routes one pointer, key or focus event and reports whether a redraw is needed. Coordinates are logical surface pixels. `Keysym` carries xkb keysym values and `Text` the UTF-8 text of the key; `Text` is valid only during the call. `Modifiers` is a bit set of `ModShift`, `ModCtrl`, `ModAlt`, `ModSuper` (held) and `ModCapsLock`, `ModNumLock` (latched). Only Shift and Ctrl affect shortcuts and editing; lock bits are ignored, and views do not see modifiers, so an application that shows a lock indicator keeps the lock bits of `Input.Modifiers` in its model. Pointer presses read Shift and Ctrl from `Modifiers` (Shift/Ctrl+click selection, Shift+click in editors), so fill them from the keyboard state when the Wayland client reports none on pointer events. `Invalidate` forces a rebuild.
-- `Render(&out, &model, view)` builds the view when input or a redraw request is queued and draws it into a free buffer. It returns false, without touching the GPU, when nothing changed or no buffer is free. When it returns true, `out` describes the frame in physical pixels: DMA-BUF `Planes`, `FourCC`, `Modifier`, acquire and release timelines and points, `Damage`, `Cursor`, and `InputRects` with `InputRectsChanged`.
-- `Measure(&model, view, maxWidth)` returns the surface width and the height at that width, in logical pixels rounded up. `maxWidth` caps the logical surface width before rounding, not the text. Non-editable text follows `white-space`; a non-editable, auto-width row text item with `flex-shrink: 0` starts at max-content before width constraints apply. The size is that of the root's margin box. Use it to size a surface, such as a popup, before creating it. It is a generic method like `Render`. The view is built in a temporary runtime that shares only the style sheet and text engine, so hover, focus, scroll offsets, editors, queued input, `Wake` and the target are untouched, nothing is drawn, and the view receives no events. The shared caches only grow during `Measure` (it does not age them), so a later `Render` is not slowed. There is no surface yet, so the height is indefinite: `Frame.Size` reports an unbounded height (`1<<20`) inside the view, and percentage `height`, `min-height` and `max-height` of the root are treated as `auto` (as for nested boxes) rather than resolved against that value; pixel heights apply. It allocates and shapes text: call it from the owner goroutine when opening a surface, not on every frame and never from inside a view callback. It works before `Resize` and returns an error for a closed Renderer, a nil model or view, a `maxWidth` that is not finite and above zero, or a view that cannot be laid out (the layout error is wrapped).
-- `Released(buffer)` returns a buffer to the pool when its `ReleaseFD` eventfd becomes readable.
-- `Pending()` reports a built frame waiting for the GPU rather than the compositor. No event announces this: arm a short timer (about 2 ms) and call `Render` again. `Wake()` is signaled when another goroutine, for example a finished paste, needs a `Render`.
-- `Deadline()` reports when the last frame wants another one without input, for example to show a tooltip or a submenu after a hover delay, or to animate an indeterminate `Progress` (about every 16 ms while it is laid out). After each `Render`, arm a timer for it and call `Render` when it fires. An elapsed deadline stays reported until `Render` builds a frame, so arm the timer only when the loop will call `Render` (for example, not while waiting for a frame callback). A loop can defer delayed visual effects until the next input, but must drain held input: render when `Input` returns true and honor follow-up `Wake` or immediate `Deadline` signals.
-- `SetStyles(css)` replaces the style sheet, that of `Styles` included, with CSS text (not a path), and `SetTextLook(look)` replaces `Text`. Both request a frame and keep focus, scroll offsets, editors and GPU resources. The next frame computes every style and measure again; glyphs and cell fonts of the old styles are dropped, and fully loaded font files at the style change after the one that stopped using them. As when `Styles` is loaded, CSS that is not valid is skipped and not reported; `SetStyles` only fails on a closed Renderer. `host.Surface` has both methods too: they work before its renderer exists and hold for every renderer it builds later.
-- `HasFamily(name)` reports whether a font family is installed, so that an application can warn about a misspelled name; generic names always are. It reads no glyphs, but a name no font file is named after makes it read the names inside every font file, once.
-- `Close` cancels pending pastes and frees GPU resources.
-
-All file descriptors in `Output` stay owned by the Renderer; duplicate them before handing them to a transport that consumes descriptors. `Output.NewBuffer` says to import `Planes` as a new buffer, and `NewTimelines` says the timeline descriptors are new. Descriptors of retired buffers listed in `Output.Retired` stay open until the next `Render` or `Close`, so the client can stop watching and destroy them first. `Output` slices are reused and valid until the next `Render`. Allocation behavior of `Render` is described in [performance](performance.md).
-
-`Frame.SetInputRects` stages the clickable region, reported in `Output.InputRects` only when it changes. Nil restores the whole surface; a non-nil empty slice makes it click-through. `Node.Rect` places a border-box rectangle relative to a Stack's content box without parsing geometry CSS. It applies only to Stack children; debug builds diagnose other parents. The cursor shape follows the CSS `cursor` of the hovered element and is reported in `Output.Cursor`; the client maps it to its own cursor mechanism.
-
-Clipboard reads are asynchronous: paste starts a read and the text is inserted by the next frame. A new paste cancels the previous one. Input-method batches are applied during frame construction.
-
-The unexported `runtime` constructs views synchronously. A concurrent or re-entrant build never waits: it requests a redraw, posts a wake token and returns false. The in-progress frame commits first; queued input remains for the next build.
-
-The unexported input port `platformInput` accepts logical pointer motion/press/release/axis/leave, key events, focus-in/out and logical viewport resize/scale. `route` hit-tests against the last committed layout (reverse paint order and ancestor clips), resolves the result to a frame identity and wakes the next build only when state changes. `Target` is a committed-child-path helper for tests. A build computes CSS pseudo-state and commits layout, display list and tree together. Scale is used by the renderer only and never affects hit testing: surface coordinates are already logical. `NewRenderer` installs a text engine from system fonts; internal runtime tests install one explicitly, and without one text commands have no measured glyph runs.
-
-Tab traverses visible, enabled controls in document order and wraps; Shift+Tab reverses. A tab list is one stop among its enabled, laid-out tabs: the focused tab, else the selected one, else the first. Number steppers are not stops. A `List`, `Tree`, `VirtualList` or table body is one stop; its items are not focusable. In these containers, Enter, Space and Ctrl+A act once per press and ignore repeats; navigation keys repeat. An enabled splitter (unless its `SplitPane` has `Focusable(false)`) and each sortable table header are stops; column resizers are not. Keyboard focus sets `:focus-visible`; pointer focus does not. After a frame commits and the dialog trap applies, the first laid-out, focusable element built with `RequestFocus(true)` in document order, inside the open dialog if any, takes the focus with `:focus-visible`. Escape clears a keyboard focus (`:focus-visible`) and is still reported by `Frame.Keys`. An outline paints over the element's children, as in CSS. A primary press on a non-focusable spot clears focus, except inside an open modal dialog, where it keeps the focus, and on an enabled splitter whose `SplitPane` has `Focusable(false)`, which leaves the focus where it was. `Renderer.FocusWithin(key)` reports whether an element of the focus's ancestry is keyed `key` (a `Key` option, the root and layers included, or a key a control derives such as a `ListItem` value or a `TabPanel`; never the empty key). Unlike `Rows.Focused`, which reads the build-start snapshot, `FocusWithin` reads live focus. Give the element a key no other element uses. Enter activates focused buttons, checkboxes, radios, switches, tabs and sortable table headers on initial key press, ignoring repeats. Space sets `:active` on initial press and activates on release only if focus is unchanged; focus loss/change or Escape cancels it, and repeats are ignored. Disabled controls cannot focus or activate. When a focused control is removed or disabled, focus falls back to **none** (the next Tab starts at the first available control). The first pressed pointer button owns capture until its matching release, even outside the target; other button presses/releases cannot steal it or change focus. Only primary-button release on the captured control activates it. Pointer leave clears hover but preserves capture until matching release (an out-of-surface release cannot activate); removal or platform focus loss cancels capture. Scroll wheel deltas apply to the nearest scrollable ancestor and clamp to measured content bounds; offsets are discarded when that identity is no longer a laid-out scroll container. Unchanged state does not redraw. When the laid-out viewport of a `VirtualList` or table body needs rows the view did not build (after a resize, for example), the runtime requests one follow-up frame through `Renderer.Deadline`. It does the same when a `SplitPane` first pane no longer matches its container (the first frame, or after the container shrinks or grows). Control callbacks run during frame construction.
-
-Compile with `-tags gui_debug` to report duplicate sibling keys, changed unkeyed child types, stale Node use (stale use panics), virtual bodies that build over 2000 rows, list or tree items outside their container, and `Focusable` given to a container other than a `Pressable` or a `SplitPane`. Without this tag, stale handles are inert. Do not retain a Node across frames. `ID` is only for CSS, while `Key` identifies an element within its parent. Unkeyed children are identified by their position and type.
-
-## Ordered input
-
-A frame admits one down transition (pointer press or Space down outside a text field) and one up transition (matching pointer release or Space up outside a text field). Enter outside a text field counts as both. A second transition of either kind waits, along with all later input. An app-visible activation (including selection, submit, and dismiss) or `Focus` request also makes later input wait. A non-repeated Ctrl+A routed to a selection container starts a wait even if select-all is a no-op in single-select mode. Typing and navigation that do not activate a control do not start a wait. Press-edge handlers such as `Pressed()` and `Rows.Press` do not start a wait when they move focus; later input can apply before the view handles the press.
-
-Waiting input replays in order against the newly committed layout. If replay starts another wait, the remaining events wait for the following commit. `Input` reports a redraw while input waits, and `Deadline` requests a frame immediately after a commit that processes the queue. Resize never waits. Focus-out, `InputReset`, and `Close` discard waiting input without delivering it to the hook.
-
-`RendererConfig.Intercept` runs on the owner goroutine without the runtime lock. It sees each event once, in application order, just before widget routing, whether in `Input` or during replay in `Render`. Modifier-only keysyms and zero-delta axis events without stop flags skip the hook. Return true to consume an event without applying it or counting a transition; otherwise the edited event is checked against the transition budget again. If it waits, it does not invoke the hook twice. Only axis events honor edits to `Input.Time`; clicks use the original receipt time. Do not retain the event or its text or call `Input`, `Render`, `Resize`, or `Close` from the hook; these calls do nothing. Platform focus-out and reset notify the hook after cleanup and ignore its return value and edits. `FocusWithin` sees focus as it stands after earlier applied events, not pending requests or waiting input. The hook can call `Focus`, `FocusWithin`, `HitWithin`, and `Invalidate`.
-
-`Focus(key)` resolves against the layout being committed, including when called from a view. The last non-empty request takes precedence over `RequestFocus` if it resolves to an eligible target. It focuses the keyed element or its first laid-out focusable descendant in Tab order with `:focus-visible`. It drops requests with no eligible target or outside the active dialog trap. Focus-out and reset cancel pending requests.
-
-An activation applies its effect during the view, so the layout it commits can still show the old state, for example a document the next frame replaces. Call `HoldInput()` from the view: input waiting at that commit, and input that arrives after it, waits for the next build. Each call holds for one commit; a build that fails drops its view's request. Outside a view it does nothing. Focus-out and reset do not cancel an installed hold.
-
-`VisibleHeight(key)` returns, from the last committed layout, the height of the element keyed `key` and how much of that height is inside its clip and the window. Positions are rounded to device pixels as painting does: `shown` is 0 when no pixel of the element is visible and exactly `height` when no row of pixels is hidden. `shown < height` means part of it is off screen. Give the element a key that is unique in the window: with several matches, the one holding the focus is measured, else the first laid-out one in document order, which may not be the one `FocusWithin` answers about. Opacity is ignored. It returns `0, 0` when the element is not laid out, as in a row or block that is not built; a focused block kept outside the built range is laid out, so its elements report their height with `shown` 0. A popup or dialog covering the element does not count. It can be called from `Intercept` and during a build, and does not allocate, for example to keep typing from reaching a field that is off screen:
+## The loop
 
 ```go
-if ev.Kind == gui.InputKey && r.FocusWithin("composer") {
-    if shown, _ := r.VisibleHeight("composer"); shown == 0 {
-        // reveal the field, or route the key elsewhere
-    }
+r, err := gui.NewRenderer(gui.RendererConfig{MainDevice: dev, Formats: formats})
+// configure or scale change:  r.Resize(width, height, scale)
+// pointer, key, focus event:  r.Input(&ev)
+// release eventfd readable:   r.Released(buffer)
+
+// after any of those, a Wake or a timer:
+var out gui.Output
+ok, err := r.Render(&out, &model, view)
+if ok {
+	present(&out) // your code
 }
 ```
 
-`HitWithin(x, y, key)` checks the frontmost hit in the last committed layout, ignoring pointer capture and waiting input. For example, inside an `Intercept` callback, consume a press in a keyed region and move keyboard focus there:
+`MainDevice` and `Formats` come from linux-dmabuf feedback; rebuild the renderer when they change. Call every method from one goroutine. Sizes and pointer positions are logical pixels; `Output` is in physical pixels. Nothing is drawn before the first `Resize`.
+
+## Presenting a frame
+
+You own the Wayland objects; the renderer owns the buffers and every file descriptor in `Output`. Duplicate a descriptor before passing it to code that closes it.
+
+1. Stop watching and destroy the buffers in `Retired` and their release timelines, before the next `Render`.
+2. When `NewBuffer`, import `Planes` as a `wl_buffer` and watch `ReleaseFD`.
+3. When `NewTimelines`, import the `Release` timeline. Import `Acquire` once per renderer.
+4. Attach the buffer with its acquire and release points, apply `Damage`, then commit.
+5. Apply `Cursor`, and `InputRects` when `InputRectsChanged`.
+
+Present at most one frame per frame callback. `Output` slices are valid until the next `Render`.
+
+## When to render again
+
+| Signal | What to do |
+|---|---|
+| `Input` returns true | `Render` |
+| `Wake()` receives | `Render`; another goroutine finished work, such as a paste |
+| `Pending()` is true | the GPU is busy: `Render` again in about 2 ms |
+| `Deadline()` | arm a timer: tooltip, hover delay, animation or queued input |
+
+An elapsed deadline stays reported until `Render` builds a frame. Arm its timer only when you can render, not while waiting for a frame callback or a free buffer.
+
+## Input order
+
+A frame takes one press and one release. A second one waits for the next frame, with everything behind it; so does input after an activation or `Focus`. Waiting input then applies to the new layout, so a click cannot hit a control that is gone.
+
+If a view switches to content that only the next frame builds, call `HoldInput` so that later input waits for it.
+
+Send `InputFocusOut` when focus leaves, and `InputReset` when you dropped events. Both discard waiting input.
+
+## Focus
+
+- Tab and Shift+Tab follow document order. A list, tree, table body or tab list is one stop.
+- Keyboard focus matches `:focus-visible`; pointer focus does not.
+- A press on a non-focusable spot clears focus, except inside a modal dialog. Escape clears keyboard focus.
+- When the focused control is removed or disabled, nothing has focus.
+- Enter activates on key press, Space on release.
+
+From code, use the `RequestFocus(true)` option or `Renderer.Focus(key)`. Query with `FocusWithin`, `HitWithin` and `VisibleHeight`.
+
+## Filtering input
+
+`RendererConfig.Intercept` sees each event in order, just before the widgets. Return true to consume it. For example, keep typing out of a field that is scrolled off screen:
 
 ```go
-if ev.Kind == gui.InputPointerPress && r.HitWithin(ev.X, ev.Y, "region") {
-    r.Focus("region")
-    return true
+if ev.Kind == gui.InputKey && r.FocusWithin("composer") {
+	if shown, _ := r.VisibleHeight("composer"); shown == 0 {
+		return true
+	}
 }
 return false
 ```
 
-Input positions are logical pixels. A host that zooms divides surface coordinates by its zoom, so events waiting for a commit carry the old zoom's coordinates. When the zoom changes, call `RescalePointer(oldZoom / newZoom)` before the `Resize` for the new zoom, between renders on the renderer owner goroutine. Do not call it concurrently or from another goroutine; calls from `Intercept` do nothing. Input after the call waits for the next layout commit, except that focus-out and reset still clean up immediately. Waiting pointer events and the last pointer position then hit the same surface spot in the new layout. Finger and continuous scroll deltas follow; wheel deltas count notches and stay.
+## Zoom
 
-Press origins rescale; a press below the drag threshold keeps its four-pixel threshold in press space. SplitPane and Table column drags already in progress re-anchor at the current pointer: the zoom commit samples the size supplied by the view, and any queued pre-zoom motion for that resize is discarded. List row drags scale the pointer and origin together. Scrollbar thumb drags re-anchor at the current pointer and continue from the scroll offset committed by the resized layout using the new track geometry. Point-anchored context menus keep their surface point. Element-anchored menus opened programmatically follow their trigger in the new layout. Both stay within the resized viewport. Active flings keep their surface speed without changing the current scroll offset.
+Pass `Resize` the size divided by the zoom and the scale multiplied by it, and divide pointer positions by the zoom. When the zoom changes, call `RescalePointer(old / new)` before `Resize`, so that drags and waiting input stay under the pointer.
 
 ## Text look
 
-`TextLook` says how characters are drawn: `CellGrid.Text` for a grid, `RendererConfig.Text` and `Renderer.SetTextLook` for all other text. The zero value blends the edges of characters in sRGB and keeps the shapes of the font.
+`RendererConfig.Text` and `SetTextLook` set how text is drawn; `CellGrid.Text` does so for a grid. Layout and measured widths never depend on it. The zero `TextLook` blends in sRGB and keeps the font's shapes.
 
-- `Thickness` goes from 0 (sRGB) to 1 (linear light: light text on dark gets heavier, dark text on light thinner); from 1 to 2 all text gets heavier. Text with almost the luminance of what is under it stays blended in sRGB.
-- `Backdrop` is the color under the text, which `Thickness` needs. A cell with a `Bg` uses that instead. Text outside grids has one `Backdrop` for the whole window, so its edges are only approximate on elements of another color.
-- `Hint` fits the heights of letters, digits and ordinary punctuation, and their inner horizontal strokes, to whole physical pixels. Symbols, icons and scripts other than Latin, Greek and Cyrillic keep their shape.
-
-Layout and measured widths never depend on the look. Box drawing characters of a grid ignore it.
-
-## Testing without a GPU
-
-`guitest.NewRenderer(cfg)` returns the same `*gui.Renderer` with a target that opens no GPU and draws nothing. Views are built, laid out with an embedded Noto Sans Regular face (system fonts are never read) and hit-tested by the normal code path, so `Resize`, `Input`, `Render`, `Measure` and `Close` behave as in the application. It honours `Styles`, `Clipboard` and `IME` and ignores `MainDevice`, `Formats`, `Transparent` and `Text`. Each `Render` that builds a frame returns true with an `Output` holding only `Buffer`, `Width`, `Height`, `Damage`, `Cursor` and the input region: no planes and every file descriptor at -1, so never hand it to a transport. `Released` accepts any buffer until `Close` and `Pending` is always false. A test typically calls `Resize`, then routes events with `Input` and calls `Render` until it returns false (with a cap) before checking its model. Scroll animations and hover delays follow `Deadline`: advance time with `testing/synctest` instead of looping on `Render`. Only programs that import `guitest` embed the font.
+- `Thickness` from 0 to 1 moves blending to linear light: light text on dark gets heavier, dark text on light thinner. From 1 to 2 all text gets heavier.
+- `Thickness` needs `Backdrop`, the color under the text. A cell with a `Bg` uses that instead.
+- Outside grids, one `Backdrop` serves the whole window.
+- `Hint` fits Latin, Greek and Cyrillic letters, digits and punctuation to whole pixels.
 
 ## Fonts
 
-System font discovery indexes family and aspect from font metadata without retaining font files in memory. Text measurement loads and caches only selected faces; CSS family requests and script fallback select faces on demand. A variable font with a `wght` axis is shaped, measured and drawn at the CSS `font-weight`, clamped to that axis, so its widths depend on the weight; its other axes keep their default. All its weights share one loaded file, and text and cell grids share the instance of each weight. User font directories precede system directories, with sorted paths breaking ties. Fonts that fail to load are skipped and reported in catalog diagnostics, and so is a damaged font that makes the font libraries fail later; a single damaged glyph is not drawn.
+Fonts come from the XDG font directories, without fontconfig; user fonts win. Variable fonts follow CSS `font-weight`. `HasFamily` tells you whether a configured name is installed. Damaged fonts are skipped.
 
-Text larger than 4096 physical pixels, a glyph larger than an atlas page (1024 pixels) and glyphs beyond what the whole atlas holds in one frame are not drawn; the rest of the frame is.
+Text above 4096 physical pixels and glyphs larger than 1024 pixels are not drawn. Neither are glyphs beyond the capacity of the glyph cache in one frame.
+
+## Testing without a GPU
+
+`guitest.NewRenderer` returns the same `*gui.Renderer`, drawing nothing and using an embedded Noto Sans. Feed it with `Input`, call `Render` until it returns false (with a cap), then check your model. Its `Output` has no buffers to present.
+
+Delays and animations follow `Deadline`: advance time with `testing/synctest`.

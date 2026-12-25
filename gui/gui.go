@@ -13,7 +13,7 @@
 // internal/ui; this package is the public facade and re-exports those types.
 //
 // Builds support CGO_ENABLED=0. At runtime gui requires libvulkan.so.1 and
-// a GPU with DMA-BUF export and DRM syncobj timelines. See docs/runtime.md and
+// a GPU with DMA-BUF export and DRM syncobj timelines. See README.md and
 // docs/troubleshooting.md.
 package gui
 

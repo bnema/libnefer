@@ -44,7 +44,9 @@ type RendererConfig = ui.RendererConfig
 type Format = ui.Format
 
 // Input is one platform input event. Text passed to Renderer.Input is read
-// only during the call; Intercept must not retain its event or Text.
+// only during the call; Intercept must not retain its event or Text. Pointer
+// presses read Shift and Ctrl from Modifiers (Shift+click, Ctrl+click): fill
+// them from the keyboard state if pointer events carry none.
 type Input = ui.Input
 
 // Output describes one frame to present, in physical pixels. All file
@@ -62,12 +64,14 @@ type (
 )
 
 // Clipboard is an optional asynchronous clipboard; IME an optional input method.
+// Pasted text appears in a later frame, and a new paste cancels the previous one.
 type (
 	Clipboard = ui.Clipboard
 	IME       = ui.IME
 )
 
-// Cursor is the pointer shape the surface wants.
+// Cursor is the pointer shape the surface wants, from the CSS cursor of the
+// hovered element. The application applies it; host does it itself.
 type Cursor = ui.Cursor
 
 const (

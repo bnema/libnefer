@@ -1,31 +1,73 @@
-# Logical layout
+# Layout
 
-`internal/layout.Layout(root, Options{Width, Height, TextEngine})` accepts a transient tree of `Node{ID, Kind, Style, Children, Content, ImageSize, Measure, ScrollX, ScrollY}`. Styles are borrowed immutable `*css.Style` values from `css.Engine.Compute` (normally compiled with `css.UA()`). A nil style receives minimal block defaults; use computed CSS for complete visual defaults. IDs are supplied by the frame-tree adapter and should be unique. Input must be acyclic, with depth at most 256; no renderer resources or parent pointers are retained. The caller owns the decoded images: use `internal/image.Decode` for bounded PNG/JPEG bytes or `internal/image.Size` for existing Go images, then put the intrinsic size on the node. Byte input must itself be bounded by the reader before decoding.
+Layout is a subset of CSS in logical pixels. [CSS](css.md) lists the properties.
 
-`Kind` differentiates image/text intrinsic measurement, Stack overlay, and Scroll clipping. Flex is selected by the computed `display:flex`, with row/column UA defaults overridable by author CSS. Block children flow vertically; Stack children share the origin, paint in input order, and hit-test in reverse order. Flex supports row/column, wrap, grow/shrink/basis, row/column gaps, align-self/items and justify-content. A row item shrunk below its content width (a long text) is measured again at its resolved width, so its wrapped lines set the row height, also when a parent measures the row. Items are generally measured at their content width: their fixed or authored width, else the available width less margins, padding and border. A non-editable, auto-width row text item with `flex-shrink: 0` starts at max-content before width constraints apply. Non-editable text wraps according to `white-space`. CSS `px` is logical; computed `em`/`rem` have already become `px`; `%` dimensions use the containing content box and padding/margins use containing width. Auto width fills the containing width except images; auto height fits the children. Oversized/negative/nonfinite geometry is clamped to bounded logical coordinates. CSS `display:none` drops a subtree. Overflow hidden/auto/scroll emits a content clip per axis, leaving visible axes unbounded; only scroll/auto (or Scroll kind) consumes offsets, clamped to the measured content extent. The caller supplies offset; there is no scroll event policy here.
+## Containers
 
-`Output.Tree` is JSON-safe geometry and measured content extent. `Output.Display` contains ordered JSON-safe commands (`shadow`, `rect`, `border`, `outline`, `clip-push`, `text`, `image`, `clip-pop`). Glyph rune-cluster offsets and shaped glyph positions are copied to text commands. Each display-list `Run` also borrows its shaped `*text.Face` for in-process rasterization and carries serializable `FaceID` and `Size` (the logical font size used for shaping). `Face` is omitted from JSON; decoding JSON alone cannot reconstruct a face, so a renderer consuming serialized commands must resolve `FaceID` to a matching font before rasterizing. The original `text.Line` values remain on tree nodes for in-process use and are omitted from JSON. Image commands reference node IDs; the renderer adapter resolves their pixels. `Hit` applies ancestor clips and reverse child order. Pointer capture, focus and tab ordering are separate runtime responsibilities. `Physical` independently rounds logical rectangle edges using a fractional Wayland scale at the renderer boundary; do not use physical coordinates for hit tests. JSON snapshots under `internal/layout/testdata` validate tree and list structure, not rendered pixels.
+| Node | Children are |
+|---|---|
+| `Box`, root, `Header`, `Main`, ... | stacked top to bottom, full width |
+| `Row` | a flex row |
+| `Column` | a flex column |
+| `Stack` | drawn on top of each other, the last one in front |
+| `Scroll` | stacked top to bottom, clipped and scrollable |
 
-`Options.Arena` supplies reusable storage for the tree and display list. An `Output` is valid until its arena is passed to `Layout` again; the runtime alternates two arenas so the committed layout stays readable while the next frame is laid out. The superseded layout, including its images and text, stays reachable until the next build reuses its arena. Without an arena, `Layout` returns a detached `Output`.
+`display: flex` turns any container into a flex container, and `display: none` removes a subtree.
 
-Known bounds: layout does not implement CSS margin collapse, absolute positioning, baseline alignment, `align-content`, or CSS transforms. Shadow and border commands carry geometry/style data for the renderer; decoration rasterization is not owned here. Text requires a provided `text.Engine` or a synchronous measure callback. Computed line-height repositions shaped baselines, text-align offsets runs within each content line, and letter-spacing is applied to shaped clusters before the text engine wraps (via the additive `text.Request.LetterSpacing` option). A synchronous callback's result must be immutable for the duration of layout; do not share a mutable shaping engine across goroutines.
+## Sizing
+
+- Width fills the parent in a block; height fits the content. Images keep their own size.
+- `px`, `%`, `em` and `rem` work. A percentage height needs a parent with a set height: start with `height: 100%` on the root.
+- Flex supports `flex-grow`, `flex-shrink`, `flex-basis`, `flex-wrap`, `gap`, `justify-content`, `align-items` and `align-self`.
+- Items stretch across the row or column by default.
+- In a row, text shrinks and wraps. Use `white-space: nowrap` or `flex-shrink: 0` to stop it.
+- `Spacer` with `flex-grow: 1` pushes what follows to the end.
+
+## Scrolling
+
+A `Scroll` scrolls only when something bounds its height. `overflow: auto` or `scroll` does the same on any container; `hidden` only clips. For long lists, use `VirtualList` or `Table` (see [controls](controls.md)).
+
+```go
+root := f.Root(gui.Inline("display:flex;flex-direction:column;height:100%"))
+root.Text("Header")
+body := root.Scroll(gui.Key("body"), gui.Inline("flex-grow:1"))
+```
+
+In a column, a child does not shrink below its content unless it clips. If the `Scroll` sits inside another `Column`, give that column `min-height: 0`.
+
+## Stack
+
+Call `Rect(x, y, w, h)` on a direct child to place it inside the stack. A `Rect` in a `display: flex` stack makes the layout fail.
 
 ## Layers and anchors
 
-`Frame.Layer(options...)` adds an overlay plane, returning a `Node` and a `LayerEvent`. It must be called after `Root`. Layers inherit root CSS, cover the viewport and stack in call order above the root content: they paint after it and hit-test first. Empty layer areas pass the pointer through to what lies below. A wheel over a layer never scrolls the root. Layers do not contribute to the root's flow, content size, `Natural` or `Renderer.Measure`. An overflow clip on the root also clips layers. The application still owns `Frame.SetInputRects`; include layer rectangles when it restricts input.
+`Frame.Layer` adds an overlay above the root, for popups and floating panels. Call it after `Root`. Menus, dialogs and tooltips have their own [controls](controls.md).
 
-Layer children are positioned like Stack children: `Rect(x, y, w, h)`, or one of:
+```go
+root := f.Root()
+opener := root.Box(gui.Key("opener"))
+if opener.Button("Details", gui.Key("details")).Activated() {
+	m.open = true
+}
+if m.open {
+	layer, ev := f.Layer(gui.Key("popup"))
+	layer.Box(gui.Class("popup")).Anchor(opener, gui.SideBelow, 4).Text("Hello")
+	if ev.Dismissed() {
+		m.open = false
+	}
+}
+```
 
-- `Anchor(to, side, gap)`: place the node on `SideBelow`, `SideAbove`, `SideRight` or `SideLeft` of the border box of `to`, `gap` logical pixels away. `to` is any `Node` of the frame declared before the anchored node: in the root, an earlier layer, or an earlier sibling in the same layer. It is typically a `Pressable` or a keyed `Box` wrapping a control. When `to` is not found, the node goes to the viewport origin, ignoring side and gap.
-- `AnchorPoint(x, y, side)`: the same placement next to a logical point, such as a context-menu press position.
+- Layers cover the window, inherit root CSS and stack in call order. Empty areas let the pointer through.
+- Place children with `Rect`, `Anchor` (next to a node built earlier) or `AnchorPoint` (next to a point).
+- An anchored node flips to the other side when it lacks room, and stays inside the window.
+- A press outside, or Escape on the top layer, reports `Dismissed`. A press on the anchor node counts as inside.
+- To close a layer, stop calling `Layer`.
+- Layers do not count in the root's size or in `Measure`. An overflow clip on the root clips them.
+- If you use `SetInputRects`, include the layer's area.
 
-Anchor positions are in viewport coordinates, while `Rect` is relative to the layer content box.
+## Limits
 
-An anchored node takes its natural size (percentage heights resolve against the viewport height), capped to the viewport. It flips to the opposite side when it would overflow and that side has more room, then clamps inside the viewport. `Rect`, `Anchor` and `AnchorPoint` replace one another; on a node that is not a direct child of a Layer, `Anchor` is ignored (reported by `Frame.Diagnostics` in debug builds).
-
-`LayerEvent.Dismissed()` reports:
-
-- a press outside the layer and the layers above it: every layer above the pressed one is dismissed, and the press still reaches its target. A press on the anchor target of a layer's child (its opener) counts as inside that layer, so a toggle button closes its menu on release.
-- Escape while it is the topmost layer, also with a focused editor inside it, but not while an input method composes text.
-
-The application closes a layer by no longer calling `Layer` for it.
+- No grid, positioning, `z-index`, transforms or `align-content`.
+- No baseline alignment and no margin collapsing.
+- Trees deeper than 256 levels fail to lay out.
