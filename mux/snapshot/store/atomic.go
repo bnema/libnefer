@@ -298,21 +298,6 @@ func (r *Repository) readBoundedRoot(root *os.Root, path string) ([]byte, error)
 	return readBoundedFile(f)
 }
 
-// readBounded remains for focused descriptor-hardening tests. Repository code
-// must use r.readBounded so every path stays confined to the pinned private root.
-func readBounded(path string) ([]byte, error) {
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	f := os.NewFile(uintptr(fd), path)
-	if f == nil {
-		_ = syscall.Close(fd)
-		return nil, fmt.Errorf("open snapshot file")
-	}
-	return readBoundedFile(f)
-}
-
 func readBoundedFile(f *os.File) ([]byte, error) {
 	fd := int(f.Fd())
 	var stat syscall.Stat_t

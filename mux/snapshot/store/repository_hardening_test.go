@@ -13,7 +13,11 @@ import (
 
 // real I/O: reads and writes real files in temp directories.
 func TestReadBoundedRejectsUnsafeFiles(t *testing.T) {
-	dir := t.TempDir()
+	repo := newRepository(t, privateDir(t))
+	dir := repo.dir
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	regular := filepath.Join(dir, "regular")
 	if err := os.WriteFile(regular, []byte("safe"), 0o600); err != nil {
 		t.Fatal(err)
@@ -44,7 +48,7 @@ func TestReadBoundedRejectsUnsafeFiles(t *testing.T) {
 
 	for _, path := range []string{tooLarge, unsafeMode, link, fifo} {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			if _, err := readBounded(path); err == nil {
+			if _, err := repo.readBounded(path); err == nil {
 				t.Fatal("readBounded accepted unsafe file")
 			}
 		})
@@ -58,7 +62,7 @@ func TestReadBoundedRejectsUnsafeFiles(t *testing.T) {
 		if err := os.Chown(wrongOwner, 1, -1); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readBounded(wrongOwner); err == nil {
+		if _, err := repo.readBounded(wrongOwner); err == nil {
 			t.Fatal("readBounded accepted wrong-owner file")
 		}
 	}
@@ -100,7 +104,7 @@ func TestReadSizedFile(t *testing.T) {
 	}
 }
 
-func TestValidatePublicationRejectsUnloadableAggregate(t *testing.T) {
+func TestPublishRejectsUnloadableAggregate(t *testing.T) {
 	pub := repositoryPublication(t, "named", 1, []byte("state"))
 	manifest, err := snapshot.UnmarshalManifest(pub.Manifest)
 	if err != nil {
@@ -112,10 +116,12 @@ func TestValidatePublicationRejectsUnloadableAggregate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub.Objects = nil // validation permits omitted objects for immutable reuse.
-	if _, _, err := validatePublication(pub); err == nil {
-		t.Fatal("validatePublication accepted unloadable aggregate")
-	} else if errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("validatePublication returned unrelated error: %v", err)
+	pub.Objects = nil // omitted objects are allowed: they may be stored already.
+	repo := newRepository(t, privateDir(t))
+	if err := repo.Publish(t.Context(), pub); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("Publish error = %v, want an aggregate size rejection", err)
+	}
+	if _, err := os.Lstat(repo.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected publication created the repository: %v", err)
 	}
 }

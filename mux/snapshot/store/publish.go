@@ -245,26 +245,6 @@ func checkpointRefEqual(left, right *snapshot.CheckpointRef) bool {
 	return *left == *right
 }
 
-func validatePublication(p snapshot.Publication) (map[snapshot.Digest]snapshot.ObjectRef, map[snapshot.Digest]snapshot.Object, error) {
-	refs, err := validatePublicationManifest(p)
-	if err != nil {
-		return nil, nil, err
-	}
-	supplied, err := suppliedNecessaryObjects(refs, nil, p.Objects)
-	if err != nil {
-		return nil, nil, err
-	}
-	objects := make(map[snapshot.Digest]snapshot.Object, len(supplied))
-	for digest, entries := range supplied {
-		object, err := validateSuppliedObject(entries, digest, refs[digest])
-		if err != nil {
-			return nil, nil, err
-		}
-		objects[digest] = object
-	}
-	return refs, objects, nil
-}
-
 func validatePublicationManifest(p snapshot.Publication) (map[snapshot.Digest]snapshot.ObjectRef, error) {
 	return validateManifest(p.Manifest, p.IncarnationID, p.Name, p.Generation, p.ParentCheckpoint)
 }
