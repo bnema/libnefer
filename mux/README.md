@@ -78,6 +78,7 @@ func run() error {
 | `kv` | Keep small key/value data in one file |
 | `fuzzy` | Rank text against a typed query |
 | `snapshot` | Encode and decode terminal session checkpoints |
+| `snapshot/store` | Save those checkpoints on disk, crash-safe |
 
 Full reference: `go doc -all bnema.dev/libnefer/mux/<package>`.
 
