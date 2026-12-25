@@ -2,8 +2,6 @@ package vt
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -399,15 +397,8 @@ func TestNewScreenWithRestoredViewAcrossReboots(t *testing.T) {
 // TestNewScreenWithRestoredViewOpensSavedSessions reads what vt v0.12.0 and
 // v0.13.0 saved.
 func TestNewScreenWithRestoredViewOpensSavedSessions(t *testing.T) {
-	read := func(name string) []byte {
-		data, err := os.ReadFile(filepath.Join("testdata/compat", name))
-		require.NoError(t, err)
-		return data
-	}
-	saved := savedScreen{
-		sealed: [][]byte{read("sealed00.vtc"), read("sealed01.vtc"), read("sealed02.vtc")},
-		tail:   read("tail.vtc"), transcript: read("transcript.vtc"),
-	}
+	blobs := CompatSession(t)
+	saved := savedScreen{sealed: blobs.Sealed, tail: blobs.Tail, transcript: blobs.Transcript}
 	config := HistoryConfig{MaxRows: 40}
 	old, err := NewScreenWithRecoveryTranscript(9, 3, config, saved.sealed, saved.tail, saved.transcript)
 	require.NoError(t, err)

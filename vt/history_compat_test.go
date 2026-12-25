@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,32 +32,38 @@ func compatRows(h *vt.History) string {
 	return b.String()
 }
 
-// TestSavedSessionsStillLoad reads the history blobs and recovery transcript
-// that vt v0.12.0 and v0.13.0 wrote for one session: both wrote these same
-// bytes. Never regenerate them with the current code.
+// TestSavedSessionsStillLoad pins the history blobs and the recovery transcript
+// of a saved session: what users saved must keep loading, so a change of these
+// bytes is a change of the format.
 func TestSavedSessionsStillLoad(t *testing.T) {
-	read := func(name string) []byte {
-		data, err := os.ReadFile(filepath.Join("testdata/compat", name))
-		require.NoError(t, err)
-		return data
-	}
 	config := vt.HistoryConfig{MaxRows: 40, ChunkRows: 4}
-	var sealed [][]byte
-	for i := range 3 {
-		sealed = append(sealed, read(fmt.Sprintf("sealed%02d.vtc", i)))
+	blobs := vt.CompatSession(t)
+	sealed, tail, transcript, payload := blobs.Sealed, blobs.Tail, blobs.Transcript, blobs.Payload
+	var sums []string
+	for _, blob := range append(slices.Clone(sealed), tail, transcript, payload) {
+		sums = append(sums, fmt.Sprintf("%x", sha256.Sum256(blob)))
 	}
-	tail, transcript, payload := read("tail.vtc"), read("transcript.vtc"), read("payload.vtc")
+	require.Equal(t, []string{
+		"46d4eec318eab708c3ea3814142d09d0625339361bd2dbd7387281ca02f6c452", // sealed
+		"779ba8547114d88f96fe280c005a4e3f01dcb820ac2a85bc68d665b9f283ae2f", // sealed
+		"1fc8a24cada475acb0158eca2f5dbf34b07daaf056a4410d641037f9ccc59d70", // sealed
+		"3649e0c2de4f7d3510972d17641a613753c6dbfc8aa9fee1ccf99320b5029734", // tail
+		"e98d3e2d4b65dd64781408c3d91f027db7f9479c3a0706f8291575bfc7fc4bfb", // transcript
+		"89534bbcdabec22e9c04d79b4841b756d882df7c0eba5e7910facef1cce27e2d", // payload
+	}, sums)
+	rows, err := os.ReadFile("testdata/compat/rows.txt")
+	require.NoError(t, err)
 
 	screen, err := vt.NewScreenWithRecoveryTranscript(9, 3, config, sealed, tail, transcript)
 	require.NoError(t, err)
-	require.Equal(t, string(read("rows.txt")), compatRows(screen.History()))
+	require.Equal(t, string(rows), compatRows(screen.History()))
 	require.Zero(t, screen.History().Erasures())
 
 	_, err = vt.HistoryFromBlobs(config, sealed, tail)
 	require.NoError(t, err)
 
-	// The same content is still written as the same bytes.
-	for _, blob := range append(sealed, tail, transcript, payload) {
+	// What is loaded is written back as the same bytes.
+	for _, blob := range append(slices.Clone(sealed), tail, transcript, payload) {
 		view, err := vt.UnmarshalHistory(blob)
 		require.NoError(t, err)
 		again, err := vt.MarshalHistory(view)
