@@ -604,6 +604,11 @@ func (s *Screen) dispatchKittyGraphics(apc []byte) {
 		// still needs to wake consumers which only redraw on screen damage.
 		s.fullRedraw()
 	}
+	// The session also ends an upload without its last chunk, as a delete does.
+	// Its controls must not apply to the next image.
+	if !s.graphics.kitty.HasPendingUpload() {
+		s.kittyPendingDisplay = nil
+	}
 }
 
 func (s *Screen) kittyCursorX() uint64 {

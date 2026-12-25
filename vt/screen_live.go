@@ -90,13 +90,11 @@ func (s *Screen) HasUnsavedImages() bool {
 	if s == nil {
 		return false
 	}
-	// kittyPendingDisplay holds the controls of a displayed upload, which the
-	// next display command obeys.
-	if s.kittyPendingDisplay != nil || s.graphics.holdsImages() {
+	if s.graphics.holdsImages() {
 		return true
 	}
 	a := s.alternate
-	return a != nil && (a.kittyPendingDisplay != nil || a.graphics.holdsImages())
+	return a != nil && a.graphics.holdsImages()
 }
 
 func (g *screenGraphicsState) holdsImages() bool {
