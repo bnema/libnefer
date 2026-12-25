@@ -1074,6 +1074,25 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 	}
 }
 
+// DeleteScrollbackPlacements removes the placements entirely above the top edge
+// of the screen, for a terminal erasing its scrollback. Image data and mappings
+// are kept, as is a pending upload; no Kitty delete command selects these.
+func (s *Session) DeleteScrollbackPlacements() error {
+	if s == nil || s.scene == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snapshot := s.scene.Snapshot()
+	var keys []placementKey
+	for key, mapped := range s.placements {
+		if placement, ok := snapshot.Placement(mapped); ok && !reachesScreen(placement) {
+			keys = append(keys, key)
+		}
+	}
+	return s.removePlacements(keys)
+}
+
 // reachesScreen reports whether a placement shows below the top edge of the
 // screen. Placement positions are relative to that edge, so one ending at or
 // above it is entirely in scrollback. Without a cell pixel size placements stay

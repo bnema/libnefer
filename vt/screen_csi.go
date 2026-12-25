@@ -417,6 +417,11 @@ func (s *Screen) deleteLines(n int) {
 }
 
 func (s *Screen) clearScreenMode(mode int) {
+	// ED 3 leaves the screen and the cursor alone, pending wrap included.
+	if mode == 3 {
+		s.eraseScrollback()
+		return
+	}
 	s.clampCursor()
 	switch mode {
 	case 1:
@@ -428,7 +433,7 @@ func (s *Screen) clearScreenMode(mode int) {
 			s.clearRow(y, 0, end)
 		}
 		s.record(renderer.Damage{Kind: renderer.DamageClear, X: 0, Y: 0, Width: s.frame.Width, Height: min(s.Row+1, s.frame.Height), Count: 1})
-	case 2, 3:
+	case 2:
 		blank := s.eraseCell()
 		for y := range s.frame.Height {
 			s.frame.FillRow(y, 0, s.frame.Width, blank)
@@ -449,6 +454,18 @@ func (s *Screen) clearScreenMode(mode int) {
 		}
 		s.record(renderer.Damage{Kind: renderer.DamageClear, X: 0, Y: s.Row, Width: s.frame.Width, Height: s.frame.Height - s.Row, Count: 1})
 	}
+}
+
+// eraseScrollback implements ED 3 as xterm does: only the saved lines are
+// erased, with the images that lie entirely in them. It records no damage, as
+// nothing on the screen changes. The alternate screen has no scrollback, and the
+// primary one is out of its reach.
+func (s *Screen) eraseScrollback() {
+	if s.alternate != nil || s.history == nil {
+		return
+	}
+	s.history.erase()
+	s.graphicsDeleteScrollbackPlacements()
 }
 
 func (s *Screen) clearLineMode(mode int) {

@@ -385,6 +385,19 @@ func (h *History) rebuildTailAccounting() {
 	h.logicalBytes = h.logicalBytes - old + h.tailBytes
 }
 
+// erase removes every row and releases their storage. The limits and the next
+// row identity stay, and views taken before keep their rows.
+func (h *History) erase() {
+	*h = History{
+		maxRows:     h.maxRows,
+		rowCeiling:  h.rowCeiling,
+		maxBytes:    h.maxBytes,
+		byteCeiling: h.byteCeiling,
+		chunkRows:   h.chunkRows,
+		nextRowID:   h.nextRowID,
+	}
+}
+
 // Append records a copy of row along with its logical extent and an
 // automatically allocated nonzero ID. Once a chunk is full it is sealed
 // forever. Rows larger than the logical-byte capacity are rejected without

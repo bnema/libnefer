@@ -8,10 +8,12 @@ import (
 	"image/png"
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	renderer "bnema.dev/libnefer/vt/core"
 	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 	"github.com/stretchr/testify/require"
@@ -678,7 +680,6 @@ func TestScreenEraseKeepsScrollbackImages(t *testing.T) {
 		"delete d=a":     "\x1b_Ga=d,d=a\x1b\\",
 		"delete d=A":     "\x1b_Ga=d,d=A\x1b\\",
 		"ED 2":           "\x1b[2J",
-		"ED 3":           "\x1b[3J",
 	} {
 		t.Run(name, func(t *testing.T) {
 			screen := scrollbackGraphicsScreen(t)
@@ -712,5 +713,75 @@ func TestScreenEraseWithoutPixelGeometryDeletesPlacements(t *testing.T) {
 		screen.Write([]byte("\x1b[4;1H\n\n\n\n\n"))
 		screen.Write([]byte(sequence))
 		require.Zero(t, screen.GraphicsSnapshot().Usage().Placements, "%q", sequence)
+	}
+}
+
+// ED 3 removes the images which are entirely in scrollback, and only their
+// placements: the data stays and the placement ids are free again.
+func TestScreenEraseScrollbackImages(t *testing.T) {
+	screen := scrollbackGraphicsScreen(t)
+	screen.Write([]byte("\x1b[?1049h\x1b[3J\x1b[?1049l"))
+	require.Equal(t, map[int64]int64{1: -20, 2: -10, 3: 30}, placementTops(screen))
+	screen.Write([]byte("\x1b[3J"))
+	require.Equal(t, map[int64]int64{2: -10, 3: 30}, placementTops(screen))
+	require.Equal(t, uint64(1), screen.GraphicsSnapshot().Usage().Assets)
+	screen.Write([]byte("\x1b_Ga=p,i=1,p=1,z=4,C=1;\x1b\\"))
+	require.Equal(t, map[int64]int64{2: -10, 3: 30, 4: 30}, placementTops(screen))
+}
+
+func TestScreenEraseScrollbackKeepsPendingUpload(t *testing.T) {
+	screen := NewScreen(8, 3)
+	screen.Write([]byte("\x1b_Ga=T,i=2,f=32,s=1,v=1,m=1,C=1;AQ\x1b\\"))
+	screen.Write([]byte("\x1b[3J"))
+	screen.Write([]byte("\x1b_Gm=0;IDBA\x1b\\"))
+	require.Equal(t, uint64(1), screen.GraphicsSnapshot().Usage().Placements)
+}
+
+// An application repainting its whole transcript deletes the images, clears the
+// screen and the scrollback, then writes everything again.
+func TestScreenRepaintAfterEraseScrollbackKeepsOneCopy(t *testing.T) {
+	const lines, every = 100, 20
+	screen := NewScreenWithHistory(20, 5, HistoryConfig{MaxRows: 1000})
+	screen.SetGeometry(Geometry{Cols: 20, Rows: 5, PixelWidth: 200, PixelHeight: 50})
+	paint := func() {
+		for k := range lines {
+			screen.Write([]byte(fmt.Sprintf("\r\nL%03d ", k)))
+			if k%every == 0 {
+				screen.Write([]byte(fmt.Sprintf("\x1b_Ga=T,f=32,s=1,v=1,c=1,r=1,z=%d,C=1;AQIDBA\x1b\\", k)))
+			}
+		}
+	}
+	paint()
+	var newest RowID
+	for range 3 {
+		screen.Write([]byte("\x1b_Ga=d\x1b\\\x1b[2J\x1b[3J\x1b[H"))
+		paint()
+
+		view := screen.History().View()
+		var text []string
+		require.NoError(t, view.Range(func(row []renderer.Cell) bool {
+			text = append(text, strings.TrimSpace(rowText(row)))
+			return true
+		}))
+		for y := range screen.Rows() {
+			text = append(text, strings.TrimSpace(rowText(screen.RowCells(y))))
+		}
+		// The first row of the paint is the blank one its leading CR LF left.
+		require.Len(t, text, lines+1)
+		for k := range lines {
+			require.Equal(t, fmt.Sprintf("L%03d", k), text[k+1])
+		}
+		tops := placementTops(screen)
+		require.Len(t, tops, lines/every)
+		require.Equal(t, uint64(lines/every), screen.GraphicsSnapshot().Usage().Placements)
+		for z, top := range tops {
+			require.Equal(t, int64(z+1), int64(view.Len())+top/10, "image of line %d", z)
+		}
+
+		require.Greater(t, view.RowID(0), newest)
+		for y := 1; y < view.Len(); y++ {
+			require.Greater(t, view.RowID(y), view.RowID(y-1))
+		}
+		newest = slices.Max(screen.RowIDs())
 	}
 }

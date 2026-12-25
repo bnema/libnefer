@@ -1,6 +1,8 @@
 package vt
 
 import (
+	"fmt"
+
 	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/libnefer/vt/protocol/kittygraphics"
 )
@@ -28,7 +30,7 @@ func (g *screenGraphicsState) snapshot() *graphics.Snapshot {
 	return g.scene.Snapshot()
 }
 
-// clearPlacements applies the full-screen erase policy (ED 2 and ED 3): the
+// clearPlacements applies the full-screen erase policy (ED 2): the
 // placements visible on screen are removed, those entirely in scrollback stay,
 // and uploaded image data and mappings are kept. The protocol session owns those
 // mappings, so the operation goes through Kitty's delete-all-visible command
@@ -56,6 +58,17 @@ func (s *Screen) graphicsClearPlacements() {
 		s.graphics.clearPlacements()
 	}
 	s.kittyPendingDisplay = nil
+}
+
+// graphicsDeleteScrollbackPlacements forgets the images entirely in scrollback.
+// A pending upload and the image data are kept.
+func (s *Screen) graphicsDeleteScrollbackPlacements() {
+	if s.graphics == nil || s.graphics.kitty == nil {
+		return
+	}
+	if err := s.graphics.kitty.DeleteScrollbackPlacements(); err != nil {
+		panic(fmt.Errorf("delete scrollback placements: %w", err))
+	}
 }
 
 func (s *Screen) abortKittyPendingDisplay() {
