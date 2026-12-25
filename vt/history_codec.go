@@ -85,6 +85,7 @@ func MarshalHistory(view HistoryView) ([]byte, error) {
 		var payloads []renderer.CellPayload
 		var payloadIDs map[renderer.CellPayload]uint32
 		var payloadWireBytes uint64
+		previous := renderer.DefaultStyle() // already in ids
 		for row := range chunk.len() {
 			if !validHistoryBound(chunk.bounds[row], chunk.width) {
 				return nil, fmt.Errorf("marshal history: %w", errInvalidHistory)
@@ -109,10 +110,14 @@ func MarshalHistory(view HistoryView) ([]byte, error) {
 						payloadWireBytes += 8 + uint64(len(cell.Payload.Grapheme())+len(cell.Payload.Hyperlink()))
 					}
 				}
-				style := cell.Style.Canonical()
-				if _, exists := ids[style]; !exists {
-					ids[style] = uint32(len(styles))
-					styles = append(styles, style)
+				// Neighbors mostly share a style: a run is looked up once.
+				if cell.Style != previous {
+					previous = cell.Style
+					style := cell.Style.Canonical()
+					if _, exists := ids[style]; !exists {
+						ids[style] = uint32(len(styles))
+						styles = append(styles, style)
+					}
 				}
 			}
 		}
@@ -148,11 +153,15 @@ func MarshalHistory(view HistoryView) ([]byte, error) {
 			out = binary.BigEndian.AppendUint64(out, uint64(id))
 			out = appendHistoryBound(out, chunk.bounds[row])
 		}
+		previous, previousID := renderer.DefaultStyle(), uint32(0)
 		for row := range chunk.len() {
 			for x := range chunk.width {
 				cell := frame.Cell(x, chunk.start+row)
 				out = binary.BigEndian.AppendUint32(out, uint32(cell.Rune))
-				out = binary.BigEndian.AppendUint32(out, ids[cell.Style.Canonical()])
+				if cell.Style != previous {
+					previous, previousID = cell.Style, ids[cell.Style.Canonical()]
+				}
+				out = binary.BigEndian.AppendUint32(out, previousID)
 				flag := byte(0)
 				if cell.Continuation {
 					flag = 1
