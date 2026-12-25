@@ -1,18 +1,18 @@
 # Statement coverage of each package by all the tests of its module, in percent.
 # Written by 'make coverage-update', checked by 'make coverage-check'.
 agent 96.5
-daemon 89.2
-frame 94.0
+daemon 90.5
+frame 94.1
 fuzzy 95.9
-kv 87.4
+kv 88.0
 layout 89.9
-livesocket 85.8
-pty 93.2
-quic 90.3
+livesocket 86.6
+pty 94.5
+quic 90.5
 rawterm 80.7
 safedir 76.5
-snapshot 77.1
-snapshot/store 73.9
-ssh 92.5
-sshquic 93.9
+snapshot 81.8
+snapshot/store 81.0
+ssh 92.6
+sshquic 93.6
 unixsock 81.3
