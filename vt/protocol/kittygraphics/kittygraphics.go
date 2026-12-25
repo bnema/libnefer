@@ -356,6 +356,9 @@ type Session struct {
 	nextPlacement uint64
 	upload        *upload
 	origin        placementOrigin
+	// awaiting is the last image uploaded without a placement and not placed
+	// since, or zero. Eviction keeps it as long as it has another choice.
+	awaiting graphics.AssetID
 }
 
 // Adapter is an alias for the stateful Kitty graphics session.

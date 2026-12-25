@@ -785,3 +785,33 @@ func TestScreenRepaintAfterEraseScrollbackKeepsOneCopy(t *testing.T) {
 		newest = slices.Max(screen.RowIDs())
 	}
 }
+
+// A repaint leaves the images it deleted behind, unreachable without an image id.
+// They go first when the budget fills, so every picture of the new copy stays.
+func TestScreenRepaintsKeepAllImagesUnderBudget(t *testing.T) {
+	for name, tt := range map[string]struct {
+		images, repaints int
+		maxAssets        uint64 // 0 is the default budget
+	}{
+		"one repaint, tight budget":    {images: 30, repaints: 1, maxAssets: 45},
+		"ten repaints, default budget": {images: 100, repaints: 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := NewScreenWithHistory(20, 5, HistoryConfig{MaxRows: 1000})
+			screen.SetGeometry(Geometry{Cols: 20, Rows: 5, PixelWidth: 200, PixelHeight: 50})
+			scene := graphics.NewScene(graphics.Limits{MaxAssets: tt.maxAssets})
+			screen.graphics = &screenGraphicsState{scene: scene, kitty: kittygraphics.NewSession(scene)}
+			paint := func() {
+				for range tt.images {
+					screen.Write([]byte("\x1b_Ga=T,f=32,s=1,v=1,c=1,r=1,C=1;AQIDBA\x1b\\\r\n\r\n"))
+				}
+			}
+			paint()
+			for range tt.repaints {
+				screen.Write([]byte("\x1b_Ga=d\x1b\\\x1b[2J\x1b[3J\x1b[H"))
+				paint()
+			}
+			require.Equal(t, uint64(tt.images), screen.GraphicsSnapshot().Usage().Placements)
+		})
+	}
+}

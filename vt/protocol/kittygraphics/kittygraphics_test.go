@@ -824,3 +824,85 @@ func TestSessionEvictsOffscreenAndUnplacedAssetsUnderBudget(t *testing.T) {
 		}
 	})
 }
+
+// Under budget pressure the images nobody can see go first: those without a
+// placement, then those entirely in scrollback. The last image uploaded to be
+// placed later goes only when there is nothing else.
+func TestSessionEvictionOrder(t *testing.T) {
+	// place says where the placement of an uploaded image ends up.
+	const (
+		onScreen = iota + 1
+		inScrollback
+		deleted  // placed, then removed
+		unplaced // uploaded only
+	)
+	for _, tt := range []struct {
+		name   string
+		images []int // ids are 1, 2, ... in upload order
+		gone   uint64
+	}{
+		{"no placement before scrollback", []int{inScrollback, deleted}, 2},
+		{"oldest without placement", []int{deleted, deleted}, 1},
+		{"oldest in scrollback", []int{inScrollback, inScrollback}, 1},
+		{"older upload before the last one", []int{unplaced, unplaced}, 1},
+		{"scrollback before a new upload", []int{inScrollback, unplaced}, 1},
+		{"only the last upload is protected", []int{unplaced, deleted}, 1},
+		{"new upload when the rest is on screen", []int{onScreen, unplaced}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			scene := graphics.NewScene(graphics.Limits{MaxAssets: uint64(len(tt.images))})
+			session := NewSession(scene)
+			for i, state := range tt.images {
+				id := strconv.Itoa(i + 1)
+				mustSend(t, session, "a=t,f=32,s=1,v=1,i="+id, rgba(1))
+				if state == unplaced {
+					continue
+				}
+				mustSend(t, session, "a=p,p=1,i="+id, "")
+				switch state {
+				case deleted:
+					mustSend(t, session, "a=d,d=i,i="+id, "")
+				case inScrollback:
+					for _, placement := range scene.Snapshot().Placements() {
+						if asset, _ := session.Image(uint64(i + 1)); placement.AssetID() != asset {
+							continue
+						}
+						destination := placement.Destination()
+						destination.Y = -destination.Height
+						if err := scene.MovePlacement(placement.ID(), destination); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			mustSend(t, session, "a=T,f=32,s=1,v=1,i=9", rgba(1))
+			for i := range tt.images {
+				id := uint64(i + 1)
+				if _, ok := session.Image(id); ok == (id == tt.gone) {
+					t.Errorf("image %d: kept = %v, want evicted image %d", id, ok, tt.gone)
+				}
+			}
+		})
+	}
+}
+
+// Placing an upload ends its protection.
+func TestSessionPlacedUploadIsNotProtected(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{MaxAssets: 2})
+	session := NewSession(scene)
+	mustSend(t, session, "a=T,f=32,s=1,v=1,i=1", rgba(1))
+	for _, placement := range scene.Snapshot().Placements() {
+		destination := placement.Destination()
+		destination.Y = -destination.Height
+		if err := scene.MovePlacement(placement.ID(), destination); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSend(t, session, "a=t,f=32,s=1,v=1,i=2", rgba(1))
+	mustSend(t, session, "a=p,i=2,p=1", "")
+	mustSend(t, session, "a=d,d=i,i=2", "")
+	mustSend(t, session, "a=T,f=32,s=1,v=1,i=3", rgba(1))
+	if _, ok := session.Image(1); !ok {
+		t.Error("image in scrollback was evicted before the removed one")
+	}
+}

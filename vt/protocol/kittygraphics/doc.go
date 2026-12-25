@@ -6,7 +6,9 @@
 // Unicode placeholders are not supported: U=1 is ignored and the image is
 // placed normally.
 //
-// Current limits: d=a and d=A also reach placements scrolled off the screen,
-// and d=A frees images that were never placed. When placements on screen fill a
-// quota, a new image is refused instead of evicting them.
+// When a quota is full, a new image evicts images without a placement, then
+// images whose placements are all scrolled off the screen.
+//
+// Current limits: d=A frees images that were never placed. When placements on
+// screen fill a quota, a new image is refused instead of evicting them.
 package kittygraphics

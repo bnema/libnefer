@@ -302,11 +302,11 @@ func isBudgetError(err error) bool {
 		errorsIs(err, graphics.ErrDecodedPixelBudget)
 }
 
-// evictForBudget frees oldest off-screen assets (first those whose placements
-// have all scrolled above row 0, then unplaced assets) when doing so allows a
-// new asset to fit within both session and scene limits. Visible placements
-// (Bottom > 0) are never evicted, and if eviction cannot satisfy the budget,
-// nothing is removed.
+// evictForBudget frees images which are not on screen until a new asset fits
+// within both session and scene limits. It takes, oldest first, the assets
+// without a placement, then those whose placements are all above the screen,
+// then the last upload still awaiting its placement. Assets on screen are never
+// evicted, and if eviction cannot satisfy the budget, nothing is removed.
 func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclude graphics.AssetID) bool {
 	if s.scene == nil {
 		return false
@@ -353,9 +353,10 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 	assets := snapshot.Assets() // oldest-first by AssetID
 	var victims []graphics.AssetID
 	sim := usage
-	// Pass 1: evict scrolled-off assets (all placements above row 0).
-	// Pass 2: evict unplaced assets (e.g. retained after a full-screen clear).
-	for pass := range 2 {
+	// The pass which may take an asset: nobody can see one without a placement,
+	// while one in scrollback can still be scrolled to.
+	const passUnplaced, passScrollback, passAwaiting = 0, 1, 2
+	for pass := passUnplaced; pass <= passAwaiting; pass++ {
 		for _, asset := range assets {
 			if fits(sim) {
 				break
@@ -364,19 +365,20 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 			if aid == exclude || hasVisible[aid] {
 				continue
 			}
-			if pass == 0 && !hasAnyPlacement[aid] {
-				continue
+			class := passUnplaced
+			switch {
+			case hasAnyPlacement[aid]:
+				class = passScrollback
+			case aid == s.awaiting:
+				class = passAwaiting
 			}
-			if pass == 1 && hasAnyPlacement[aid] {
+			if class != pass {
 				continue
 			}
 			victims = append(victims, aid)
 			sim.Assets--
 			sim.EncodedBytes -= asset.EncodedSize()
 			sim.DecodedPixels -= asset.DecodedPixels()
-		}
-		if fits(sim) {
-			break
 		}
 	}
 	if !fits(sim) {
@@ -559,6 +561,10 @@ func (s *Session) commitUpload(value upload, display bool) ([][]byte, *Mutation,
 	// the image and its number.
 	if persistent {
 		s.images[value.imageID] = assetID
+		// Without an id or a number, no later command can place the image.
+		if !display {
+			s.awaiting = assetID
+		}
 	}
 	if replacing {
 		s.removeMappingsForAsset(old)
@@ -959,6 +965,7 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		if err := s.scene.UpdatePlacement(existing, spec); err != nil {
 			return nil, nil, err
 		}
+		s.placed(assetID)
 		return nil, &Mutation{Kind: MutationPlacement, ImageID: imageID, AssetID: assetID, PlacementID: placementID, ScenePlacementID: existing}, nil
 	}
 	if uint64(len(s.placements)) >= s.limits.MaxPlacements {
@@ -969,7 +976,15 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		return nil, nil, err
 	}
 	s.placements[key] = sceneID
+	s.placed(assetID)
 	return nil, &Mutation{Kind: MutationPlacement, ImageID: imageID, AssetID: assetID, PlacementID: placementID, ScenePlacementID: sceneID}, nil
+}
+
+// placed ends the wait of an upload for its placement.
+func (s *Session) placed(asset graphics.AssetID) {
+	if s.awaiting == asset {
+		s.awaiting = graphics.AssetID{}
+	}
 }
 
 func (s *Session) query(command Command) ([][]byte, *Mutation, error) {
