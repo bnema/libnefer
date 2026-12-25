@@ -6,7 +6,6 @@ import (
 	"maps"
 	"math/bits"
 	"slices"
-	"sort"
 	"sync"
 )
 
@@ -49,47 +48,9 @@ type sceneState struct {
 	// Its first expired entries are the ones cut removed.
 	index   *scrollIndex
 	expired int
-}
-
-// scrollIndex is immutable once built, and shared by states.
-type scrollIndex struct {
-	entries   []scrollEntry // by stored bottom
-	minTop    int64
-	maxBottom int64
-}
-
-type scrollEntry struct {
-	bottom int64
-	id     PlacementID
-	asset  AssetID
-	last   bool // no later entry shows the same asset
-}
-
-func (state *sceneState) live(record placementRecord) bool {
-	return record.destination.Y+record.destination.Height > state.cut
-}
-
-func (state *sceneState) newScrollIndex() *scrollIndex {
-	index := &scrollIndex{entries: make([]scrollEntry, 0, state.usage.Placements), minTop: maxInt64, maxBottom: minInt64}
-	for id, record := range state.placements {
-		if !state.live(record) {
-			continue
-		}
-		bottom := record.destination.Y + record.destination.Height
-		index.entries = append(index.entries, scrollEntry{bottom: bottom, id: id, asset: record.asset})
-		index.minTop = min(index.minTop, record.destination.Y)
-		index.maxBottom = max(index.maxBottom, bottom)
-	}
-	slices.SortFunc(index.entries, func(a, b scrollEntry) int {
-		return cmp.Or(cmp.Compare(a.bottom, b.bottom), cmp.Compare(a.id.value, b.id.value))
-	})
-	seen := make(map[AssetID]bool)
-	for i := len(index.entries) - 1; i >= 0; i-- {
-		entry := &index.entries[i]
-		entry.last = !seen[entry.asset]
-		seen[entry.asset] = true
-	}
-	return index
+	// The most entries each map has held since it was made; see sparse.
+	assetPeak     int
+	placementPeak int
 }
 
 // view returns the record with its position relative to the screen.
@@ -182,7 +143,7 @@ func (s *Scene) addAsset(blob AssetBlob, copyEncoded bool) (AssetID, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	candidate := cloneState(s.state)
+	candidate := cloneAssets(s.state)
 	record, err := s.prepareAsset(blob, candidate, copyEncoded)
 	if err != nil {
 		return AssetID{}, err
@@ -275,7 +236,7 @@ func (s *Scene) RemoveAsset(id AssetID) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	candidate := cloneState(s.state)
+	candidate := cloneAssets(s.state)
 	if err := removeAsset(candidate, id, false); err != nil {
 		return err
 	}
@@ -294,10 +255,16 @@ func (s *Scene) RemoveAssetCascade(id AssetID) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	candidate := cloneState(s.state)
+	var candidate *sceneState
+	if s.state.shows(id) {
+		candidate = cloneState(s.state)
+	} else {
+		candidate = cloneAssets(s.state)
+	}
 	if err := removeAsset(candidate, id, true); err != nil {
 		return err
 	}
+	candidate.shrink()
 	if err := advanceGeneration(candidate); err != nil {
 		return fmt.Errorf("remove asset: %w", err)
 	}
@@ -312,21 +279,21 @@ func (s *Scene) Place(spec PlacementSpec) (PlacementID, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	candidate := cloneState(s.state)
-	record, err := s.preparePlacement(candidate, spec, nil)
+	next := *s.state
+	record, err := s.preparePlacement(&next, spec, nil)
 	if err != nil {
 		return PlacementID{}, err
 	}
-	if uint64(len(candidate.placements)) >= s.limits.MaxPlacements {
+	if next.usage.Placements >= s.limits.MaxPlacements {
 		return PlacementID{}, fmt.Errorf("place: %w", ErrTooManyPlacements)
 	}
-	id, ok := takePlacementID(candidate)
+	id, ok := takePlacementID(&next)
 	if !ok {
 		return PlacementID{}, fmt.Errorf("place: %w", ErrIdentifierOverflow)
 	}
 	record.id = id
-	record.order = takeOrder(candidate)
-	candidate.placements[id] = record
+	record.order = takeOrder(&next)
+	candidate := next.add(record)
 	candidate.usage.Placements++
 	if err := advanceGeneration(candidate); err != nil {
 		return PlacementID{}, fmt.Errorf("place: %w", err)
@@ -388,6 +355,7 @@ func (s *Scene) RemovePlacement(id PlacementID) error {
 	}
 	delete(candidate.placements, id)
 	candidate.usage.Placements--
+	candidate.shrink()
 	if err := advanceGeneration(candidate); err != nil {
 		return fmt.Errorf("remove placement: %w", err)
 	}
@@ -410,6 +378,7 @@ func (s *Scene) Clear() error {
 	candidate.assets = make(map[AssetID]assetRecord)
 	candidate.placements = make(map[PlacementID]placementRecord)
 	candidate.usage = Usage{}
+	candidate.assetPeak, candidate.placementPeak = 0, 0
 	if err := advanceGeneration(candidate); err != nil {
 		return fmt.Errorf("clear scene: %w", err)
 	}
@@ -428,11 +397,41 @@ func (s *Scene) Apply(operations ...Operation) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	candidate := cloneState(s.state)
-	for i, operation := range operations {
-		if err := s.applyOperation(candidate, operation); err != nil {
+	removals, placements := true, false
+	for _, operation := range operations {
+		placements = placements || operation.Kind == OperationRemovePlacement
+		removals = removals && (operation.Kind == OperationRemovePlacement || operation.Kind == OperationRemoveAsset)
+	}
+	var candidate *sceneState
+	switch {
+	case !removals:
+		candidate = cloneState(s.state)
+	case placements:
+		candidate = cloneForRemoval(s.state)
+	default:
+		candidate = cloneAssets(s.state)
+	}
+	for i := 0; i < len(operations); i++ {
+		if operations[i].Kind == OperationRemoveAsset {
+			// A run of them is checked in one pass over the placements.
+			n, failed, err := removeUnusedAssets(candidate, operations[i:])
+			if err != nil {
+				return fmt.Errorf("apply operation %d: %w", i+failed, err)
+			}
+			i += n - 1
+			continue
+		}
+		if err := s.applyOperation(candidate, operations[i]); err != nil {
 			return fmt.Errorf("apply operation %d: %w", i, err)
 		}
+	}
+	// Only a removal of placements made the index the candidate's own.
+	if removals && placements && candidate.index != nil {
+		candidate.index.prune(candidate.placements)
+	}
+	// A shared placement map is left as it is.
+	if !removals || placements {
+		candidate.shrink()
 	}
 	if err := advanceGeneration(candidate); err != nil {
 		return fmt.Errorf("apply operations: %w", err)
@@ -443,125 +442,6 @@ func (s *Scene) Apply(operations ...Operation) error {
 
 // ApplyOperations is the slice-taking form of Apply.
 func (s *Scene) ApplyOperations(operations []Operation) error { return s.Apply(operations...) }
-
-// ScrollPlacements moves every placement down by dy pixels, up when dy is
-// negative. A placement whose moved edges would not fit in int64 stays where it
-// is. Placements which moved and have their bottom at or above floor are removed,
-// with each asset which loses its last placement that way; both are returned.
-// math.MinInt64 removes nothing. The generation advances once if a placement
-// remains, once if any is removed, and once per removed asset.
-//
-// The cost does not depend on the number of placements which stay, except on the
-// first call after another change.
-func (s *Scene) ScrollPlacements(dy, floor int64) (removed []PlacementID, released []AssetID, err error) {
-	if s == nil {
-		return nil, nil, fmt.Errorf("scroll placements: %w", ErrInvalidOperation)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if dy == 0 || s.state.usage.Placements == 0 {
-		return nil, nil, nil
-	}
-	next := *s.state
-	if next.index == nil {
-		next.index = next.newScrollIndex()
-		next.expired = 0
-	}
-	origin, ok := checkedAdd(next.originY, dy)
-	if ok {
-		_, topFits := checkedAdd(next.index.minTop, origin)
-		_, bottomFits := checkedAdd(next.index.maxBottom, origin)
-		ok = topFits && bottomFits
-	}
-	if !ok {
-		return s.scrollEach(dy, floor)
-	}
-	next.originY = origin
-	entries := next.index.entries
-	for ; next.expired < len(entries) && entries[next.expired].bottom+origin <= floor; next.expired++ {
-		entry := entries[next.expired]
-		next.cut = entry.bottom
-		removed = append(removed, entry.id)
-		if entry.last {
-			released = append(released, entry.asset)
-		}
-	}
-	next.usage.Placements -= uint64(len(removed))
-	if len(released) != 0 {
-		next.assets = maps.Clone(next.assets)
-	}
-	if err := s.publishScroll(&next, next.usage.Placements != 0, removed, released); err != nil {
-		return nil, nil, err
-	}
-	return removed, released, nil
-}
-
-// scrollEach is ScrollPlacements when some placement cannot move: it moves the
-// others one by one. The caller holds the lock.
-func (s *Scene) scrollEach(dy, floor int64) (removed []PlacementID, released []AssetID, err error) {
-	next := cloneState(s.state)
-	moved := false
-	lost := make(map[AssetID]bool)
-	for id, record := range next.placements {
-		y, ok := checkedAdd(record.destination.Y, dy)
-		if !ok {
-			continue
-		}
-		bottom, ok := checkedEdge(y, record.destination.Height)
-		if !ok {
-			continue
-		}
-		if bottom <= floor {
-			delete(next.placements, id)
-			removed = append(removed, id)
-			lost[record.asset] = true
-			continue
-		}
-		record.destination.Y = y
-		next.placements[id] = record
-		moved = true
-	}
-	if !moved && len(removed) == 0 {
-		return nil, nil, nil
-	}
-	next.usage.Placements -= uint64(len(removed))
-	for _, record := range next.placements {
-		delete(lost, record.asset)
-	}
-	for asset := range lost {
-		released = append(released, asset)
-	}
-	if err := s.publishScroll(next, moved, removed, released); err != nil {
-		return nil, nil, err
-	}
-	return removed, released, nil
-}
-
-// publishScroll releases the assets of a scrolled state, whose asset map it may
-// write, and publishes it.
-func (s *Scene) publishScroll(next *sceneState, moved bool, removed []PlacementID, released []AssetID) error {
-	for _, id := range released {
-		record := next.assets[id]
-		delete(next.assets, id)
-		next.usage.Assets--
-		next.usage.EncodedBytes -= uint64(len(record.encoded))
-		next.usage.DecodedPixels -= record.pixels
-	}
-	steps := uint64(len(released))
-	if moved {
-		steps++
-	}
-	if len(removed) != 0 {
-		steps++
-	}
-	generation := next.generation
-	if generation > ^uint64(0)-steps {
-		return fmt.Errorf("scroll placements: %w", ErrGenerationOverflow)
-	}
-	next.generation = generation + steps
-	s.state = next
-	return nil
-}
 
 // Snapshot returns an immutable reference to the current scene state. Future
 // scene mutations use copy-on-write maps and cannot alter this snapshot.
@@ -688,13 +568,23 @@ func containsRect(outer, inner PixelRect) bool {
 	return okRight && okInnerRight && okBottom && okInnerBottom && inner.X >= outer.X && innerRight <= right && inner.Y >= outer.Y && innerBottom <= bottom
 }
 
+// shows reports whether a placement shows the asset.
+func (state *sceneState) shows(id AssetID) bool {
+	for _, record := range state.placements {
+		if record.asset == id && state.live(record) {
+			return true
+		}
+	}
+	return false
+}
+
 func removeAsset(state *sceneState, id AssetID, cascade bool) error {
 	record, ok := state.assets[id]
 	if !ok {
 		return fmt.Errorf("remove asset: %w", ErrAssetNotFound)
 	}
 	for placementID, placement := range state.placements {
-		if placement.asset != id {
+		if placement.asset != id || !state.live(placement) {
 			continue
 		}
 		if !cascade {
@@ -708,6 +598,43 @@ func removeAsset(state *sceneState, id AssetID, cascade bool) error {
 	state.usage.EncodedBytes -= uint64(len(record.encoded))
 	state.usage.DecodedPixels -= record.pixels
 	return nil
+}
+
+// removeUnusedAssets applies the OperationRemoveAsset operations which lead
+// operations, as removeAsset without cascade would one by one, and returns their
+// number. On error it returns the index of the first operation which fails.
+func removeUnusedAssets(state *sceneState, operations []Operation) (n, failed int, err error) {
+	removed := make(map[AssetID]int)
+	missing := -1
+	for ; n < len(operations) && operations[n].Kind == OperationRemoveAsset; n++ {
+		id := operations[n].Asset
+		_, known := state.assets[id]
+		if _, twice := removed[id]; !known || twice {
+			missing = n
+			break
+		}
+		removed[id] = n
+	}
+	used := -1
+	for _, placement := range state.placements {
+		if i, ok := removed[placement.asset]; ok && state.live(placement) && (used < 0 || i < used) {
+			used = i
+		}
+	}
+	switch {
+	case used >= 0:
+		return 0, used, fmt.Errorf("remove asset %s: %w", operations[used].Asset, ErrAssetInUse)
+	case missing >= 0:
+		return 0, missing, fmt.Errorf("remove asset: %w", ErrAssetNotFound)
+	}
+	for id := range removed {
+		record := state.assets[id]
+		delete(state.assets, id)
+		state.usage.Assets--
+		state.usage.EncodedBytes -= uint64(len(record.encoded))
+		state.usage.DecodedPixels -= record.pixels
+	}
+	return n, 0, nil
 }
 
 func (s *Scene) applyOperation(state *sceneState, operation Operation) error {
@@ -726,10 +653,6 @@ func (s *Scene) applyOperation(state *sceneState, operation Operation) error {
 		state.usage.Assets++
 		state.usage.EncodedBytes += uint64(len(record.encoded))
 		state.usage.DecodedPixels += record.pixels
-	case OperationRemoveAsset:
-		if err := removeAsset(state, operation.Asset, false); err != nil {
-			return err
-		}
 	case OperationPlace:
 		record, err := s.preparePlacement(state, operation.Placement, nil)
 		if err != nil {
@@ -770,25 +693,81 @@ func (s *Scene) applyOperation(state *sceneState, operation Operation) error {
 	return nil
 }
 
+// A published state never changes. A write copies the state, and each of the two
+// maps only if it writes to it.
+
+// cloneState returns a state which may write both maps. Its placements hold
+// their positions as they are seen.
 func cloneState(state *sceneState) *sceneState {
 	if state == nil {
 		return emptyState()
 	}
 	clone := *state
-	clone.assets = maps.Clone(state.assets)
-	clone.placements = maps.Clone(state.placements)
-	if state.originY != 0 || state.cut != minInt64 {
+	clone.copyAssets()
+	clone.copyPlacements()
+	if clone.originY != 0 {
 		for id, record := range clone.placements {
-			if !state.live(record) {
-				delete(clone.placements, id)
-				continue
-			}
-			record.destination.Y += state.originY
+			record.destination.Y += clone.originY
 			clone.placements[id] = record
 		}
 	}
 	clone.originY, clone.cut, clone.index, clone.expired = 0, minInt64, nil, 0
 	return &clone
+}
+
+// cloneAssets returns a state which may write the asset map only.
+func cloneAssets(state *sceneState) *sceneState {
+	clone := *state
+	clone.copyAssets()
+	return &clone
+}
+
+// sparse reports a map with far more room than entries. A Go map never shrinks,
+// and copying or walking one costs its room, so it is then made again.
+func sparse(entries, peak int) bool { return peak > 64 && entries < peak/4 }
+
+// copyAssets gives the state its own asset map.
+func (state *sceneState) copyAssets() {
+	state.assetPeak = max(state.assetPeak, len(state.assets))
+	if !sparse(len(state.assets), state.assetPeak) {
+		state.assets = maps.Clone(state.assets)
+		return
+	}
+	assets := make(map[AssetID]assetRecord, len(state.assets))
+	maps.Copy(assets, state.assets)
+	state.assets, state.assetPeak = assets, len(assets)
+}
+
+// copyPlacements gives the state its own placement map, without the records
+// which a scroll removed.
+func (state *sceneState) copyPlacements() {
+	state.placementPeak = max(state.placementPeak, len(state.placements))
+	entries := int(state.usage.Placements)
+	if !sparse(entries, state.placementPeak) {
+		placements := maps.Clone(state.placements)
+		if state.cut != minInt64 {
+			maps.DeleteFunc(placements, func(_ PlacementID, record placementRecord) bool { return !state.live(record) })
+		}
+		state.placements = placements
+		return
+	}
+	placements := make(map[PlacementID]placementRecord, entries)
+	for id, record := range state.placements {
+		if state.live(record) {
+			placements[id] = record
+		}
+	}
+	state.placements, state.placementPeak = placements, entries
+}
+
+// shrink makes again the maps of an unpublished clone which lost most entries.
+func (state *sceneState) shrink() {
+	if sparse(len(state.assets), state.assetPeak) {
+		state.copyAssets()
+	}
+	if sparse(len(state.placements), state.placementPeak) {
+		state.copyPlacements()
+	}
 }
 
 func advanceGeneration(state *sceneState) error {
@@ -971,14 +950,14 @@ func (s *Snapshot) Assets() []AssetView {
 	if s == nil || s.state == nil || len(s.state.assets) == 0 {
 		return nil
 	}
-	ids := make([]AssetID, 0, len(s.state.assets))
+	ids := make([]uint64, 0, len(s.state.assets))
 	for id := range s.state.assets {
-		ids = append(ids, id)
+		ids = append(ids, id.value)
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i].value < ids[j].value })
+	slices.Sort(ids)
 	assets := make([]AssetView, 0, len(ids))
 	for _, id := range ids {
-		asset, _ := s.Asset(id)
+		asset, _ := s.Asset(AssetID{value: id})
 		assets = append(assets, asset)
 	}
 	return assets
@@ -1010,11 +989,8 @@ func (s *Snapshot) Placements() []PlacementView {
 			placements = append(placements, placement)
 		}
 	}
-	sort.SliceStable(placements, func(i, j int) bool {
-		if placements[i].layer != placements[j].layer {
-			return placements[i].layer < placements[j].layer
-		}
-		return placements[i].order < placements[j].order
+	slices.SortFunc(placements, func(a, b placementRecord) int {
+		return cmp.Or(cmp.Compare(a.layer, b.layer), cmp.Compare(a.order, b.order), cmp.Compare(a.id.value, b.id.value))
 	})
 	views := make([]PlacementView, 0, len(placements))
 	for _, placement := range placements {

@@ -310,23 +310,32 @@ func TestReplacingAnImage(t *testing.T) {
 
 // Rows which scroll away take their placements, and an image which nothing
 // shows any more is freed with them.
-func TestPrunePlacements(t *testing.T) {
+func TestSessionScrollPlacements(t *testing.T) {
 	scene := graphics.NewScene(graphics.Limits{})
 	s := NewSession(scene)
 	mustSend(t, s, "a=T,i=1,p=1,f=32,s=1,v=1", rgba(1))
 	mustSend(t, s, "a=p,i=1,p=2", "")
 	mustSend(t, s, "a=t,i=2,f=32,s=1,v=1", rgba(1))
-	first, _ := s.Placement(1, 1)
 	second, _ := s.Placement(1, 2)
+	if err := scene.MovePlacement(second, graphics.PixelRect{Y: 10, Width: 1, Height: 1}); err != nil {
+		t.Fatal(err)
+	}
+	scroll := func() {
+		if err := s.ScrollPlacements(-2, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	s.PrunePlacements([]graphics.PlacementID{first, first, {}})
+	scroll()
 	if got := scene.Usage(); got.Assets != 2 || got.Placements != 1 {
 		t.Fatalf("after first prune: %#v", got)
 	}
 	if _, found := s.Placement(1, 1); found {
 		t.Fatal("pruned placement still mapped")
 	}
-	s.PrunePlacements([]graphics.PlacementID{second})
+	for range 5 {
+		scroll()
+	}
 	if got := scene.Usage(); got.Assets != 1 || got.Placements != 0 {
 		t.Fatalf("after last prune: %#v", got)
 	}
@@ -507,5 +516,29 @@ func TestTotalMemoryBudgets(t *testing.T) {
 		if scene.Usage() != before {
 			t.Fatalf("an image which can never fit evicted others: %#v", scene.Usage())
 		}
+	}
+}
+
+// d=A forgets every key without a placement left, one removed behind the
+// session's back included.
+func TestDeleteAllImagesDropsStaleKeys(t *testing.T) {
+	scene := graphics.NewScene(graphics.Limits{})
+	s := NewSession(scene)
+	mustSend(t, s, "a=T,i=1,p=1,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=p,i=1,p=2", "")
+	id, _ := s.Placement(1, 1)
+	if err := scene.RemovePlacement(id); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := s.Placement(1, 2)
+	if err := scene.MovePlacement(other, graphics.PixelRect{Y: -5, Width: 1, Height: 1}); err != nil {
+		t.Fatal(err)
+	}
+	mustSend(t, s, "a=d,d=A", "")
+	if _, found := s.Placement(1, 1); found {
+		t.Fatal("key of a removed placement kept")
+	}
+	if _, found := s.Placement(1, 2); !found {
+		t.Fatal("placement in scrollback forgotten")
 	}
 }

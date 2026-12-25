@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"maps"
 	"math"
 	"math/big"
 	"slices"
@@ -240,62 +241,6 @@ func (s *Session) AbortPendingUpload() {
 	s.upload = nil
 }
 
-// PrunePlacements removes scrolled-off placements from both the scene and the
-// session's protocol maps, and removes any assets left with no remaining
-// placements after those removals.
-func (s *Session) PrunePlacements(ids []graphics.PlacementID) {
-	if s == nil || s.scene == nil || len(ids) == 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	snapshot := s.scene.Snapshot()
-	pruneSet := make(map[graphics.PlacementID]struct{}, len(ids))
-	candidateAssets := make(map[graphics.AssetID]struct{}, len(ids))
-	operations := make([]graphics.Operation, 0, len(ids))
-	for _, id := range ids {
-		if _, dup := pruneSet[id]; dup {
-			continue
-		}
-		placement, ok := snapshot.Placement(id)
-		if !ok {
-			continue
-		}
-		pruneSet[id] = struct{}{}
-		candidateAssets[placement.AssetID()] = struct{}{}
-		operations = append(operations, graphics.Operation{
-			Kind:        graphics.OperationRemovePlacement,
-			PlacementID: id,
-		})
-	}
-	if len(operations) == 0 {
-		return
-	}
-	if err := s.scene.ApplyOperations(operations); err != nil {
-		return
-	}
-	for key, mapped := range s.placements {
-		if _, pruned := pruneSet[mapped]; pruned {
-			delete(s.placements, key)
-		}
-	}
-	after := s.scene.Snapshot()
-	stillReferenced := make(map[graphics.AssetID]struct{}, len(candidateAssets))
-	for _, placement := range after.Placements() {
-		if _, tracked := candidateAssets[placement.AssetID()]; tracked {
-			stillReferenced[placement.AssetID()] = struct{}{}
-		}
-	}
-	for assetID := range candidateAssets {
-		if _, used := stillReferenced[assetID]; used {
-			continue
-		}
-		if err := s.scene.RemoveAssetCascade(assetID); err == nil {
-			s.removeMappingsForAsset(assetID)
-		}
-	}
-}
-
 func isBudgetError(err error) bool {
 	return errorsIs(err, graphics.ErrTooManyAssets) ||
 		errorsIs(err, graphics.ErrEncodedBudget) ||
@@ -340,18 +285,16 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 		return true
 	}
 
-	hasVisible := make(map[graphics.AssetID]bool)
-	hasAnyPlacement := make(map[graphics.AssetID]bool)
-	for _, placement := range snapshot.Placements() {
+	// An asset with a placement is listed, as true when one is on screen.
+	onScreen := make(map[graphics.AssetID]bool)
+	placements, own := s.scenePlacements(snapshot)
+	for _, placement := range placements {
 		aid := placement.AssetID()
-		hasAnyPlacement[aid] = true
-		if reachesScreen(placement) {
-			hasVisible[aid] = true
-		}
+		onScreen[aid] = onScreen[aid] || reachesScreen(placement)
 	}
 
 	assets := snapshot.Assets() // oldest-first by AssetID
-	var victims []graphics.AssetID
+	victims := make(map[graphics.AssetID]bool)
 	sim := usage
 	// The pass which may take an asset: nobody can see one without a placement,
 	// while one in scrollback can still be scrolled to.
@@ -362,12 +305,13 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 				break
 			}
 			aid := asset.ID()
-			if aid == exclude || hasVisible[aid] {
+			visible, placed := onScreen[aid]
+			if aid == exclude || visible {
 				continue
 			}
 			class := passUnplaced
 			switch {
-			case hasAnyPlacement[aid]:
+			case placed:
 				class = passScrollback
 			case aid == s.awaiting:
 				class = passAwaiting
@@ -375,7 +319,7 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 			if class != pass {
 				continue
 			}
-			victims = append(victims, aid)
+			victims[aid] = true
 			sim.Assets--
 			sim.EncodedBytes -= asset.EncodedSize()
 			sim.DecodedPixels -= asset.DecodedPixels()
@@ -384,12 +328,60 @@ func (s *Session) evictForBudget(needAssets, needBytes, needPixels uint64, exclu
 	if !fits(sim) {
 		return false
 	}
-	for _, aid := range victims {
-		if err := s.scene.RemoveAssetCascade(aid); err == nil {
-			s.removeMappingsForAsset(aid)
+	of := func(placement graphics.PlacementView) bool { return victims[placement.AssetID()] }
+	return s.removeFromScene(placements, own, of, victims) == nil
+}
+
+// scenePlacements lists the placements of snapshot, in no particular order. When,
+// as usual, all are the session's own, it looks them up one by one, which spares
+// the sort of Snapshot.Placements, and reports that every key names one of them.
+func (s *Session) scenePlacements(snapshot *graphics.Snapshot) (placements []graphics.PlacementView, own bool) {
+	if uint64(len(s.placements)) != snapshot.Usage().Placements {
+		return snapshot.Placements(), false
+	}
+	placements = make([]graphics.PlacementView, 0, len(s.placements))
+	for _, id := range s.placements {
+		placement, ok := snapshot.Placement(id)
+		if !ok {
+			return snapshot.Placements(), false
+		}
+		placements = append(placements, placement)
+	}
+	return placements, true
+}
+
+// removeFromScene removes, in one generation, the placements which remove
+// selects among all those of the scene, then the assets in gone, which no other
+// one may show. It drops every mapping to what is no longer there. own is as
+// scenePlacements reports it.
+func (s *Session) removeFromScene(placements []graphics.PlacementView, own bool, remove func(graphics.PlacementView) bool, gone map[graphics.AssetID]bool) error {
+	var operations []graphics.Operation
+	removed := make(map[graphics.PlacementID]bool)
+	for _, placement := range placements {
+		if remove(placement) {
+			removed[placement.ID()] = true
+			operations = append(operations, graphics.Operation{Kind: graphics.OperationRemovePlacement, PlacementID: placement.ID()})
 		}
 	}
-	return true
+	for asset := range gone {
+		operations = append(operations, graphics.Operation{Kind: graphics.OperationRemoveAsset, Asset: asset})
+	}
+	if err := s.scene.ApplyOperations(operations); err != nil {
+		return err
+	}
+	switch {
+	case !own:
+		// Keys whose placement is not among those left.
+		kept := make(map[graphics.PlacementID]bool, len(placements))
+		for _, placement := range placements {
+			kept[placement.ID()] = !removed[placement.ID()]
+		}
+		maps.DeleteFunc(s.placements, func(_ placementKey, id graphics.PlacementID) bool { return !kept[id] })
+	case len(removed) != 0:
+		maps.DeleteFunc(s.placements, func(_ placementKey, id graphics.PlacementID) bool { return removed[id] })
+	}
+	s.forgetAssets(gone)
+	return nil
 }
 
 func (s *Session) apply(command Command) ([][]byte, *Mutation, error) {
@@ -965,7 +957,6 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		if err := s.scene.UpdatePlacement(existing, spec); err != nil {
 			return nil, nil, err
 		}
-		s.placed(assetID)
 		return nil, &Mutation{Kind: MutationPlacement, ImageID: imageID, AssetID: assetID, PlacementID: placementID, ScenePlacementID: existing}, nil
 	}
 	if uint64(len(s.placements)) >= s.limits.MaxPlacements {
@@ -976,7 +967,9 @@ func (s *Session) place(c Controls, imageID uint64, assetID graphics.AssetID, or
 		return nil, nil, err
 	}
 	s.placements[key] = sceneID
-	s.placementKeys = nil
+	if s.placementKeys != nil {
+		s.placementKeys[sceneID] = key
+	}
 	s.placed(assetID)
 	return nil, &Mutation{Kind: MutationPlacement, ImageID: imageID, AssetID: assetID, PlacementID: placementID, ScenePlacementID: sceneID}, nil
 }
@@ -1059,15 +1052,7 @@ func (s *Session) delete(c Controls) ([][]byte, *Mutation, error) {
 		if s.scene == nil {
 			return s.failure(c, responseID, ErrNoScene)
 		}
-		snapshot := s.scene.Snapshot()
-		keys := make([]placementKey, 0, len(s.placements))
-		for key, mapped := range s.placements {
-			if placement, ok := snapshot.Placement(mapped); ok && !reachesScreen(placement) {
-				continue
-			}
-			keys = append(keys, key)
-		}
-		if err := s.removePlacements(keys); err != nil {
+		if err := s.removePlacementsWhere(true); err != nil {
 			return s.failure(c, responseID, err)
 		}
 		return s.success(c, responseID), &Mutation{Kind: MutationDeletePlacements}, nil
@@ -1102,20 +1087,25 @@ func (s *Session) ScrollPlacements(dy, floor int64) error {
 	if err != nil || len(removed) == 0 {
 		return err
 	}
-	if s.placementKeys == nil {
+	// Made again once it lists mostly placements removed by other means.
+	if s.placementKeys == nil || len(s.placementKeys) > 2*(len(s.placements)+len(removed)) {
 		s.placementKeys = make(map[graphics.PlacementID]placementKey, len(s.placements))
 		for key, id := range s.placements {
 			s.placementKeys[id] = key
 		}
 	}
 	for _, id := range removed {
-		if key, ok := s.placementKeys[id]; ok && s.placements[key] == id {
+		if key, ok := s.placementKeys[id]; ok {
 			delete(s.placements, key)
 		}
 		delete(s.placementKeys, id)
 	}
-	for _, asset := range released {
-		s.forgetAsset(asset)
+	if len(released) != 0 {
+		gone := make(map[graphics.AssetID]bool, len(released))
+		for _, asset := range released {
+			gone[asset] = true
+		}
+		s.forgetAssets(gone)
 	}
 	return nil
 }
@@ -1129,10 +1119,20 @@ func (s *Session) DeleteScrollbackPlacements() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.removePlacementsWhere(false)
+}
+
+// removePlacementsWhere removes the session's placements which reach the screen,
+// or those which do not. It forgets those the scene no longer has.
+func (s *Session) removePlacementsWhere(reaching bool) error {
 	snapshot := s.scene.Snapshot()
 	var keys []placementKey
 	for key, mapped := range s.placements {
-		if placement, ok := snapshot.Placement(mapped); ok && !reachesScreen(placement) {
+		placement, ok := snapshot.Placement(mapped)
+		switch {
+		case !ok:
+			delete(s.placements, key)
+		case reachesScreen(placement) == reaching:
 			keys = append(keys, key)
 		}
 	}
@@ -1153,40 +1153,21 @@ func reachesScreen(placement graphics.PlacementView) bool {
 // left without a placement. It returns MutationClear when nothing is left.
 func (s *Session) deleteScreenImages() (MutationKind, error) {
 	snapshot := s.scene.Snapshot()
-	var operations []graphics.Operation
-	removed := make(map[graphics.PlacementID]bool)
+	placements, own := s.scenePlacements(snapshot)
 	kept := make(map[graphics.AssetID]bool)
-	for _, placement := range snapshot.Placements() {
+	for _, placement := range placements {
 		if !reachesScreen(placement) {
 			kept[placement.AssetID()] = true
-			continue
 		}
-		removed[placement.ID()] = true
-		operations = append(operations, graphics.Operation{Kind: graphics.OperationRemovePlacement, PlacementID: placement.ID()})
 	}
+	gone := make(map[graphics.AssetID]bool)
 	for _, asset := range snapshot.Assets() {
 		if !kept[asset.ID()] {
-			operations = append(operations, graphics.Operation{Kind: graphics.OperationRemoveAsset, Asset: asset.ID()})
+			gone[asset.ID()] = true
 		}
 	}
-	if err := s.scene.ApplyOperations(operations); err != nil {
+	if err := s.removeFromScene(placements, own, reachesScreen, gone); err != nil {
 		return 0, err
-	}
-	for key, mapped := range s.placements {
-		if removed[mapped] {
-			delete(s.placements, key)
-		}
-	}
-	for imageID, asset := range s.images {
-		if !kept[asset] {
-			delete(s.images, imageID)
-		}
-	}
-	s.dropImageNumbers()
-	for childID, child := range s.children {
-		if !kept[child.AssetID] {
-			delete(s.children, childID)
-		}
 	}
 	if len(kept) == 0 {
 		return MutationClear, nil
@@ -1248,7 +1229,7 @@ func (s *Session) removePlacements(ids []placementKey) error {
 }
 
 func (s *Session) removeMappingsForAsset(asset graphics.AssetID) {
-	s.forgetAsset(asset)
+	s.forgetAssets(map[graphics.AssetID]bool{asset: true})
 	if s.scene != nil {
 		snapshot := s.scene.Snapshot()
 		for placementID, mapped := range s.placements {
@@ -1260,19 +1241,11 @@ func (s *Session) removeMappingsForAsset(asset graphics.AssetID) {
 	}
 }
 
-// forgetAsset drops what names an asset, its placements aside.
-func (s *Session) forgetAsset(asset graphics.AssetID) {
-	for imageID, mapped := range s.images {
-		if mapped == asset {
-			delete(s.images, imageID)
-		}
-	}
+// forgetAssets drops what names the assets in gone, their placements aside.
+func (s *Session) forgetAssets(gone map[graphics.AssetID]bool) {
+	maps.DeleteFunc(s.images, func(_ uint64, asset graphics.AssetID) bool { return gone[asset] })
 	s.dropImageNumbers()
-	for childID, child := range s.children {
-		if child.AssetID == asset {
-			delete(s.children, childID)
-		}
-	}
+	maps.DeleteFunc(s.children, func(_ uint64, child Child) bool { return gone[child.AssetID] })
 }
 
 // dropImageNumbers forgets the numbers of images which are no longer mapped.

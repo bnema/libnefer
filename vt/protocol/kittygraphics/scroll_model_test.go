@@ -11,8 +11,7 @@ import (
 )
 
 // modelScroll is the simple form of Scene.ScrollPlacements: it moves every
-// placement which can move, and lists those which reached the floor, for
-// PrunePlacements to remove with their assets.
+// placement which can move, and lists those which reached the floor.
 func modelScroll(t *testing.T, scene *graphics.Scene, dy, floor int64) []graphics.PlacementID {
 	t.Helper()
 	var operations []graphics.Operation
@@ -41,8 +40,39 @@ func modelScroll(t *testing.T, scene *graphics.Scene, dy, floor int64) []graphic
 	return reached
 }
 
+// modelPrune removes those placements one by one, with the assets which lose
+// their last one and what the session maps to either.
+func modelPrune(t *testing.T, s *Session, scene *graphics.Scene, ids []graphics.PlacementID) {
+	t.Helper()
+	lost := map[graphics.AssetID]bool{}
+	for _, id := range ids {
+		placement, ok := scene.Snapshot().Placement(id)
+		if !ok {
+			t.Fatalf("no placement %s", id)
+		}
+		lost[placement.AssetID()] = true
+		if err := scene.RemovePlacement(id); err != nil {
+			t.Fatal(err)
+		}
+		for key, mapped := range s.placements {
+			if mapped == id {
+				delete(s.placements, key)
+			}
+		}
+	}
+	for _, placement := range scene.Snapshot().Placements() {
+		delete(lost, placement.AssetID())
+	}
+	for asset := range lost {
+		if err := scene.RemoveAsset(asset); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.forgetAssets(lost)
+}
+
+// The generation is left out: the model takes several where the scroll takes one.
 type observed struct {
-	generation uint64
 	usage      graphics.Usage
 	placements []graphics.PlacementView
 	assets     []graphics.AssetID
@@ -54,7 +84,7 @@ type observed struct {
 
 func observe(s *Session, scene *graphics.Scene) observed {
 	snapshot := scene.Snapshot()
-	o := observed{generation: snapshot.Generation(), usage: snapshot.Usage(), placements: snapshot.Placements(), images: s.images, numbers: s.imageNumbers, keys: s.placements, children: s.children}
+	o := observed{usage: snapshot.Usage(), placements: snapshot.Placements(), images: s.images, numbers: s.imageNumbers, keys: s.placements, children: s.children}
 	for _, asset := range snapshot.Assets() {
 		o.assets = append(o.assets, asset.ID())
 	}
@@ -107,7 +137,7 @@ func TestScrollMatchesModel(t *testing.T) {
 						t.Fatal(err)
 					}
 				case dy != 0:
-					s.PrunePlacements(modelScroll(t, scenes[i], dy, floor))
+					modelPrune(t, s, scenes[i], modelScroll(t, scenes[i], dy, floor))
 				case header == "erase scrollback":
 					if err := s.DeleteScrollbackPlacements(); err != nil {
 						t.Fatal(err)
@@ -127,7 +157,6 @@ func TestScrollMatchesModel(t *testing.T) {
 				}
 			}
 			got, want := observe(sessions[0], scenes[0]), observe(sessions[1], scenes[1])
-			// Pruning walks a map, so only the order of releases may differ.
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("seed %d step %d %q dy=%d floor=%d:\n got %+v\nwant %+v", seed, step, header, dy, floor, got, want)
 			}

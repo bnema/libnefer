@@ -360,7 +360,7 @@ type Session struct {
 	// since, or zero. Eviction keeps it as long as it has another choice.
 	awaiting graphics.AssetID
 	// placementKeys inverts placements for ScrollPlacements. It is nil until
-	// needed and again after a new placement, and may list removed ones.
+	// needed, and may list removed ones.
 	placementKeys map[graphics.PlacementID]placementKey
 }
 
