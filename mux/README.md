@@ -77,6 +77,7 @@ func run() error {
 | `safedir` | Create or check a directory private to the current user |
 | `kv` | Keep small key/value data in one file |
 | `fuzzy` | Rank text against a typed query |
+| `snapshot` | Encode and decode terminal session checkpoints |
 
 Full reference: `go doc -all bnema.dev/libnefer/mux/<package>`.
 

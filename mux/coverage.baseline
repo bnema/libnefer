@@ -9,6 +9,7 @@ pty 89.0
 quic 90.3
 rawterm 80.7
 safedir 76.5
+snapshot 77.1
 ssh 92.5
 sshquic 93.9
 unixsock 81.3
