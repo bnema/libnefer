@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"bnema.dev/libnefer/mux/layout"
+	vt "bnema.dev/libnefer/vt"
 
 	"github.com/stretchr/testify/require"
 )
@@ -81,4 +82,38 @@ func TestCommitForgetsPanesNoLongerInTheManifest(t *testing.T) {
 	sealed := len(m.Tabs[0].Panes[0].Sealed)
 	require.Positive(t, sealed)
 	require.Len(t, build.Objects(m), sealed+2)
+}
+
+func TestCommittedBuildSuppliesNothing(t *testing.T) {
+	tm := newTerminal(100, 8)
+	tm.write(20)
+	var encoder Encoder
+	build, m := generation(t, &encoder, CapturePane(tm.screen))
+	require.NotEmpty(t, build.Objects(m))
+
+	build.Commit(m)
+
+	require.Empty(t, build.Objects(m))
+}
+
+// The sealed history encodes, then the tail is too large for a history blob.
+func TestFailedPaneIsUnchanged(t *testing.T) {
+	screen := vt.NewScreenWithHistory(20, 2, vt.HistoryConfig{MaxRows: 10_000, ChunkRows: 256})
+	tm := &terminal{screen: screen}
+	tm.write(257)
+	screen.Resize(8000, 2)
+	tm.write(250)
+	captured := CapturePane(screen)
+	require.Positive(t, captured.History.ChunkCount())
+	_, err := vt.MarshalHistoryTail(captured.History)
+	require.Error(t, err)
+	old := ObjectRef{Kind: HistoryChunk, Digest: Digest{1}, Size: 1}
+	pane := ManifestPane{ID: "p", Cwd: "/x", Sealed: []ObjectRef{old}, Tail: old, Transcript: old}
+	before := pane
+	before.Sealed = []ObjectRef{old}
+
+	var encoder Encoder
+	require.ErrorContains(t, encoder.Begin(IncarnationID{1}).Pane(&pane, captured), "history tail")
+
+	require.Equal(t, before, pane)
 }
