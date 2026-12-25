@@ -8,14 +8,19 @@ import (
 	"sync"
 )
 
-// maxReplies is the queued input over which Reply drops.
+// maxReplies is the unwritten input over which Reply drops.
 const maxReplies = 1 << 20
+
+// maxKept is the largest buffer the queue keeps once it is written, so that a
+// large input does not stay in memory.
+const maxKept = 64 << 10
 
 // input is the queue of Send and Reply. Its goroutine starts with the first
 // bytes queued.
 type input struct {
 	mu      sync.Mutex
 	queue   []byte
+	writing int           // size of what is being written
 	wake    chan struct{} // nil until the goroutine starts
 	done    chan struct{} // closed when the goroutine ends
 	stopped bool          // nothing more is queued
@@ -31,14 +36,16 @@ type input struct {
 func (p *PTY) Send(b []byte) { p.input.add(p.master, b, math.MaxInt) }
 
 // Reply is Send for what the program asked for, such as a terminal query. It
-// drops b when it would bring the queued input over 1 MiB, because a program can
-// ask without ever reading.
+// drops b when it would bring the unwritten input over 1 MiB, because a program
+// can ask without ever reading. Counted are the bytes of Send and Reply that are
+// not yet written to the terminal; those being written count until all of them
+// are. Those of Write are not counted.
 func (p *PTY) Reply(b []byte) { p.input.add(p.master, b, maxReplies) }
 
 func (q *input) add(master *os.File, b []byte, limit int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.stopped || len(b) == 0 || len(b) > limit-len(q.queue) {
+	if q.stopped || len(b) == 0 || len(b) > limit-len(q.queue)-q.writing {
 		return
 	}
 	q.queue = append(q.queue, b...)
@@ -75,6 +82,7 @@ func (q *input) write(master *os.File, wake <-chan struct{}, done chan<- struct{
 	for range wake {
 		q.mu.Lock()
 		out, q.queue = q.queue, out[:0]
+		q.writing = len(out)
 		stopped := q.stopped
 		q.mu.Unlock()
 		if len(out) > 0 {
@@ -84,6 +92,12 @@ func (q *input) write(master *os.File, wake <-chan struct{}, done chan<- struct{
 				q.mu.Unlock()
 				return
 			}
+			q.mu.Lock()
+			q.writing = 0
+			q.mu.Unlock()
+		}
+		if cap(out) > maxKept {
+			out = nil // the other buffer was checked when it was written
 		}
 		if stopped { // the last input went
 			return

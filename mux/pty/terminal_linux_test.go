@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,6 +56,13 @@ func startTerminal(t *testing.T, o Options, script string, args ...string) *PTY 
 
 // terminal is what a graphical terminal asks for.
 var terminal = Options{ReadEndsAtExit: true, PatientClose: true}
+
+// closeOptions covers both closes, and a Read that ends at the exit with each.
+var closeOptions = map[string]Options{
+	"default close":                    {},
+	"default close, read ends at exit": {ReadEndsAtExit: true},
+	"patient close":                    terminal,
+}
 
 // awaitOutput reads until marker shows up.
 func awaitOutput(t *testing.T, p *PTY, marker string) {
@@ -146,6 +154,48 @@ func TestReadEndsDespiteAJobThatPrints(t *testing.T) {
 	require.NoError(t, p.Close()) // yes cannot write any more
 }
 
+// real I/O: a job prints after the program has exited and the end was read.
+func TestTheEndAtExitIsFinal(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
+	ask, answer := openFifo(t, in), openFifo(t, out)
+	p := startTerminal(t, terminal, `trap '' HUP; (read line <"$0"; echo late; echo printed >"$1") & echo first`, in, out)
+	t.Cleanup(func() { _ = signalProcessGroup(p.Pid(), syscall.SIGKILL) })
+	require.Equal(t, "first\r\n", readToEnd(t, p))
+
+	_, err := fmt.Fprintln(ask, "print")
+	require.NoError(t, err)
+	require.NoError(t, answer.SetReadDeadline(time.Now().Add(guard)))
+	_, err = bufio.NewReader(answer).ReadString('\n')
+	require.NoError(t, err)
+
+	n, err := p.Read(make([]byte, 100))
+	require.Zero(t, n)
+	require.ErrorIs(t, err, io.EOF)
+	require.NoError(t, p.Close())
+	_, err = p.Read(make([]byte, 100))
+	require.ErrorIs(t, err, os.ErrClosed)
+}
+
+// real I/O: output waits in the terminal of an exited program, once as much was
+// read after the exit as may be. The number is written out: it is the bound that
+// the documentation of Options.ReadEndsAtExit gives.
+func TestReadAfterTheExitIsBounded(t *testing.T) {
+	p := startTerminal(t, terminal, `printf left`)
+	wait(t, p.exited, "the exit")
+	p.drain.mu.Lock()
+	p.drain.total = 256 << 10
+	p.drain.mu.Unlock()
+
+	n, err := p.Read(make([]byte, 100))
+
+	require.Zero(t, n)
+	require.ErrorIs(t, err, io.EOF)
+	require.NoError(t, p.Close())
+	_, err = p.Read(make([]byte, 100))
+	require.ErrorIs(t, err, os.ErrClosed)
+}
+
 // real I/O: the program waits to be told to exit.
 func TestAPendingReadEndsWithTheProgram(t *testing.T) {
 	p := startTerminal(t, terminal, `trap '' HUP; sleep 60 & echo "job:$! ready"; read line; echo "got:$line"`)
@@ -183,7 +233,7 @@ func TestContextReachesTheGroupAfterTheExit(t *testing.T) {
 
 // real I/O: input sent just before Close.
 func TestInputSentJustBeforeCloseArrives(t *testing.T) {
-	for name, o := range map[string]Options{"default close": {}, "patient close": terminal} {
+	for name, o := range closeOptions {
 		t.Run(name, func(t *testing.T) {
 			for range 20 {
 				// In a file: Close may free the terminal before its last output is read.
@@ -227,6 +277,85 @@ func TestWriteAndSendDoNotCutEachOther(t *testing.T) {
 
 	require.Contains(t, []string{"ab\n", "ba\n"}, readToEnd(t, p))
 	require.NoError(t, <-written)
+}
+
+// stalled starts a program that reads one byte of input, says so, then reads no
+// more until resume is called. It then reads count bytes in all, says so, and
+// prints the next byte it gets.
+func stalled(t *testing.T, count int) (p *PTY, resume func()) {
+	t.Helper()
+	gate := filepath.Join(t.TempDir(), "gate")
+	f := openFifo(t, gate)
+	p = startTerminal(t, Options{}, fmt.Sprintf(`stty raw -echo; echo ready; head -c 1 >/dev/null; echo started; read line <"$0"; head -c %d >/dev/null; echo got; head -c 1; echo`, count-1), gate)
+	awaitOutput(t, p, "ready\n")
+	return p, func() {
+		_, err := fmt.Fprintln(f, "go")
+		require.NoError(t, err)
+	}
+}
+
+// heap returns the live heap.
+func heap() int64 {
+	var stats runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&stats)
+	return int64(stats.HeapAlloc)
+}
+
+// real I/O: two large pieces of input, the second queued while the first is
+// written, so that both buffers of the queue grow.
+func TestSentBuffersAreNotKept(t *testing.T) {
+	const size = 16 << 20
+	p, resume := stalled(t, 2*size)
+	input := make([]byte, size)
+	before := heap()
+
+	p.Send(input)
+	awaitOutput(t, p, "started\n") // the first is being written
+	p.Send(input)
+	resume()
+	awaitOutput(t, p, "got\n")
+	p.Send([]byte("k")) // written once the writer is done with what came before
+	awaitOutput(t, p, "k\n")
+
+	require.Less(t, heap()-before, int64(size/2))
+	runtime.KeepAlive(input)
+	require.NoError(t, p.Close())
+}
+
+// real I/O: the program does not read, so the first input stays in the write.
+func TestReplyCountsTheInputBeingWritten(t *testing.T) {
+	p, resume := stalled(t, maxReplies)
+	p.Send(make([]byte, maxReplies))
+	awaitOutput(t, p, "started\n")
+
+	p.Reply([]byte("x"))
+
+	p.input.mu.Lock()
+	queued := len(p.input.queue)
+	p.input.mu.Unlock()
+	require.Zero(t, queued, "a reply over the limit was queued")
+
+	resume()
+	awaitOutput(t, p, "got\n")
+	p.Send([]byte("k"))
+	awaitOutput(t, p, "k\n")
+}
+
+// real I/O: a write to the real terminal fails. Linux does not fail one while
+// the terminal is open, whatever the program does, so a deadline does it.
+func TestAFailedWriteStopsTheQueue(t *testing.T) {
+	p := startTerminal(t, Options{}, "exec sleep 60")
+	require.NoError(t, p.master.SetWriteDeadline(time.Now()))
+
+	p.Send([]byte("lost"))
+	wait(t, p.input.done, "the writer")
+	p.Send([]byte("late"))
+
+	p.input.mu.Lock()
+	defer p.input.mu.Unlock()
+	require.True(t, p.input.stopped)
+	require.Empty(t, p.input.queue, "input queued for a writer that is gone")
 }
 
 // The queue is looked at with no goroutine to empty it, so that what it holds
@@ -330,7 +459,7 @@ func TestPatientCloseDoesNotSignalAnExitedProgram(t *testing.T) {
 	ask, answer := openFifo(t, in), openFifo(t, out)
 	p, err := Start(t.Context(), Options{
 		Command:      os.Args[0],
-		Env:          append(os.Environ(), jobEnv+"="+in+":"+out),
+		Env:          HelperEnv(jobEnv + "=" + in + ":" + out),
 		PatientClose: true,
 	})
 	require.NoError(t, err)
@@ -357,7 +486,7 @@ func TestShellThatSurvivesTheSignalSavesItsHistory(t *testing.T) {
 	history := filepath.Join(t.TempDir(), "history")
 	o := terminal
 	o.Command, o.Args, o.Size = bash, []string{"--norc", "--noprofile", "-i"}, Size{Cols: 80, Rows: 24}
-	o.Env = append(os.Environ(), "HISTFILE="+history, "PS1=> ")
+	o.Env = append(os.Environ(), "HOME="+t.TempDir(), "HISTFILE="+history, "PS1=> ")
 	p, err := Start(t.Context(), o)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = p.Close() })
@@ -374,7 +503,7 @@ func TestShellThatSurvivesTheSignalSavesItsHistory(t *testing.T) {
 
 // real I/O: the terminal goes away while it is read and written.
 func TestCloseEndsWhatWaits(t *testing.T) {
-	for name, o := range map[string]Options{"default close": {}, "patient close": terminal} {
+	for name, o := range closeOptions {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := startTerminal(t, o, `trap '' HUP; stty raw -echo; echo ready; exec sleep 60`)

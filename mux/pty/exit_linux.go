@@ -21,7 +21,7 @@ const maxRest = 256 << 10
 
 // waitExit returns once the child has exited, without reaping it: its process
 // number stays its own, and cancelling the context of Start still reaches its
-// group, until Close.
+// group, until Close. It waits in a system call: its goroutine holds a thread.
 func waitExit(cmd *exec.Cmd) {
 	var info unix.Siginfo
 	for {
@@ -42,6 +42,7 @@ type drain struct {
 	n     int
 	err   error
 	total int
+	ended bool // read returned io.EOF: nothing more is read
 }
 
 func newDrain(master *os.File) *drain {
@@ -53,6 +54,10 @@ func newDrain(master *os.File) *drain {
 }
 
 func (d *drain) readFd(fd uintptr) {
+	if d.ended || d.total >= maxRest {
+		d.n, d.err = 0, nil
+		return
+	}
 	for {
 		d.n, d.err = unix.Read(int(fd), d.b)
 		if d.err != unix.EINTR {
@@ -61,18 +66,16 @@ func (d *drain) readFd(fd uintptr) {
 	}
 }
 
-// read returns io.EOF when nothing waits. The kernel delivers all that was
-// written before it says so. More than it can hold comes from a process that
-// goes on printing.
+// read returns io.EOF when nothing waits, and from then on. The kernel delivers
+// all that was written before it says so. More than it can hold comes from a
+// process that goes on printing: read stops after maxRest of it. Once the master
+// is closed, it returns os.ErrClosed.
 func (d *drain) read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.total >= maxRest {
-		return 0, io.EOF
-	}
 	d.b = b
 	err := d.conn.Control(d.do)
 	d.b = nil
@@ -83,6 +86,7 @@ func (d *drain) read(b []byte) (int, error) {
 		d.total += d.n
 		return d.n, nil
 	case d.err == nil, d.err == unix.EAGAIN, d.err == unix.EIO:
+		d.ended = true
 		return 0, io.EOF
 	}
 	return 0, d.err

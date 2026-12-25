@@ -107,8 +107,9 @@ type PTY struct {
 // Start runs a program attached to a freshly allocated pseudo-terminal and
 // returns the master side. Cancelling ctx kills the child's process group; the
 // caller must still call Close to reap the child and release the master.
-// Options that need to know when the child exits start a goroutine that waits
-// for it.
+// Options that need to know when the child exits, ReadEndsAtExit and
+// PatientClose, start a goroutine that waits for it in a system call: each such
+// PTY holds one OS thread until its child exits.
 func Start(ctx context.Context, o Options) (*PTY, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -239,7 +239,7 @@ func TestSize_Pixels(t *testing.T) {
 			o := pty.Options{
 				Command: os.Args[0],
 				Args:    []string{"-test.run=^TestWinsizeHelper$"},
-				Env:     append(os.Environ(), winsizeHelperEnv+"=1"),
+				Env:     pty.HelperEnv(winsizeHelperEnv + "=1"),
 				Size:    tt.size,
 			}
 			p := start(t, o)

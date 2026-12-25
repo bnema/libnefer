@@ -16,7 +16,8 @@ const canEndReadAtExit = false
 
 // waitExit returns once the child has exited, without reaping it: its process
 // number stays its own, and cancelling the context of Start still reaches its
-// group, until Close. Without a kqueue it reaps the child instead.
+// group, until Close. Without a kqueue it reaps the child instead. It waits in
+// a system call: its goroutine holds a thread.
 func waitExit(cmd *exec.Cmd) {
 	if err := awaitExit(cmd.Process.Pid); err != nil {
 		_ = cmd.Wait()
