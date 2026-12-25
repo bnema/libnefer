@@ -498,8 +498,11 @@ func TestHasUnsavedImages(t *testing.T) {
 		{"deleted", show + "\x1b_Ga=d,d=I,i=2\x1b\\", false},
 		{"placement cleared, upload kept", show + "\x1b[2J", true},
 		{"unfinished displayed upload", "\x1b_Ga=T,f=24,s=2,v=1,m=1;AAAA\x1b\\", true},
-		// Not reported: kittygraphics.Session does not tell about it.
-		{"unfinished stored upload", "\x1b_Ga=t,f=24,s=2,v=1,m=1;AAAA\x1b\\", false},
+		{"unfinished stored upload", "\x1b_Ga=t,f=24,s=2,v=1,m=1;AAAA\x1b\\", true},
+		{"unfinished stored upload, then ended", "\x1b_Ga=t,f=24,s=2,v=1,m=1;AAAA\x1b\\\x1b_Gm=0;AAAA\x1b\\", true},
+		{"unfinished stored upload, then failed", "\x1b_Ga=t,f=24,s=2,v=1,m=1;AAAA\x1b\\\x1b_Gm=0;!!!!\x1b\\", false},
+		{"unfinished stored upload, then erased", "\x1b_Ga=t,f=24,s=2,v=1,m=1;AAAA\x1b\\\x1b[2J", false},
+		{"unfinished stored upload behind the alternate screen", "\x1b_Ga=t,f=24,s=2,v=1,m=1;AAAA\x1b\\" + alt, true},
 		{"primary image behind the alternate screen", show + alt, true},
 		{"primary unfinished upload behind the alternate screen", "\x1b_Ga=T,f=24,s=2,v=1,m=1;AAAA\x1b\\" + alt, true},
 		{"alternate image", alt + show, true},

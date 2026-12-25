@@ -232,6 +232,18 @@ func (s *Session) SetCellPixels(width, height int) {
 	}
 }
 
+// HasPendingUpload reports whether a chunked image upload has begun and not
+// ended: a command with m=1 was accepted and its last chunk has not arrived,
+// nor has the upload failed or been aborted.
+func (s *Session) HasPendingUpload() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.upload != nil
+}
+
 // AbortPendingUpload discards an in-flight chunked upload without changing
 // committed images or placements. Screen-level full clears use it to ensure a
 // continuation arriving after the clear cannot publish stale graphics.

@@ -83,15 +83,15 @@ func (s *Screen) MarshalLive() ([]byte, error) {
 }
 
 // HasUnsavedImages reports whether MarshalLive would lose image state, on the
-// primary or alternate screen: a placement, a stored upload, or an unfinished
-// upload that is to be displayed. It does not report an unfinished upload that
-// only stores an image (a=t with m=1). It is cheap and changes nothing; it must
-// be serialized with Write like MarshalLive.
+// primary or alternate screen: a placement, on screen or in the scrollback, a
+// stored upload, or an unfinished upload. It is cheap and changes nothing; it
+// must be serialized with Write like MarshalLive.
 func (s *Screen) HasUnsavedImages() bool {
 	if s == nil {
 		return false
 	}
-	// kittyPendingDisplay is set between the chunks of a displayed upload.
+	// kittyPendingDisplay holds the controls of a displayed upload, which the
+	// next display command obeys.
 	if s.kittyPendingDisplay != nil || s.graphics.holdsImages() {
 		return true
 	}
@@ -104,7 +104,7 @@ func (g *screenGraphicsState) holdsImages() bool {
 		return false
 	}
 	usage := g.scene.Usage()
-	return usage.Assets != 0 || usage.Placements != 0
+	return usage.Assets != 0 || usage.Placements != 0 || g.kitty.HasPendingUpload()
 }
 
 // RestoreLive returns a new screen in the state that MarshalLive encoded. The
