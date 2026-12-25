@@ -25,6 +25,9 @@ can differ.
 
 ## Save and restore
 
+To continue a running terminal in another process, use `Screen.MarshalLive`
+and `RestoreLive`.
+
 Save sealed chunks, the unfinished tail, and a transcript of the visible screen.
 A chunk never changes: write each `*HistoryChunk` once.
 
