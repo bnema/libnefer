@@ -554,3 +554,37 @@ func TestNewScreenWithRestoredViewStartsANewLine(t *testing.T) {
 		})
 	}
 }
+
+// TestNewScreenWithRestoredViewSavedEdges covers saved states that need the
+// restored rows to be numbered, or ended, anew.
+func TestNewScreenWithRestoredViewSavedEdges(t *testing.T) {
+	config := HistoryConfig{MaxRows: 100}
+	t.Run("history above an erased row", func(t *testing.T) {
+		// The erased first row has a higher ID than the row below it.
+		s := NewScreenWithHistory(10, 3, config)
+		s.Write([]byte("a\r\nb\r\nc\x1b[H\x1b[2Ka\x1b[3;1H\r\nd"))
+		restored := saveScreen(t, s).restore(t, 10, 5, config)
+		requireIncreasingRowIDs(t, restored, 0)
+	})
+	t.Run("last row left wrapping", func(t *testing.T) {
+		s := NewScreenWithHistory(10, 4, config)
+		s.Write([]byte("abcdefghijk\x1b[44m\x1b[2K"))
+		require.True(t, s.LineBounds()[0].Soft)
+		restored := saveScreen(t, s).restore(t, 10, 4, config)
+		require.False(t, restored.LineBounds()[0].Soft)
+	})
+	t.Run("history IDs above the transcript", func(t *testing.T) {
+		row := []renderer.Cell{{Rune: 'x', Style: renderer.DefaultStyle()}}
+		blob := func(id RowID) []byte {
+			h := NewHistory(config)
+			require.NoError(t, h.AppendWithID(row, LineBound{End: 1}, id))
+			data, err := MarshalHistory(h.View())
+			require.NoError(t, err)
+			return data
+		}
+		restored, err := NewScreenWithRestoredView(4, 3, config, nil, blob(1000), blob(1))
+		require.NoError(t, err)
+		requireDistinctRowIDs(t, restored)
+		requireIncreasingRowIDs(t, restored, 0)
+	})
+}
