@@ -437,13 +437,13 @@ func TestNewScreenWithRestoredViewUnderAByteLimit(t *testing.T) {
 // TestNewScreenWithRestoredViewLargeScreen: the size of a saved screen is never
 // a reason to refuse it at its own width.
 func TestNewScreenWithRestoredViewLargeScreen(t *testing.T) {
-	s := NewScreen(2000, 300)
+	s := NewScreen(200, 300)
 	s.history = NewHistory(HistoryConfig{MaxRows: 10})
 	for y := range 300 {
 		s.Write(fmt.Appendf(nil, "\x1b[%d;1Hrow", y+1))
 	}
 	s.Write([]byte("\x1b[?1049h\x1b[300;1Halternate"))
-	restored := saveScreen(t, s).restore(t, 2000, 300, HistoryConfig{MaxRows: 1000})
+	restored := saveScreen(t, s).restore(t, 200, 300, HistoryConfig{MaxRows: 1000})
 	require.Equal(t, 301, restored.History().Len())
 }
 

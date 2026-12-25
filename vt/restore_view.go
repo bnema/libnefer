@@ -168,8 +168,9 @@ func transcriptBuffer(view HistoryView, width int, scratch []renderer.Cell) (*bu
 			return nil, false
 		}
 	}
-	// The codec bounds rows times columns; a new width must not multiply it.
-	if width > columns && width > maxHistoryCells/view.rows {
+	// The codec bounds rows times columns, so the saved width always passes; a
+	// new width must not multiply that.
+	if width > maxHistoryCells/view.rows {
 		return nil, false
 	}
 	rows, y := 0, 0
