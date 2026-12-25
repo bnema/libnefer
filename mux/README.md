@@ -76,6 +76,7 @@ func run() error {
 | `sshquic` | Start a QUIC server over SSH and connect to it ([example](sshquic/example_test.go)) |
 | `safedir` | Create or check a directory private to the current user |
 | `kv` | Keep small key/value data in one file |
+| `fuzzy` | Rank text against a typed query |
 
 Full reference: `go doc -all bnema.dev/libnefer/mux/<package>`.
 
