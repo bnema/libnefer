@@ -39,7 +39,9 @@
 // syncs the directories of its whole checkpoint, and ReconcileCheckpoint on a
 // matching HEAD those of the incarnation and its manifests. The removals that a
 // collection makes among objects and temporary files are not all synced: after
-// a crash, the next collection removes them again.
+// a crash, the next collection removes them again. Missing directories above the
+// repository are synced by the call that creates them only: if it fails there,
+// a later call does not sync those above the parent of the repository.
 package store
 
 import (

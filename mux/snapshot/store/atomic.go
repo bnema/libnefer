@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"bnema.dev/libnefer/mux/snapshot"
@@ -33,16 +34,16 @@ func (r *Repository) ensurePrivateDirectoryPhase(dir, phase string) (err error) 
 	// descendant is created through a pinned parent descriptor rather than via
 	// a path that an attacker can replace between checks.
 	if filepath.Clean(dir) == filepath.Clean(r.dir) {
-		_, statErr := os.Lstat(dir)
-		created := errors.Is(statErr, os.ErrNotExist)
-		if statErr != nil && !created {
-			return statErr
+		missing, err := missingDirectories(dir)
+		if err != nil {
+			return err
 		}
 		if err := safedir.EnsurePrivate(dir); err != nil {
 			return err
 		}
-		if created {
-			if err := syncDirectory(filepath.Dir(dir)); err != nil {
+		// Outermost first: each entry is durable before what it holds.
+		for _, created := range slices.Backward(missing) {
+			if err := syncDirectory(filepath.Dir(created)); err != nil {
 				return fmt.Errorf("%s parent directory sync: %w", phase, err)
 			}
 		}
@@ -84,6 +85,23 @@ func (r *Repository) ensurePrivateDirectoryPhase(dir, phase string) (err error) 
 		}
 	}
 	return nil
+}
+
+// missingDirectories lists dir and its ancestors that do not exist, innermost
+// first.
+func missingDirectories(dir string) ([]string, error) {
+	var missing []string
+	for {
+		_, err := os.Lstat(dir)
+		if err == nil {
+			return missing, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		missing = append(missing, dir)
+		dir = filepath.Dir(dir)
+	}
 }
 
 // writeImmutable publishes data with link(2), whose EEXIST behavior prevents a
