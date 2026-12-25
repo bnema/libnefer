@@ -31,8 +31,8 @@ const (
 	maxSnapshotDecodedAllocation = 256 << 20
 )
 
-// MaxGenerationPayloadBytes is the budget a reader should give to the inflated
-// object payloads of one generation. The package does not enforce it.
+// MaxGenerationPayloadBytes is the budget to give Generation.History for the
+// inflated object payloads of one generation.
 const MaxGenerationPayloadBytes = 256 << 20
 
 type payloadWriter struct{ b []byte }

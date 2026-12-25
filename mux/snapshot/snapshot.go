@@ -2,10 +2,12 @@
 //
 // A checkpoint generation is a manifest (VEVM) describing the tabs, layouts and
 // panes, and content-addressed objects (VEVO) holding terminal history encoded
-// by package vt. MarshalObject makes the objects, MarshalManifest the manifest
-// that references them, and UnmarshalManifest and UnmarshalObject read them
-// back. Package snapshot/store saves generations on disk and has an example.
-// Decoders bound what a hostile input can make them allocate.
+// by package vt. To save one, CapturePane copies each terminal, a Build of an
+// Encoder turns the copies into objects and the references of a manifest, and
+// MarshalManifest encodes it. To restore one, OpenManifest decodes it and
+// Generation.History returns what each pane needs. Package snapshot/store saves
+// generations on disk and has an example. Decoders bound what a hostile input
+// can make them allocate.
 //
 // # Contents of a manifest
 //
@@ -20,9 +22,9 @@
 //
 // # Contents of a pane
 //
-// The payload of each referenced object is a history blob of package vt. This
-// package does not check it: MarshalObject takes any non-empty bytes. To
-// restore with vt.NewScreenWithRecoveryTranscript:
+// The payload of each referenced object is a history blob of package vt, which
+// Build.Pane writes. MarshalObject does not check it: it takes any non-empty
+// bytes. vt.NewScreenWithRecoveryTranscript restores a pane from them:
 //
 //   - Sealed lists HistoryChunk objects, oldest first, each the
 //     vt.MarshalHistoryChunk of one chunk.
@@ -48,19 +50,20 @@
 //
 // The store bounds a generation by the size of its manifest and of its distinct
 // objects as encoded, that is compressed, to 256 MiB and 16 bytes.
-// MaxGenerationPayloadBytes is not enforced by this module: it is for the reader,
-// to bound what it inflates.
+// Generation.History bounds what a reader inflates by a budget, for which
+// MaxGenerationPayloadBytes is the value to start with.
 //
 // # Encoding
 //
 // MarshalManifest is deterministic. MarshalObject is deterministic for one Go
 // version only, as compression may change between versions. Do not encode again
 // what the current generation holds to compare or find it: keep its ObjectRef
-// and reuse it. Publish does not need the bytes of an object that the current
-// generation references.
+// and reuse it, as an Encoder does. Publish does not need the bytes of an object
+// that the current generation references.
 //
 // Concurrency: the functions are safe for concurrent use, as long as no one
-// modifies their arguments meanwhile. Durability: the package does no file I/O.
+// modifies their arguments meanwhile. CapturePane needs the screen for itself,
+// and a Build is for one goroutine. Durability: the package does no file I/O.
 package snapshot
 
 // Process captures restorable foreground process metadata.
