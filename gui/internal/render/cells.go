@@ -258,14 +258,19 @@ func cellCursor(quads []Quad, g *layout.CellGrid, at *cellPlace, m text.CellMetr
 	}
 	switch cur.Shape {
 	case layout.CellCursorBar:
-		rect(x, y, math.Max(1, math.Round(scale*1.5)), h)
+		rect(x, y, min(w, math.Max(1, math.Round(scale*1.5))), h)
 	case layout.CellCursorUnderline:
-		rect(x, y+h-2*line, span, 2*line)
-	case layout.CellCursorOutline:
-		rect(x, y, span, line)
+		line = min(2*line, h)
 		rect(x, y+h-line, span, line)
-		rect(x, y+line, line, h-2*line)
-		rect(x+span-line, y+line, line, h-2*line)
+	case layout.CellCursorOutline:
+		// Low or narrow cells get thinner sides, and only one when they are a
+		// pixel wide.
+		top, left := min(line, max(1, math.Floor((h-1)/2))), min(line, max(1, math.Floor((span-1)/2)))
+		bottom, right := min(top, h-top), min(left, span-left)
+		rect(x, y, span, top)
+		rect(x, y+h-bottom, span, bottom)
+		rect(x, y+top, left, h-top-bottom)
+		rect(x+span-right, y+top, right, h-top-bottom)
 	}
 	return quads
 }
