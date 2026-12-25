@@ -686,7 +686,7 @@ func TestScreenEraseKeepsScrollbackImages(t *testing.T) {
 			screen.Write([]byte(sequence))
 			require.Equal(t, map[int64]int64{1: -20}, placementTops(screen))
 			require.Equal(t, uint64(1), screen.GraphicsSnapshot().Usage().Assets)
-			// The image number still resolves for a later put.
+			// The image id still resolves for a later put.
 			screen.Write(screenKittyPutAPC(1))
 			require.Equal(t, uint64(2), screen.GraphicsSnapshot().Usage().Placements)
 		})

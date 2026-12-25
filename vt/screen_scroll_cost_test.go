@@ -2,16 +2,17 @@ package vt
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-// Scrolling a line allocates the same whatever the number of placements, also
-// when each line pushes one of them out of a full history.
+// Scrolling a line allocates the same, in number and bytes, whatever the number
+// of placements, also when each line pushes one of them out of a full history.
 func TestScreenScrollCostDoesNotGrowWithPlacements(t *testing.T) {
 	for _, expiring := range []bool{false, true} {
-		allocations := func(placements int) float64 {
+		cost := func(placements int) (allocations, bytes uint64) {
 			history := 10_000
 			if expiring {
 				history = placements
@@ -31,11 +32,22 @@ func TestScreenScrollCostDoesNotGrowWithPlacements(t *testing.T) {
 				screen.Write(line)
 			}
 			before := screen.GraphicsSnapshot().Usage().Placements
-			got := testing.AllocsPerRun(50, func() { screen.Write(line) })
+			// Enough to include the compactions which expiry pays for.
+			lines := placements * 3 / 4
+			defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+			var start, end runtime.MemStats
+			runtime.ReadMemStats(&start)
+			for range lines {
+				screen.Write(line)
+			}
+			runtime.ReadMemStats(&end)
 			after := screen.GraphicsSnapshot().Usage().Placements
 			require.Equal(t, expiring, after < before, "placements %d -> %d", before, after)
-			return got
+			return (end.Mallocs - start.Mallocs) / uint64(lines), (end.TotalAlloc - start.TotalAlloc) / uint64(lines)
 		}
-		require.LessOrEqual(t, allocations(2000), allocations(100)+2, "expiring=%v", expiring)
+		fewAllocations, fewBytes := cost(100)
+		manyAllocations, manyBytes := cost(2000)
+		require.LessOrEqual(t, manyAllocations, fewAllocations+2, "expiring=%v", expiring)
+		require.LessOrEqual(t, manyBytes, fewBytes+1024, "expiring=%v", expiring)
 	}
 }

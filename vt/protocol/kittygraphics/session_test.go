@@ -267,7 +267,13 @@ func TestDeleteSelectors(t *testing.T) {
 			if tt.keys != "" {
 				header += "," + tt.keys
 			}
-			mustSend(t, s, header, "")
+			result, err := s.Feed(apc(header, ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.keys == "d=A" && (len(result.Mutations) != 1 || result.Mutations[0].Kind != MutationClear) {
+				t.Fatalf("mutations = %+v", result.Mutations)
+			}
 			if got := scene.Usage(); got.Assets != tt.assets || got.Placements != tt.placements {
 				t.Fatalf("usage = %#v", got)
 			}
@@ -540,5 +546,33 @@ func TestDeleteAllImagesDropsStaleKeys(t *testing.T) {
 	}
 	if _, found := s.Placement(1, 2); !found {
 		t.Fatal("placement in scrollback forgotten")
+	}
+}
+
+// d=A forgets the number of a freed image, so that reusing its id does not bring
+// the number back.
+func TestDeleteAllImagesDropsImageNumbers(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{}))
+	mustSend(t, s, "a=T,I=7,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=d,d=A", "")
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1", rgba(1))
+	if _, err := send(s, "a=p,I=7", ""); !errors.Is(err, ErrImageNotFound) {
+		t.Fatalf("put by number: %v", err)
+	}
+}
+
+// An upload displayed at once does not end the wait of an earlier one for its
+// placement.
+func TestDisplayedUploadKeepsAwaitingOneProtected(t *testing.T) {
+	s := NewSession(graphics.NewScene(graphics.Limits{MaxAssets: 2}))
+	mustSend(t, s, "a=t,i=1,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=T,i=2,f=32,s=1,v=1", rgba(1))
+	mustSend(t, s, "a=d,d=i,i=2", "")
+	mustSend(t, s, "a=T,i=3,f=32,s=1,v=1", rgba(1))
+	if _, found := s.Image(1); !found {
+		t.Fatal("awaiting image evicted")
+	}
+	if _, found := s.Image(2); found {
+		t.Fatal("deleted image kept")
 	}
 }

@@ -48,7 +48,10 @@ const (
 	MutationPlacement
 	MutationDeleteImage
 	MutationDeletePlacement
+	// MutationClear reports that a delete of all images left none.
 	MutationClear
+	// MutationDeletePlacements reports removed placements. After d=A, which
+	// left some image behind, image data may have been freed too.
 	MutationDeletePlacements
 )
 
