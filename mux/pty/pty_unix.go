@@ -3,8 +3,7 @@
 package pty
 
 // The package drives /dev/ptmx directly and delegates slave preparation to
-// rawterm rather than depending on a third-party pty package, keeping the
-// dependency surface at the standard library alone.
+// rawterm rather than depending on a third-party pty package.
 
 import (
 	"context"
@@ -24,6 +23,10 @@ import (
 // killGracePeriod is how long Close waits for a signalled child to exit before
 // escalating from SIGHUP to SIGKILL.
 const killGracePeriod = 2 * time.Second
+
+// hangupGrace is how long a patient Close leaves the terminal to a signalled
+// child before taking it away.
+const hangupGrace = 500 * time.Millisecond
 
 // Size is a terminal size. Zero pixel dimensions mean unknown. No dimension may
 // exceed 65535, and Cols and Rows may not be negative.
@@ -60,6 +63,26 @@ type Options struct {
 	Env     []string // nil inherits the current environment
 	Dir     string   // as in exec.Cmd
 	Size    Size     // applied before the child starts, when Cols and Rows are positive
+
+	// ReadEndsAtExit makes Read return io.EOF once the program itself has
+	// exited and what it wrote has been read, even while a background process
+	// keeps the terminal. Of what such a process goes on printing, at most
+	// 256 KiB more are read. Without it, io.EOF comes once every process has
+	// left the terminal. The terminal's echo of the last input the program read
+	// is not something it wrote, and can be missing.
+	//
+	// It has no effect on macOS, where a pending Read cannot be interrupted.
+	ReadEndsAtExit bool
+
+	// PatientClose makes Close take the terminal away from a program that is
+	// still running 500 ms after SIGHUP, before killing it 2 s after that
+	// signal: an interactive shell that missed the signal then reads the end of
+	// its input and leaves by itself, saving what it saves. A program that has
+	// already exited is not signalled.
+	//
+	// On macOS the terminal is not taken away while a Read or a write of the
+	// queued input is pending.
+	PatientClose bool
 }
 
 // PTY is a running child attached to the master end of a pseudo-terminal.
@@ -67,13 +90,25 @@ type PTY struct {
 	master *os.File
 	cmd    *exec.Cmd
 
+	closing   chan struct{} // closed when Close is called
 	closeOnce sync.Once
 	closeErr  error
+
+	patient bool
+	// exited is closed once the child has exited. It is nil when no option needs
+	// to know.
+	exited chan struct{}
+	// drain reads what is left after the exit, for Options.ReadEndsAtExit.
+	drain *drain
+
+	input input
 }
 
 // Start runs a program attached to a freshly allocated pseudo-terminal and
 // returns the master side. Cancelling ctx kills the child's process group; the
 // caller must still call Close to reap the child and release the master.
+// Options that need to know when the child exits start a goroutine that waits
+// for it.
 func Start(ctx context.Context, o Options) (*PTY, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -149,10 +184,30 @@ func Start(ctx context.Context, o Options) (*PTY, error) {
 	}
 	ok = true
 
-	return &PTY{
-		master: os.NewFile(uintptr(masterFd), "pty-master"),
-		cmd:    cmd,
-	}, nil
+	p := &PTY{
+		master:  os.NewFile(uintptr(masterFd), "pty-master"),
+		cmd:     cmd,
+		closing: make(chan struct{}),
+		patient: o.PatientClose,
+	}
+	if o.ReadEndsAtExit && canEndReadAtExit {
+		p.drain = newDrain(p.master)
+	}
+	if p.patient || p.drain != nil {
+		p.exited = make(chan struct{})
+		go p.watch()
+	}
+	return p, nil
+}
+
+// watch waits for the child to exit, then wakes a pending Read.
+func (p *PTY) watch() {
+	waitExit(p.cmd)
+	close(p.exited)
+	if p.drain != nil {
+		// Fails only once Close has released the master.
+		_ = p.master.SetReadDeadline(time.Now())
+	}
 }
 
 // Read returns child output read from the master.
@@ -161,7 +216,23 @@ func Start(ctx context.Context, o Options) (*PTY, error) {
 // makes reads of the master fail with EIO. A gone child is a normal end of
 // stream, so EIO is mapped to io.EOF here. Close must still be called. On Linux,
 // a Read interrupted by Close returns an error matching os.ErrClosed instead.
+// See Options.ReadEndsAtExit for a program that leaves others on its terminal.
 func (p *PTY) Read(b []byte) (int, error) {
+	if p.drain == nil {
+		return p.read(b)
+	}
+	select {
+	case <-p.exited:
+	default:
+		// The deadline that watch sets ends a read that waits.
+		if n, err := p.read(b); n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+	}
+	return p.drain.read(b)
+}
+
+func (p *PTY) read(b []byte) (int, error) {
 	n, err := p.master.Read(b)
 	if err != nil && errors.Is(err, syscall.EIO) {
 		return n, io.EOF
@@ -169,7 +240,10 @@ func (p *PTY) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// Write sends input bytes to the child via the master.
+// Write sends input bytes to the child via the master. It blocks while the
+// terminal is full. It does not go through the queue of Send: one Write is never
+// cut by queued input, nor one Send by a Write, but which of the two comes first
+// is not defined.
 func (p *PTY) Write(b []byte) (int, error) {
 	return p.master.Write(b)
 }
@@ -224,20 +298,31 @@ func (p *PTY) ForegroundPgid() (int, error) {
 	return pgid, nil
 }
 
+// Closing returns a channel that is closed as soon as Close is called.
+func (p *PTY) Closing() <-chan struct{} { return p.closing }
+
 // Close terminates the child and releases the master. It signals the child's
 // process group with SIGHUP, waits up to 2 seconds for it to exit, then
 // escalates to SIGKILL. The child is reaped (via cmd.Wait) to avoid a zombie,
-// and the master fd is closed last. Close is idempotent: subsequent calls are
-// no-ops and return the first result.
+// and the master fd is closed last; Options.PatientClose changes this order.
+// Close is idempotent: every call, concurrent ones included, returns once the
+// first has ended, with its result.
 //
 // Descendants that ignore SIGHUP can survive once the leader exits. Cancelling
 // the context given to Start before calling Close SIGKILLs the whole process
 // group; processes that left the group are not reached either way.
 //
 // On Linux, closing the master unblocks a pending Read. On macOS, Read may stay
-// blocked while a detached process keeps the terminal open.
+// blocked while a detached process keeps the terminal open, and so may the
+// goroutine that writes the queued input.
 func (p *PTY) Close() error {
 	p.closeOnce.Do(func() {
+		close(p.closing)
+		p.input.stop()
+		if p.patient {
+			p.closeErr = p.closePatiently()
+			return
+		}
 		pid := p.cmd.Process.Pid
 
 		// Ignore errors: the child may already be gone.
@@ -247,6 +332,9 @@ func (p *PTY) Close() error {
 		// Wait method, and "child gone" surfaces to callers as io.EOF on Read.
 		reaped := make(chan struct{})
 		go func() {
+			if p.exited != nil {
+				<-p.exited // watch is done with the process number
+			}
 			_ = p.cmd.Wait()
 			close(reaped)
 		}()
@@ -261,6 +349,43 @@ func (p *PTY) Close() error {
 		p.closeErr = p.master.Close()
 	})
 	return p.closeErr
+}
+
+// closePatiently is Close for Options.PatientClose.
+func (p *PTY) closePatiently() error {
+	pid := p.cmd.Process.Pid
+	if !p.exitsWithin(0) {
+		// Ignore errors: the child may already be gone.
+		_ = signalProcessGroup(pid, syscall.SIGHUP)
+		if !p.exitsWithin(hangupGrace) {
+			// The kernel now sends its own SIGHUP, and reads of the terminal end.
+			err := p.master.Close()
+			if !p.exitsWithin(killGracePeriod - hangupGrace) {
+				_ = signalProcessGroup(pid, syscall.SIGKILL)
+				<-p.exited
+			}
+			_ = p.cmd.Wait()
+			return err
+		}
+	}
+	_ = p.cmd.Wait()
+	return p.master.Close()
+}
+
+// exitsWithin waits at most limit for the child to exit, and reports whether it
+// did.
+func (p *PTY) exitsWithin(limit time.Duration) bool {
+	select {
+	case <-p.exited:
+		return true
+	default:
+	}
+	select {
+	case <-p.exited:
+		return true
+	case <-time.After(limit):
+		return false
+	}
 }
 
 // signalProcessGroup signals the process group led by pid. Start creates each
