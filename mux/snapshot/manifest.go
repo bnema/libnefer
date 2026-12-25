@@ -72,7 +72,9 @@ type Manifest struct {
 	Tabs             []ManifestTab
 }
 
-// ManifestTab is one tab: its size, layout and panes.
+// ManifestTab is one tab: its size, layout and panes. Focus is the focused pane
+// of the tab. Tree.Focus is neither encoded nor checked: UnmarshalManifest sets
+// it from Focus.
 type ManifestTab struct {
 	StableID   string
 	Cols       uint16
