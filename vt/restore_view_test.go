@@ -588,3 +588,31 @@ func TestNewScreenWithRestoredViewSavedEdges(t *testing.T) {
 		requireIncreasingRowIDs(t, restored, 0)
 	})
 }
+
+// TestNewScreenWithRestoredViewSmallLimits: of the rows leaving the view, the
+// history keeps the newest that fit. A row of ten cells costs 164 bytes, and a
+// page 32 more.
+func TestNewScreenWithRestoredViewSmallLimits(t *testing.T) {
+	s := NewScreenWithHistory(10, 4, HistoryConfig{MaxRows: 100})
+	s.Write([]byte("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9"))
+	saved := saveScreen(t, s)
+	tests := []struct {
+		name   string
+		config HistoryConfig
+		want   []string
+	}{
+		{"rows", HistoryConfig{MaxRows: 3, ChunkRows: 2}, []string{"5", "6", "7"}},
+		{"bytes of one page", HistoryConfig{MaxBytes: 32 + 3*164}, []string{"5", "6", "7"}},
+		{"a byte short", HistoryConfig{MaxBytes: 31 + 3*164}, []string{"6", "7"}},
+		{"bytes of pages of a row", HistoryConfig{MaxBytes: 32 + 3*164, ChunkRows: 1}, []string{"6", "7"}},
+		{"rows first", HistoryConfig{MaxRows: 1, MaxBytes: 1000}, []string{"7"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			restored := saved.restore(t, 10, 3, tt.config)
+			history, view := restoredText(restored)
+			require.Equal(t, tt.want, history)
+			require.Equal(t, []string{"8", "9", ""}, view)
+		})
+	}
+}
