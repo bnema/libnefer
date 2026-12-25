@@ -18,7 +18,8 @@ var ErrInvalidCellPayload = errors.New("invalid cell payload")
 
 // CellPayload is an immutable semantic exceptional value. Its zero value is
 // empty. Storage support does not imply parsing support for additional terminal
-// protocols; a payload never exposes a page-local handle.
+// protocols; a payload never exposes a page-local handle. The vt parser never
+// sets one, and the ansi and html renderers ignore it.
 type CellPayload struct {
 	grapheme  string
 	hyperlink string

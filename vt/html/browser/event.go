@@ -146,7 +146,8 @@ type WheelEvent struct {
 	Modifiers Modifiers
 }
 
-// ResizeEvent carries measured grid and CSS-pixel geometry.
+// ResizeEvent carries measured grid and CSS-pixel geometry. Columns and Rows
+// are those of the last update, not how many would fit.
 type ResizeEvent struct {
 	Columns          int
 	Rows             int

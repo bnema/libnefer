@@ -10,8 +10,9 @@ var ErrInvalidHistoryConfig = errors.New("invalid history configuration")
 // HistoryConfig enforces limits selected by the application. The library
 // supplies no byte or line defaults. Each positive limit is an independent
 // ceiling; zero omits that ceiling. Both zero disable history. Live grids are
-// excluded. ChunkRows is an internal grouping hint in [1,256]; zero selects
-// 256 and does not grant space beyond the application's retention limits.
+// excluded. MaxBytes caps History.LogicalBytes, not process memory. ChunkRows is
+// an internal grouping hint in [1,256]; zero selects 256 and does not grant
+// space beyond the application's retention limits.
 type HistoryConfig struct {
 	MaxRows   int
 	MaxBytes  uint64

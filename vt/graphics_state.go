@@ -82,7 +82,9 @@ func (s *Screen) abortAllKittyPending() {
 
 // GraphicsSnapshot returns an immutable snapshot of the active screen
 // buffer's graphics scene, or nil before graphics has been used. The returned
-// reference remains valid after subsequent Screen mutations.
+// reference remains valid after subsequent Screen mutations. Placement
+// destinations are pixels from the top left of the screen; see SetGeometry.
+// A negative Y is above the screen.
 func (s *Screen) GraphicsSnapshot() *graphics.Snapshot {
 	if s == nil || s.graphics == nil {
 		return nil

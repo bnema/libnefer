@@ -1,105 +1,79 @@
-# Working with history
+# History
 
-[Back to the README](../README.md)
+History holds the lines that left the top of the primary screen. Each `Screen`
+has its own. [Back to the README](../README.md).
 
-History contains the lines that have scrolled off the visible screen. Each
-`Screen` has its own history; the library does not share one limit across panes
-or sessions.
+## Limits
 
-## Choose limits
+Set at least one limit in `HistoryConfig`; there is no default.
 
-Your application chooses the budget and passes it in `HistoryConfig`.
-`vt` provides no default byte or line budget. It only measures the stored
-history and removes the oldest lines when a supplied limit is reached.
-The PTY transports terminal bytes; the application's history policy is separate.
+| Config | Result |
+|---|---|
+| `MaxRows` only | Limits lines |
+| `MaxBytes` only | Limits uncompressed history data, not process memory |
+| Both | The first limit reached drops the oldest lines |
+| Neither | History disabled |
 
-| Setting | Meaning |
-| --- | --- |
-| `MaxBytes` | Maximum uncompressed history data. Zero omits this ceiling. This is not a process-RSS limit. |
-| `MaxRows` | Maximum lines. Set to zero with positive `MaxBytes` for a byte-only limit. |
-| Both limits zero | Disable history. |
-| Positive `MaxRows`, zero `MaxBytes` | Limit only the number of lines. No byte budget is invented. |
-| `ChunkRows` | Internal grouping size, 1–256. Usually leave it at zero for the default, 256. |
+Constructors panic on an invalid config, so call `Validate` on user input.
+`History().SetLimits` changes the limits later.
 
-The visible primary and alternate screens do not count toward these limits.
-Grouping rows does not grant extra space beyond the limit.
+## Read
 
-If settings come from user input, call `config.Validate()` before creating a
-screen. Invalid settings make constructors panic. To change an existing history,
-call `history.SetLimits(config)`: it returns an error for invalid input and
-removes excess old rows immediately after a valid reduction.
-
-Use `history.Limits()` to read the effective settings, `Len()` for the number of
-lines and `LogicalBytes()` for the amount charged to the byte limit.
-
-## Read without exposing writable storage
-
-- `history.View()` captures the current contents. Later writes cannot change it.
-- `view.Row(y)` returns a copy of a line.
-- `view.Cell(x, y)` reads one cell; `RowWidth(y)` gets its width without copying it.
-- `view.CopyRow(y, destination)` reuses a slice supplied by your application.
-- `view.Range(callback)` walks lines in order. Each callback receives its own row.
-  Check its returned error: a corrupt compressed page stops iteration rather
-  than silently yielding incomplete data.
-
-Older groups of rows, called chunks, can be shared between views. Their identity
-stays stable, which lets applications avoid saving or processing them repeatedly.
+`History().View()` is a stable copy of the current contents: use `Len`, `Row`,
+`Cell`, `CopyRow`, `Range` or `RangeText`. Rows keep the width they had, so they
+can differ.
 
 ## Save and restore
 
-For a single history blob, use `MarshalHistory` and `UnmarshalHistory`.
-For incremental snapshots, use `SnapshotView`, `MarshalHistoryChunk` and
-`MarshalHistoryTail`; restore them with `HistoryFromBlobs`.
+Save sealed chunks, the unfinished tail, and a transcript of the visible screen.
+A chunk never changes: write each `*HistoryChunk` once.
 
-A snapshot includes row identities and line-wrap information as well as cells.
-The copied snapshot tail is reusable: asking for `Tail()` repeatedly does not
-copy it again.
+```go
+package main
 
-The format is **VTC1**. Older VTH3 data is rejected, not migrated. Check decode
-errors and do not overwrite existing saved data after a failed restore. Application
-snapshot envelopes such as vev's VEVS format are outside this library.
+import (
+	"log"
 
-Each blob is limited to 12,000 rows and 1,920,000 cells. Exceptional payload
-records and strings have a separate 64 MiB limit. Chunk-by-chunk persistence
-avoids putting an entire large history in one blob. The decoder checks the
-complete blob before allocating decoded grids, including references, duplicate
-IDs, string limits, truncation and extra trailing bytes.
+	"bnema.dev/libnefer/vt"
+)
 
-## Compress during idle time
+func main() {
+	config := vt.HistoryConfig{MaxRows: 5000}
+	screen := vt.NewScreenWithHistory(80, 24, config)
+	screen.Write([]byte("hello\r\n"))
 
-Compression is optional. From the same goroutine or lock that owns the history,
-call `history.CompressIdle(1)` on an idle timer to visit at most one old page per
-call. The library does not start a timer or goroutine for you.
+	snapshot := screen.History().SnapshotView()
+	var sealed [][]byte
+	for i := range snapshot.ChunkCount() {
+		blob, err := vt.MarshalHistoryChunk(snapshot.Chunk(i))
+		if err != nil {
+			log.Fatal(err)
+		}
+		sealed = append(sealed, blob)
+	}
+	tail, err := vt.MarshalHistoryTail(snapshot)
+	if err != nil {
+		log.Fatal(err)
+	}
+	transcript, err := screen.RecoveryTranscriptSnapshot().Marshal()
+	if err != nil {
+		log.Fatal(err)
+	}
 
-A page is compressed only after two visits with no read between them. The newest
-sealed page and the unfinished tail stay uncompressed. The call also releases
-the evicted page that a full history keeps for its next one. Reading an older page
-restores it automatically. This changes memory use, not how many lines are kept.
+	// Blank screen; the saved lines are in its history.
+	screen, err = vt.NewScreenWithRecoveryTranscript(80, 24, config, sealed, tail, transcript)
+	if err != nil {
+		log.Fatal(err) // keep the saved data
+	}
+	log.Println(screen.History().Len(), "lines restored")
+}
+```
 
-Restored pages are cached until later idle visits. Searches through `Range` and
-history serialization restore pages temporarily instead of caching every page.
-Use `CompressionStats()` to inspect compressed bytes, cold pages and restores.
-Its resident-byte estimate excludes Go allocator and map overhead.
+To load history without a screen, use `HistoryFromBlobs`. Older VTH3 data is
+rejected.
 
-Corrupted compressed data is never replaced with blank text. To handle errors
-before reading, call `chunk.Restore()` and check for `ErrHistoryCorrupt`. An
-ordinary read panics with that error if the library's private backing is corrupt.
-Restore checks length, checksum, page size and the usual VTC1 validation rules.
+## Compress when idle
 
-## How byte accounting works
-
-These implementation details matter when interpreting `LogicalBytes()`:
-
-| Item | Charged size |
-| --- | ---: |
-| Stored cell | 16 bytes |
-| Row descriptor | 4 bytes |
-| Distinct style in a page, including default | 32 bytes |
-| Distinct nonempty exceptional payload | 16 bytes plus its UTF-8 strings |
-
-Styles and exceptional values are shared within a page. Compression does not
-change these charges. The wire encoding is separate: ordinary cells use 9 bytes,
-and cells with an exceptional payload add a 4-byte reference. Only semantic
-values are serialized, never raw Go page memory or internal handles.
-
-[Benchmarks and optimization choices](storage-optimization.md)
+Call `History().CompressIdle(1)` from an idle timer, under the same lock as
+`Write`. Each call visits one old page; a page left unread between two visits is
+compressed. Reads restore it, and the line limits do not change.

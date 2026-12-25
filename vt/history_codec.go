@@ -42,6 +42,8 @@ type historyDecodeStats struct {
 
 // MarshalHistory serializes semantic cells with canonical chunk-local style
 // dictionaries. Internal style IDs and page memory never cross this boundary.
+// A blob holds at most 12,000 rows and 1,920,000 cells: save a larger history
+// chunk by chunk with MarshalHistoryChunk.
 func MarshalHistory(view HistoryView) ([]byte, error) {
 	if view.rows < 0 || view.rows > maxHistoryRows || view.rows != historyViewRowCount(view) || len(view.chunks) > maxHistoryChunks {
 		return nil, fmt.Errorf("marshal history: %w", errInvalidHistory)

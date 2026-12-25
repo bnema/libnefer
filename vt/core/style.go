@@ -46,6 +46,8 @@ type Style struct {
 	UnderlineColorRGB    RGB
 }
 
+// DefaultStyle returns the style with the terminal's default colors. The zero
+// Style is not it: its color indexes are 0, black.
 func DefaultStyle() Style { return Style{Foreground: -1, Background: -1} }
 
 // Canonical returns the unique representation of s under Equal. Fields that

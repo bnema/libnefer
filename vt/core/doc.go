@@ -1,4 +1,4 @@
-// Package vtcore defines the frontend-neutral terminal model shared by the VT
+// Package core defines the frontend-neutral terminal model shared by the VT
 // emulator and concrete ANSI renderers.
 //
 // Frame and other mutable values are single-owner. CellSource provides

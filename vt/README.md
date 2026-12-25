@@ -1,194 +1,101 @@
 # vt
 
-A Go library for reading terminal output and keeping track of what should appear
-on screen. It powers [vev](https://github.com/bnema/vev).
-
-Feed it the bytes from a shell or command. It handles text, colors, cursor
-movement, scrolling and resizing. You can then read the screen, save its history,
-or use the `ansi` package to draw it in a terminal.
-The `html` package prepares typed browser updates, and `html/browser` provides a
-safe interactive DOM adapter without owning transport or terminal-input policy.
-
-This library does **not** start processes or manage a PTY. Your application does
-that and passes the output to `vt`.
+`vt` is a terminal emulator core in Go: feed it program output, then read the
+screen and its scrollback, or render them to ANSI or HTML. It does not start
+processes or manage a PTY; your application does.
 
 ## Install
-
-Requires Go 1.27 or newer.
 
 ```sh
 go get bnema.dev/libnefer/vt
 ```
 
-**Alpha software:** APIs and saved-history formats can change between versions.
-The current history format does not read older VTH3 data.
+Requires Go 1.27. Alpha: APIs and saved-history formats can change.
 
-## Read terminal output
+## Example
 
 ```go
 package main
 
 import (
-    "fmt"
+	"fmt"
+	"strings"
 
-    vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt"
 )
 
+func text(row []vt.Cell) string {
+	var b strings.Builder
+	for _, c := range row {
+		switch {
+		case c.Continuation: // right half of a wide character
+		case c.Rune == 0:
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(c.Rune)
+		}
+	}
+	return strings.TrimRight(b.String(), " ")
+}
+
 func main() {
-    screen := vt.NewScreen(80, 24)
-    screen.Write([]byte("Hello, \x1b[31mworld\x1b[0m!"))
+	screen := vt.NewScreenWithHistory(20, 2, vt.HistoryConfig{MaxRows: 1000})
+	screen.OnResponse = func(reply []byte) {
+		// Write reply to the PTY.
+	}
 
-    // Colors and escape sequences are processed, not included in the text.
-    for x := 0; x < 13; x++ {
-        fmt.Printf("%c", screen.Cell(x, 0).Rune)
-    }
-    fmt.Println() // Hello, world!
+	// In an application, pass each chunk read from the PTY.
+	screen.Write([]byte("one\r\ntwo\r\n\x1b[31mthree\x1b[0m"))
+
+	err := screen.History().View().Range(func(row []vt.Cell) bool {
+		fmt.Println("history:", text(row)) // one
+		return true
+	})
+	if err != nil {
+		fmt.Println(err)
+	}
+	for y := range screen.Rows() {
+		fmt.Println("screen: ", text(screen.RowCells(y))) // two, three
+	}
 }
 ```
 
-Use `screen.Resize(columns, rows)` when the terminal size changes.
+Call `screen.Resize(columns, rows)` when the terminal size changes.
 
-A narrower width wraps long lines, and a wider one joins them again. The cursor
-stays on its character: when the screen gets too small, blank rows at the bottom
-go first, then rows above the cursor move to history, and only then are rows
-below the cursor dropped. Rows in history do not come back to the screen, and
-Kitty images are not repositioned. Blanks after the text never add a row: a
-coloured tail is cut at the new edge. The alternate screen (vim, htop) is not
-reflowed; its program repaints it.
+## Scrollback
 
-Use `screen.Snapshot()` when you need a copy that stays unchanged as new output
-arrives.
-
-## Keep scrollback
-
-Scrollback is the text that has moved above the visible screen.
-
-```go
-// Your application chooses these limits; `vt` has no default budget.
-config := vt.HistoryConfig{
-    MaxBytes: 20_000_000, // At most 20 MB of history data.
-    MaxRows:  5_000,      // Optional: also keep at most 5,000 lines.
-}
-screen := vt.NewScreenWithHistory(80, 24, config)
-```
-
-`vt` enforces the limits your application supplies. The PTY transports bytes;
-it does not store scrollback. The oldest lines are removed when a supplied limit
-is reached. Limits apply to each
-screen separately and exclude the visible screen. The byte limit measures
-uncompressed history data, **not total process memory**.
-
-[History guide →](docs/history.md): limit settings, saving/restoring history and
-optional compression during idle time.
-
-## A few rules
-
-- Serialize `Write`, `Resize`, `Snapshot`, reads and history mutations in one
-  goroutine, or protect them with your own lock.
-- Rows returned by the API are copies. Changing one does not change the screen.
-- Use `vt.DefaultStyle()` for terminal-default colors, not `vt.Style{}`.
-- Callbacks run during `screen.Write`; keep them short.
-
-[API ownership and styles →](docs/ownership.md)
+`NewScreen` keeps none. `NewScreenWithHistory` keeps the lines that leave the top
+of the primary screen, within your `MaxRows`, `MaxBytes` or both.
+[Reading, saving and compressing history](docs/history.md).
 
 ## Packages
 
-| Package | Use it for |
-| --- | --- |
-| `vt` | Parse terminal output, read the screen and manage history. |
-| `vt/core` | Work with cells, styles and writable grids. |
-| `vt/ansi` | Render a screen or grid as ANSI terminal output. |
-| `vt/html` | Prepare transactional browser updates, structural CSS and terminal themes. |
-| `vt/html/browser` | Embed the DOM runtime and decode neutral browser events. |
-| `vt/graphics` | Read supported terminal images and their positions. |
+| Package | Use it to |
+|---|---|
+| `vt` | Parse terminal output, read the screen and history |
+| `vt/core` | Work with cells, styles and writable grids |
+| `vt/ansi` | Draw a screen or grid in a terminal |
+| `vt/html` | [Draw it in a browser](docs/html.md) |
+| `vt/html/browser` | Embed the DOM runtime and decode browser events |
+| `vt/graphics` | [Read terminal images](docs/graphics.md) |
+| `vt/protocol/kittygraphics` | Parse Kitty graphics commands yourself |
+| `vt/protocol/terminalquery` | Probe the terminal you run in |
 
-[Supported image features →](docs/graphics.md)
+## Pitfalls
 
-## HTML frontend
+- A `Screen` is not safe for concurrent use. Serialize all calls, or give other
+  goroutines a `screen.Snapshot()`.
+- Set `OnResponse`, or programs that query the terminal get no reply.
+- Callbacks run inside `Write`: keep them short and copy reply bytes you retain.
+- `Write` returns nothing, so a `Screen` is not an `io.Writer`.
+- For default colors use `vt.DefaultStyle()`. `vt.Style{}` is black on black.
+- Assigning a `Frame` shares its cells. Use `Clone()` for a copy.
+- Combining marks are dropped, and joined emoji (ZWJ) stay separate characters.
+- Only the primary screen reflows on resize. Programs on the alternate screen
+  must repaint.
 
-The HTML renderer compares every row with its committed shadow; damage values are
-non-authoritative hints. `Prepare` permits one outstanding draw and requires an
-explicit `Commit` or `Abort`. `Reset` invalidates retained prepared draws.
-Updates are immutable JSON-compatible values at schema version 2; browser
-events share that version, so a host must serve the matching `terminal.js`.
-Complete-row
-replacement preserves wide-cell atomicity, and scroll damage uses a safe
-snapshot fallback. Rows are encoded as text runs: adjacent printable ASCII
-cells with one style form a single entry, while wide and non-ASCII characters
-stay single entries so column alignment never depends on fallback fonts. `html.DefaultLimits()` documents the default 1,000,000-cell,
-10,000-row, 64 MiB generated-update, and 65,536-style bounds.
+## Links
 
-The browser adapter builds DOM nodes with `textContent` and fixed classes. It
-provides a labeled input proxy, synchronized plain-text accessible output,
-typed CSS themes, IME-aware text input, keys, paste, pointer, wheel, resize, and
-focus events. A synchronous consumer callback decides default prevention.
-`applyAll` validates a queue of updates and merges them before touching the
-DOM, so a consumer that falls behind rebuilds each changed row once. Text runs
-assume a monospace primary font whose ASCII advance is `1ch`, and
-`maxTextBytes` bounds one run, so keep it at least as large as the widest row.
-Consumers remain responsible for transport and mapping events to terminal bytes
-or application actions. Clipboard text is preserved unchanged, including
-control bytes, so consumers forwarding paste events to a PTY must apply their
-required framing or filtering policy. `browser.DefaultEventLimits()` documents
-the default 8 MiB event, 64 KiB text, 1 MiB paste, and 10,000×10,000 geometry
-bounds.
-
-```go
-renderer, err := html.New(html.Options{})
-if err != nil {
-    return err
-}
-prepared, err := renderer.Prepare(frame, damage, reset, html.Cursor{
-    Row: cursorRow, Column: cursorColumn, Visible: true,
-})
-if err != nil {
-    return err
-}
-if err := send(prepared.JSON()); err != nil {
-    _ = prepared.Abort()
-    return err
-}
-return prepared.Commit()
-```
-
-Embed or serve `html.Stylesheet()` and `browser.JavaScript()` from a
-consumer-owned application. The runtime supports a self-only `style-src` and
-`script-src` CSP in the pinned browser harness; dynamic colors are set through
-validated numeric DOM style properties. The current core model drops combining
-marks and does not coalesce ZWJ sequences, so rendered output inherits those
-limits even though browser IME input remains composition-aware.
-
-## Development
-
-```sh
-go test ./...
-go test ./... -race
-go vet ./...
-npm ci
-npm run test:browser:install
-npm run test:browser
-# Reproducible three-engine fallback on unsupported Linux hosts:
-npm run test:browser:docker
-```
-
-`TestDifferentialOracle` replays seeded terminal workloads through the public
-VT, history, graphics, ANSI and HTML APIs and compares one digest per layer with
-`testdata/oracle/golden.txt`. Keep it unchanged for refactors and performance
-work. For a deliberate behavior change, regenerate it on a full run with
-`go test -run TestDifferentialOracle -oracle.update .` and explain the changed
-columns. To locate a divergence, run `-oracle.dump=DIR` on both trees and diff
-the scenario transcripts.
-
-Playwright 1.66.1 and its Chromium, Firefox, and WebKit revisions are pinned by
-`package-lock.json`. The matching Playwright container provides the reproducible
-fallback when host libraries cannot run one of those browser builds. Production
-Go packages retain the module's standard-library-only dependency boundary apart
-from `vt/core`.
-
-[Storage benchmarks and design decisions →](docs/storage-optimization.md)
-
-[Measuring and profiling performance changes →](docs/performance.md)
-
-## License
-
-MIT, see [LICENSE](LICENSE).
+- API reference: `go doc -all bnema.dev/libnefer/vt`
+- [Contributing: benchmarks and checks](docs/performance.md)
+- [License: MIT](LICENSE)

@@ -129,7 +129,8 @@ func NewScreen(width, height int) *Screen {
 }
 
 // NewScreenWithHistory creates a screen that records rows evicted from its
-// primary screen into bounded immutable terminal history.
+// primary screen into bounded immutable terminal history. It panics on an
+// invalid config: call HistoryConfig.Validate on user input first.
 func NewScreenWithHistory(width, height int, config HistoryConfig) *Screen {
 	s := NewScreen(width, height)
 	s.history = NewHistory(config)

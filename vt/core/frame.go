@@ -65,7 +65,8 @@ type cellPage struct {
 // Frame is a fixed-size semantic grid backed by one compact page. Cells carry
 // page-local style IDs; callers never observe those IDs or the physical row
 // layout. Logical rows are mapped through compact row descriptors so full-width
-// scrolling rotates descriptors instead of copying cells.
+// scrolling rotates descriptors instead of copying cells. Assigning a Frame
+// shares its storage; use Clone for an independent grid.
 type Frame struct {
 	Width  int
 	Height int
