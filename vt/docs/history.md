@@ -72,6 +72,8 @@ func main() {
 }
 ```
 
+To show the last rows above a new program, use `NewScreenWithRestoredView`.
+
 To load history without a screen, use `HistoryFromBlobs`. Older VTH3 data is
 rejected.
 

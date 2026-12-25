@@ -196,23 +196,31 @@ func validateRestoredHistoryView(view HistoryView, seen *rowIDSet) bool {
 	return view.nextRowID > maxID && seen.commit()
 }
 
+// restoreBeforeTranscript validates the config and every blob, then returns the
+// history of the sealed and tail blobs and the decoded transcript.
+func restoreBeforeTranscript(config HistoryConfig, sealed [][]byte, tail, transcript []byte) (*History, HistoryView, error) {
+	if err := config.Validate(); err != nil {
+		return nil, HistoryView{}, err
+	}
+	transcriptView, err := UnmarshalHistory(transcript)
+	if err != nil {
+		return nil, HistoryView{}, fmt.Errorf("restore recovery transcript: %w", err)
+	}
+	sealedViews, tailView, err := decodeRestoredHistoryBlobs(sealed, tail, transcriptView)
+	if err != nil {
+		return nil, HistoryView{}, err
+	}
+	return restoreHistoryViews(config, sealedViews, tailView), transcriptView, nil
+}
+
 // NewScreenWithRecoveryTranscript constructs a fresh blank screen whose
 // history contains the restored bounded history followed by the recovery
 // transcript. The transcript is decoded in full before history is restored.
 func NewScreenWithRecoveryTranscript(width, height int, config HistoryConfig, sealed [][]byte, tail, transcript []byte) (*Screen, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	transcriptView, err := UnmarshalHistory(transcript)
-	if err != nil {
-		return nil, fmt.Errorf("restore recovery transcript: %w", err)
-	}
-
-	sealedViews, tailView, err := decodeRestoredHistoryBlobs(sealed, tail, transcriptView)
+	history, transcriptView, err := restoreBeforeTranscript(config, sealed, tail, transcript)
 	if err != nil {
 		return nil, err
 	}
-	history := restoreHistoryViews(config, sealedViews, tailView)
 	remainingRows := transcriptView.rows
 	for _, chunk := range transcriptView.chunks {
 		for i := range chunk.len() {
