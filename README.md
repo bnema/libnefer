@@ -1,5 +1,7 @@
 # libnefer
 
+![libnefer](docs/brand/libnefer.png)
+
 Go libraries for Wayland apps, terminals and AI clients. Each module has its own
 version and dependencies.
 
@@ -104,3 +106,5 @@ go run ./examples/headless-editor -out /tmp/headless-editor.png   # drive nvim i
 ## License
 
 [MIT](LICENSE). Contributors: read [AGENTS.md](AGENTS.md).
+
+[ATON](https://git.bnema.dev/aton) icon by bnema, adapted for this README under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
