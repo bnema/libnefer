@@ -1,8 +1,10 @@
 package wayland_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -84,6 +86,41 @@ func TestDestroyTimeline(t *testing.T) {
 	require.ErrorContains(t, s.DestroyTimeline(7), "unknown timeline 7")
 	require.ErrorContains(t, s.DestroyTimeline(99), "unknown timeline 99")
 	require.NoError(t, s.ImportTimeline(7, memfd), "the id is free again")
+}
+
+// SetAppID sends xdg_toplevel.set_app_id (opcode 3); only an open toplevel
+// takes it.
+func TestSetAppID(t *testing.T) {
+	c, srv := connectWire(t, surfaceGlobals, surfaceOutputs)
+	s, err := c.NewToplevel("app", 64, 48)
+	require.NoError(t, err)
+	require.NoError(t, c.Roundtrip())
+
+	var mu sync.Mutex
+	var sent [][]byte
+	toplevel := s.ToplevelObjectID()
+	srv.mu.Lock()
+	srv.hook = func(obj uint32, op uint16, body []byte) {
+		if obj == toplevel && op == 3 {
+			mu.Lock()
+			defer mu.Unlock()
+			sent = append(sent, bytes.Clone(body))
+		}
+	}
+	srv.mu.Unlock()
+	require.NoError(t, s.SetAppID("nefered"))
+	require.NoError(t, c.Roundtrip())
+	mu.Lock()
+	require.Equal(t, [][]byte{appendStr(nil, "nefered")}, sent)
+	mu.Unlock()
+
+	l, err := c.Lock()
+	require.NoError(t, err)
+	ls, err := l.NewSurface(7)
+	require.NoError(t, err)
+	require.Error(t, ls.SetAppID("nefered"), "a lock surface has no app id")
+	require.NoError(t, s.Close())
+	require.ErrorIs(t, s.SetAppID("nefered"), wayland.ErrClosed)
 }
 
 // requestLog counts the commits the wire peer sees.

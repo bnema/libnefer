@@ -25,6 +25,9 @@ func (s *Surface) MarkPresentable(w, h int32) {
 
 func (s *Surface) SurfaceObjectID() uint32 { return s.surf.ID() }
 
+// ToplevelObjectID is the wire id of the xdg_toplevel.
+func (s *Surface) ToplevelObjectID() uint32 { return s.toplevel.ID() }
+
 // SkipFrameRequests makes Present omit wl_surface.frame.
 func (s *Surface) SkipFrameRequests() { s.req = wireRequests{s: s, skipFrame: true} }
 

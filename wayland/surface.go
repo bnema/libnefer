@@ -734,6 +734,19 @@ func (s *Surface) stageInputRects(rects []Rect) (bool, error) {
 	return true, nil
 }
 
+// SetAppID names the application of a toplevel (xdg_toplevel.set_app_id), which
+// compositors use to match window rules and find the desktop file. Set it
+// right after [Conn.NewToplevel], before the first Present.
+func (s *Surface) SetAppID(id string) error {
+	if s.closed {
+		return ErrClosed
+	}
+	if s.role != roleToplevel {
+		return errors.New("wayland: only toplevel surfaces have an app id")
+	}
+	return s.toplevel.SetAppId(id)
+}
+
 // Close destroys the surface, its buffers, timelines and role objects,
 // children before parents. It is safe to call more than once. The caller must
 // stop using buffers it imported first (the compositor keeps them until it
