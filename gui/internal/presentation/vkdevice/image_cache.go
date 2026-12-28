@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"unsafe"
 
+	vi "bnema.dev/libnefer/gui/internal/image"
 	"bnema.dev/purego-vulkan/vulkan"
 )
 
@@ -151,7 +152,7 @@ func (c *imageCache) resolve(f *Frame, batches []Batch) ([]Batch, error) {
 	c.dispose(c.policy.begin(c.serial, c.policy.completed))
 	c.batches = append(c.batches[:0], batches...)
 	result := c.batches
-	var pixels []byte
+	size := 0 // of the staged pixels
 	// Validate the entire frame before creating or changing any GPU resources.
 	// In particular, do not partially record an over-budget frame.
 	seen := make(map[image.Image]bool)
@@ -169,14 +170,14 @@ func (c *imageCache) resolve(f *Frame, batches []Batch) ([]Batch, error) {
 		}
 		seen[key] = true
 		count++
-		b := key.Bounds()
-		if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > c.policy.maxDimension || b.Dy() > c.policy.maxDimension {
-			return nil, fmt.Errorf("image cache: invalid dimensions %dx%d (maximum %d)", b.Dx(), b.Dy(), c.policy.maxDimension)
+		w, h, n := textureSize(key)
+		if w <= 0 || h <= 0 || w > c.policy.maxDimension || h > c.policy.maxDimension {
+			return nil, fmt.Errorf("image cache: invalid dimensions %dx%d (maximum %d)", w, h, c.policy.maxDimension)
 		}
 		if e := c.policy.entries[key]; e != nil {
 			bytes += e.bytes
 		} else {
-			bytes += b.Dx() * b.Dy() * 4
+			bytes += n
 		}
 	}
 	if count > maxImageTextures || bytes > maxImageBytes {
@@ -201,15 +202,25 @@ func (c *imageCache) resolve(f *Frame, batches []Batch) ([]Batch, error) {
 				return nil, err
 			}
 			c.textures[e] = t
-			n := image.NewNRGBA(image.Rect(0, 0, key.Bounds().Dx(), key.Bounds().Dy()))
-			draw.Draw(n, n.Bounds(), key, key.Bounds().Min, draw.Src)
-			f.imageCopies[len(f.imageCopies)-1] = imageCopy{entry: e, texture: t, offset: vulkan.DeviceSize(len(pixels)), width: uint32(n.Rect.Dx()), height: uint32(n.Rect.Dy())}
-			pixels = append(pixels, n.Pix...)
+			b := key.Bounds()
+			cp := imageCopy{entry: e, texture: t, offset: vulkan.DeviceSize(size), width: uint32(b.Dx()), height: uint32(b.Dy())}
+			if _, ok := key.(*vi.Video); !ok {
+				n := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+				draw.Draw(n, n.Bounds(), key, b.Min, draw.Src)
+				cp.pixels = n.Pix
+			}
+			e.copied = c.serial
+			f.imageCopies[len(f.imageCopies)-1] = cp
+			size += e.bytes
+		} else if v, ok := key.(*vi.Video); ok && e.copied != c.serial && e.version != v.Version() {
+			e.copied = c.serial // once, when the frame shows it twice
+			f.imageCopies = append(f.imageCopies, imageCopy{entry: e, texture: t, update: true, offset: vulkan.DeviceSize(size), width: uint32(v.Bounds().Dx()), height: uint32(v.Bounds().Dy())})
+			size += e.bytes
 		}
 		result[i].Texture = &t.Texture
 	}
-	if len(pixels) > 0 {
-		if err := f.stageImages(pixels); err != nil {
+	if size > 0 {
+		if err := f.stageImages(size); err != nil {
 			return nil, err
 		}
 	}
@@ -232,9 +243,14 @@ func (c *imageCache) pollInflight(readyFn func(*Frame) (bool, error)) error {
 // abort undoes resolve for a frame that will not be submitted: textures
 // created for it were never uploaded, so they are destroyed and their slots
 // freed at once (no GPU work references them), and its serial is completed so
-// later fences can still release retired textures.
+// later fences can still release retired textures. The texture of a video that
+// it only updated stays, and gets its frame from the next resolve.
 func (c *imageCache) abort(f *Frame) {
 	for _, cp := range f.imageCopies {
+		if cp.update {
+			cp.entry.version = 0
+			continue
+		}
 		if t := c.textures[cp.entry]; t != nil {
 			c.destroy(t)
 			delete(c.textures, cp.entry)
@@ -249,8 +265,26 @@ func (c *imageCache) abort(f *Frame) {
 type imageCopy struct {
 	entry         *imageEntry
 	texture       *gpuImage
+	update        bool // the texture was drawn before
 	offset        vulkan.DeviceSize
-	width, height uint32
+	width, height uint32 // of the picture
+	pixels        []byte // RGBA until they are staged; nil for a video
+}
+
+// regions are the parts of a copy: the picture, or the three planes of a video,
+// Y above U and V side by side, as list.frag reads them.
+func (cp *imageCopy) regions() (r [3]vulkan.BufferImageCopy, n uint32) {
+	part := func(offset, x, y, w, h uint32) vulkan.BufferImageCopy {
+		return vulkan.BufferImageCopy{BufferOffset: cp.offset + vulkan.DeviceSize(offset), ImageSubresource: vulkan.ImageSubresourceLayers{AspectMask: vulkan.ImageAspectColorBit, LayerCount: 1}, ImageOffset: vulkan.Offset3D{X: int32(x), Y: int32(y)}, ImageExtent: vulkan.Extent3D{Width: w, Height: h, Depth: 1}}
+	}
+	w, h := cp.width, cp.height
+	r[0] = part(0, 0, 0, w, h)
+	if _, ok := cp.entry.key.(*vi.Video); !ok {
+		return r, 1
+	}
+	r[1] = part(w*h, 0, h, w/2, h/2)
+	r[2] = part(w*h+w*h/4, w/2, h, w/2, h/2)
+	return r, 3
 }
 
 func (c *imageCache) create(source image.Image, slot int) (_ *gpuImage, err error) {
@@ -261,8 +295,12 @@ func (c *imageCache) create(source image.Image, slot int) (_ *gpuImage, err erro
 			c.destroy(t)
 		}
 	}()
-	b := source.Bounds()
-	ci := vulkan.ImageCreateInfo{SType: vulkan.StructureTypeImageCreateInfo, ImageType: vulkan.ImageType2d, Format: vulkan.FormatR8g8b8a8Unorm, Extent: vulkan.Extent3D{Width: uint32(b.Dx()), Height: uint32(b.Dy()), Depth: 1}, MipLevels: 1, ArrayLayers: 1, Samples: vulkan.SampleCount1Bit, Tiling: vulkan.ImageTilingOptimal, Usage: vulkan.ImageUsageSampledBit | vulkan.ImageUsageTransferDstBit, SharingMode: vulkan.SharingModeExclusive, InitialLayout: vulkan.ImageLayoutUndefined}
+	width, height, _ := textureSize(source)
+	format := vulkan.Format(vulkan.FormatR8g8b8a8Unorm)
+	if _, ok := source.(*vi.Video); ok {
+		format = vulkan.FormatR8Unorm
+	}
+	ci := vulkan.ImageCreateInfo{SType: vulkan.StructureTypeImageCreateInfo, ImageType: vulkan.ImageType2d, Format: format, Extent: vulkan.Extent3D{Width: uint32(width), Height: uint32(height), Depth: 1}, MipLevels: 1, ArrayLayers: 1, Samples: vulkan.SampleCount1Bit, Tiling: vulkan.ImageTilingOptimal, Usage: vulkan.ImageUsageSampledBit | vulkan.ImageUsageTransferDstBit, SharingMode: vulkan.SharingModeExclusive, InitialLayout: vulkan.ImageLayoutUndefined}
 	if err = vulkan.Check(d.Dispatch.CreateImage(d.Logical, &ci, nil, &t.Image)); err != nil {
 		return nil, err
 	}
@@ -287,7 +325,7 @@ func (c *imageCache) create(source image.Image, slot int) (_ *gpuImage, err erro
 	if err = vulkan.Check(d.Dispatch.BindImageMemory(d.Logical, t.Image, t.Memory, 0)); err != nil {
 		return nil, err
 	}
-	view := vulkan.ImageViewCreateInfo{SType: vulkan.StructureTypeImageViewCreateInfo, Image: t.Image, ViewType: vulkan.ImageViewType2d, Format: vulkan.FormatR8g8b8a8Unorm, SubresourceRange: vulkan.ImageSubresourceRange{AspectMask: vulkan.ImageAspectColorBit, LevelCount: 1, LayerCount: 1}}
+	view := vulkan.ImageViewCreateInfo{SType: vulkan.StructureTypeImageViewCreateInfo, Image: t.Image, ViewType: vulkan.ImageViewType2d, Format: format, SubresourceRange: vulkan.ImageSubresourceRange{AspectMask: vulkan.ImageAspectColorBit, LevelCount: 1, LayerCount: 1}}
 	if err = vulkan.Check(d.Dispatch.CreateImageView(d.Logical, &view, nil, &t.View)); err != nil {
 		return nil, err
 	}
@@ -297,14 +335,16 @@ func (c *imageCache) create(source image.Image, slot int) (_ *gpuImage, err erro
 	return t, nil
 }
 
-func (f *Frame) stageImages(pixels []byte) error {
-	if f.imageStaging == nil || len(pixels) > f.imageStaging.capacity {
+// stageImages writes the pixels of the frame's copies, size bytes in all, to its
+// staging buffer.
+func (f *Frame) stageImages(size int) error {
+	if f.imageStaging == nil || size > f.imageStaging.capacity {
 		if f.imageStaging != nil {
 			f.imageStaging.Close()
 		}
 		f.imageStaging = &instanceBuffer{device: f.device}
 		b := f.imageStaging
-		ci := vulkan.BufferCreateInfo{SType: vulkan.StructureTypeBufferCreateInfo, Size: vulkan.DeviceSize(len(pixels)), Usage: vulkan.BufferUsageTransferSrcBit, SharingMode: vulkan.SharingModeExclusive}
+		ci := vulkan.BufferCreateInfo{SType: vulkan.StructureTypeBufferCreateInfo, Size: vulkan.DeviceSize(size), Usage: vulkan.BufferUsageTransferSrcBit, SharingMode: vulkan.SharingModeExclusive}
 		if err := vulkan.Check(f.device.Dispatch.CreateBuffer(f.device.Logical, &ci, nil, &b.Buffer)); err != nil {
 			return err
 		}
@@ -330,13 +370,24 @@ func (f *Frame) stageImages(pixels []byte) error {
 		if err := vulkan.Check(f.device.Dispatch.BindBufferMemory(f.device.Logical, b.Buffer, b.Memory, 0)); err != nil {
 			return err
 		}
-		b.capacity = len(pixels)
+		b.capacity = size
 	}
 	var ptr unsafe.Pointer
-	if err := vulkan.Check(f.device.Dispatch.MapMemory(f.device.Logical, f.imageStaging.Memory, 0, vulkan.DeviceSize(len(pixels)), 0, &ptr)); err != nil {
+	if err := vulkan.Check(f.device.Dispatch.MapMemory(f.device.Logical, f.imageStaging.Memory, 0, vulkan.DeviceSize(size), 0, &ptr)); err != nil {
 		return err
 	}
-	copy(unsafe.Slice((*byte)(ptr), len(pixels)), pixels)
+	mapped := unsafe.Slice((*byte)(ptr), size)
+	for i := range f.imageCopies {
+		cp := &f.imageCopies[i]
+		if v, ok := cp.entry.key.(*vi.Video); ok {
+			// Its size is fixed: the frame goes straight to the mapped memory.
+			at := mapped[cp.offset:][:0:v.FrameSize()]
+			_, cp.entry.version = v.AppendFrame(at)
+			continue
+		}
+		copy(mapped[cp.offset:], cp.pixels)
+		cp.pixels = nil
+	}
 	f.device.Dispatch.UnmapMemory(f.device.Logical, f.imageStaging.Memory)
 	return nil
 }
@@ -356,10 +407,15 @@ func (f *Frame) recordImages() {
 	for _, copyInfo := range f.imageCopies {
 		t := copyInfo.texture
 		barrier := vulkan.ImageMemoryBarrier2{SType: vulkan.StructureTypeImageMemoryBarrier2, SrcStageMask: vulkan.PipelineStage2None, DstStageMask: vulkan.PipelineStage2TransferBit, DstAccessMask: vulkan.Access2TransferWriteBit, OldLayout: vulkan.ImageLayoutUndefined, NewLayout: vulkan.ImageLayoutTransferDstOptimal, SrcQueueFamilyIndex: ^uint32(0), DstQueueFamilyIndex: ^uint32(0), Image: t.Image, SubresourceRange: vulkan.ImageSubresourceRange{AspectMask: vulkan.ImageAspectColorBit, LevelCount: 1, LayerCount: 1}}
+		if copyInfo.update {
+			// Frames sent before may still sample it: the copy waits for them.
+			barrier.SrcStageMask = vulkan.PipelineStage2FragmentShaderBit
+			barrier.OldLayout = vulkan.ImageLayoutShaderReadOnlyOptimal
+		}
 		dep := vulkan.DependencyInfo{SType: vulkan.StructureTypeDependencyInfo, ImageMemoryBarrierCount: 1, ImageMemoryBarriers: &barrier}
 		d.CmdPipelineBarrier2(f.Commands, &dep)
-		region := vulkan.BufferImageCopy{BufferOffset: copyInfo.offset, ImageSubresource: vulkan.ImageSubresourceLayers{AspectMask: vulkan.ImageAspectColorBit, LayerCount: 1}, ImageExtent: vulkan.Extent3D{Width: copyInfo.width, Height: copyInfo.height, Depth: 1}}
-		d.CmdCopyBufferToImage(f.Commands, f.imageStaging.Buffer, t.Image, vulkan.ImageLayoutTransferDstOptimal, 1, &region)
+		regions, n := copyInfo.regions()
+		d.CmdCopyBufferToImage(f.Commands, f.imageStaging.Buffer, t.Image, vulkan.ImageLayoutTransferDstOptimal, n, &regions[0])
 		barrier.OldLayout = vulkan.ImageLayoutTransferDstOptimal
 		barrier.NewLayout = vulkan.ImageLayoutShaderReadOnlyOptimal
 		barrier.SrcStageMask = vulkan.PipelineStage2TransferBit

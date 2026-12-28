@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"image"
 	"reflect"
+
+	vi "bnema.dev/libnefer/gui/internal/image"
 )
 
 const maxImageTextures = 64
@@ -17,6 +19,18 @@ type imageEntry struct {
 	bytes            int
 	used, lastSerial uint64
 	retiring         bool
+	// Of a video: the frame that the texture has, 0 for unknown, and the serial
+	// of the last frame that copied one.
+	version, copied uint64
+}
+
+// textureSize returns the size of the texture of an image, and its bytes.
+func textureSize(src image.Image) (width, height, bytes int) {
+	b := src.Bounds()
+	if v, ok := src.(*vi.Video); ok {
+		return b.Dx(), b.Dy() + b.Dy()/2, v.FrameSize()
+	}
+	return b.Dx(), b.Dy(), b.Dx() * b.Dy() * 4
 }
 
 // imageCachePolicy tracks frame use separately from completed fence serials.
@@ -71,8 +85,7 @@ func (p *imageCachePolicy) reserve(key image.Image) (*imageEntry, []*imageEntry,
 	if key == nil || !reflect.TypeOf(key).Comparable() {
 		return nil, nil, fmt.Errorf("image cache: image identity must be a comparable non-nil image.Image value")
 	}
-	bounds := key.Bounds()
-	w, h := bounds.Dx(), bounds.Dy()
+	w, h, size := textureSize(key)
 	if w <= 0 || h <= 0 || w > p.maxDimension || h > p.maxDimension {
 		return nil, nil, fmt.Errorf("image cache: invalid dimensions %dx%d (maximum %d)", w, h, p.maxDimension)
 	}
@@ -80,7 +93,6 @@ func (p *imageCachePolicy) reserve(key image.Image) (*imageEntry, []*imageEntry,
 		e.used, e.lastSerial = p.frame, p.frame
 		return e, nil, nil
 	}
-	size := w * h * 4
 	if size > maxImageBytes {
 		return nil, nil, fmt.Errorf("image cache: %d bytes exceeds %d-byte budget", size, maxImageBytes)
 	}

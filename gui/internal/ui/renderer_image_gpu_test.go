@@ -7,6 +7,8 @@ import (
 	"image/color"
 	"testing"
 	"time"
+
+	vi "bnema.dev/libnefer/gui/internal/image"
 )
 
 // An image added in a frame that uploads no glyph is still copied to the GPU:
@@ -56,6 +58,56 @@ func TestRendererGPUImageWithoutNewGlyphs(t *testing.T) {
 		want, got := src.NRGBAAt(p.X, p.Y), img.NRGBAAt(p.X, p.Y)
 		if got.R != want.R || got.G != want.G || got.B != want.B {
 			t.Fatalf("pixel %v = %+v, want %+v", p, got, want)
+		}
+	}
+}
+
+// A video has its natural size, and each Invalidate shows its last frame.
+func TestRendererGPUVideo(t *testing.T) {
+	r, tg := gpuRenderer(t)
+	v, err := vi.NewVideo(40, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := func(f *Frame, _ *struct{}) { f.Root(Inline("padding:0")).Image(v) }
+	r.Resize(60, 40, 1)
+	var out Output
+	var m struct{}
+	frame := make([]byte, v.FrameSize())
+	for i := range 6 {
+		luma := byte(16 + 40*i)
+		for j := range frame {
+			frame[j] = 128
+			if j < 40*30 {
+				frame[j] = luma
+			}
+		}
+		if err := v.SetFrame(frame); err != nil {
+			t.Fatal(err)
+		}
+		r.Invalidate()
+		if ok, err := r.Render(&out, &m, view); err != nil || !ok {
+			t.Fatalf("frame %d: ok=%v err=%v", i, ok, err)
+		}
+		img, err := tg.Readback(out.Buffer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := v.At(0, 0).(color.NRGBA)
+		for _, p := range []image.Point{{0, 0}, {39, 29}} {
+			if got := img.NRGBAAt(p.X, p.Y); max(got.R, want.R)-min(got.R, want.R) > 1 {
+				t.Errorf("frame %d, pixel %v = %v, want %v", i, p, got, want)
+			}
+		}
+		if got := img.NRGBAAt(41, 31); i == 5 && got.R == want.R {
+			t.Errorf("the video is larger than its size: %v", got)
+		}
+		signalRelease(t, tg, &out)
+		if !readable(t, out.ReleaseFD, time.Second) {
+			t.Fatal("frame not released")
+		}
+		if err := r.Released(out.Buffer); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

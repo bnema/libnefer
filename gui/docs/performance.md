@@ -8,7 +8,7 @@ The renderer builds a frame only when something asks: input, a resize, `Invalida
 - Style with a style sheet and `Class`. `Inline` parses its CSS on every frame.
 - Use `TextInt` for a label with a number, instead of `fmt.Sprintf`.
 - Keep the same `CellGrid` pointer across frames: only changed rows are rebuilt.
-- Pass the same `image.Image` value while its pixels do not change.
+- Pass the same `image.Image` value while its pixels do not change. For pixels that change all the time, use one `Video`.
 - Call `Measure` when you open a surface, not on every frame.
 - An indeterminate `Progress` redraws about every 16 ms. Stop building it when the work ends.
 

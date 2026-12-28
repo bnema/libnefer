@@ -14,7 +14,8 @@ import (
 
 // Instance is a physical-pixel list quad. Color is straight sRGB; the shader
 // premultiplies it. Clip uses x/y/width/height, radii are TL/TR/BR/BL.
-// KindLayer.x = 6 samples set 1 binding 0 as a 2D image texture.
+// KindLayer.x = 6 samples set 1 binding 0 as a 2D image texture, and 7 as the
+// planes of a video.
 type Instance struct {
 	Bounds [4]float32
 	Color  [4]float32
@@ -35,7 +36,8 @@ type Instance struct {
 
 // Batch preserves the painter's order. Non-image runs use set 0 (atlas);
 // image draws bind Texture at set 1. Source is borrowed until cache resolution.
-// The image's interface value must be comparable and its pixels immutable.
+// The image's interface value must be comparable and its pixels immutable,
+// except those of a *image.Video of this module.
 // First indexes the shared instance buffer; Count is the instance count.
 type Batch struct {
 	First, Count uint32

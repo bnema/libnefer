@@ -18,7 +18,7 @@ Import `bnema.dev/libnefer/gui`, never the internal package.
 | `Text`, `TextInt`, `Heading` | Text | |
 | `TextWidth` | Measures a text, to shorten it yourself | width |
 | `Spans` | Text with colored parts | |
-| `Image`, `Icon`, `Separator`, `Spacer` | Picture, empty styled box, line, space | |
+| `Image`, `Icon`, `Separator`, `Spacer` | Picture or `Video`, empty styled box, line, space | |
 | `Row`, `Column`, `Box`, `Stack`, `Scroll` | Containers, see [layout](layout.md) | |
 | `Button` | Push button | `Activated` |
 | `Pressable` | Makes any content clickable and draggable | `PressEvent` |

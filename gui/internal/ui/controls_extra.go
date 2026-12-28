@@ -10,7 +10,8 @@ import (
 
 // Image borrows a decoded Go image. Treat its pixels as immutable while passed
 // to Image; pass a new image value to change pixels. Renderer cache identity
-// requires a comparable image.Image value (for example, *image.RGBA).
+// requires a comparable image.Image value (for example, *image.RGBA). A *Video is
+// the exception: it is the same value for all its frames.
 func (n Node) Image(img image.Image, options ...ContainerOption) {
 	child := n.child("image", "img", options)
 	if child.valid() && img != nil {

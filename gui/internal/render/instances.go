@@ -2,6 +2,7 @@ package render
 
 import (
 	"bnema.dev/libnefer/gui/internal/css"
+	vi "bnema.dev/libnefer/gui/internal/image"
 	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 )
 
@@ -155,6 +156,9 @@ func instanceOf(q *Quad) vkdevice.Instance {
 	switch q.Op {
 	case "image":
 		v.KindLayer[0] = 6
+		if _, ok := q.Image.(*vi.Video); ok {
+			v.KindLayer[0] = 7
+		}
 		v.UV = [4]float32{0, 0, 1, 1}
 	case "border":
 		v.KindLayer[0] = 2

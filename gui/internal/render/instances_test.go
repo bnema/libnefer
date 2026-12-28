@@ -2,6 +2,7 @@ package render
 
 import (
 	"bnema.dev/libnefer/gui/internal/css"
+	vi "bnema.dev/libnefer/gui/internal/image"
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/text"
 	"image"
@@ -26,6 +27,17 @@ func TestImageBatchOrder(t *testing.T) {
 	}
 	if instances[2].KindLayer[0] != 6 || instances[2].UV != [4]float32{0, 0, 1, 1} || instances[2].Color[3] != .5 {
 		t.Fatalf("image instance: %+v", instances[2])
+	}
+}
+
+func TestVideoInstance(t *testing.T) {
+	v, err := vi.NewVideo(2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instances, batches, _ := ListBatches(Frame{Quads: []Quad{{Op: "image", Image: v}}})
+	if len(batches) != 1 || batches[0].Source != image.Image(v) || instances[0].KindLayer[0] != 7 {
+		t.Fatalf("instances=%+v batches=%+v", instances, batches)
 	}
 }
 

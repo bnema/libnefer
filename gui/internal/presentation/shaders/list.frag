@@ -54,6 +54,21 @@ float textAlpha(float coverage, float text, float under, float weight) {
     return alpha + max(weight - 1.0, 0.0) * alpha * (1.0 - alpha);
 }
 
+// Color of a video at uv. The texture has the Y plane, and U and V side by side
+// under it, each half as wide and high. BT.709 with limited range.
+vec3 videoColor(vec2 uv) {
+    vec2 size = vec2(textureSize(imageTexture, 0));
+    vec2 luma = vec2(size.x, size.y / 1.5), chroma = luma * .5;
+    // Half a texel inside each plane: filtering must not reach the next one. The
+    // chroma of a block sits on its left pixels, as in MPEG-2 and all since.
+    vec2 at = clamp(uv * chroma + vec2(.25, 0.0), vec2(.5), chroma - .5) + vec2(0.0, luma.y);
+    float y = texture(imageTexture, clamp(uv * luma, vec2(.5), luma - .5) / size).r;
+    float cb = texture(imageTexture, at / size).r - 128.0 / 255.0;
+    float cr = texture(imageTexture, (at + vec2(chroma.x, 0.0)) / size).r - 128.0 / 255.0;
+    y = 1.164384 * (y - 16.0 / 255.0);
+    return clamp(vec3(y + 1.792741 * cr, y - .213249 * cb - .532909 * cr, y + 2.112402 * cb), 0.0, 1.0);
+}
+
 void main() {
     vec2 p = gl_FragCoord.xy;
     if (any(lessThan(p, fragClip.xy)) || any(greaterThanEqual(p, fragClip.xy + fragClip.zw))) discard;
@@ -70,6 +85,11 @@ void main() {
         vec4 texel = texture(imageTexture, fragAtlas.xy);
         float alpha = texel.a * fragColor.a * coverage;
         outColor = vec4(texel.rgb * alpha, alpha);
+        return;
+    }
+    if (fragKind > 6.5) {
+        float alpha = fragColor.a * coverage;
+        outColor = vec4(videoColor(fragAtlas.xy) * alpha, alpha);
         return;
     }
     vec4 color = fragColor;
