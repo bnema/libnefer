@@ -78,7 +78,7 @@ func TestVideoPlanes(t *testing.T) {
 }
 
 func TestVideoRefusals(t *testing.T) {
-	for _, size := range [][2]int{{0, 2}, {2, -2}, {3, 2}, {2, 3}, {1 << 40, 1 << 40}, {8192, 4096}} {
+	for _, size := range [][2]int{{0, 2}, {2, -2}, {3, 2}, {2, 3}, {1 << 40, 1 << 40}, {8192, 4096}, {8194, 2}, {2, 5462}} {
 		if _, err := NewVideo(size[0], size[1]); err == nil {
 			t.Errorf("%v accepted", size)
 		}

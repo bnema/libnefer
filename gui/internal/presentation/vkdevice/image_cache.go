@@ -193,6 +193,7 @@ func (c *imageCache) resolve(f *Frame, batches []Batch) ([]Batch, error) {
 		if err != nil {
 			return nil, err
 		}
+		size = (size + 3) &^ 3 // a copy of RGBA starts at a multiple of 4
 		t := c.textures[e]
 		if t == nil {
 			// Track the entry before creating GPU objects so abort can drop it.

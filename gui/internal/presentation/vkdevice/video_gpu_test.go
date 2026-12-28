@@ -125,16 +125,70 @@ func TestGPUVideoTwiceWithImage(t *testing.T) {
 		batches = append(batches, Batch{First: uint32(len(instances)), Count: 1, Source: v})
 		instances = append(instances, more...)
 	}
-	for range 2 {
-		img := c.draw(t, instances, nil, batches)
-		expect(t, img, 4, 4, green, 0)
-		expect(t, img, 9, 1, red, 2)
-		expect(t, img, 17, 1, red, 2)
-		setFrame(t, v, 63, 102, 240)
-	}
-	if n := len(c.frame.imageCopies); n > 1 {
+	img := c.draw(t, instances, nil, batches)
+	expect(t, img, 4, 4, green, 0)
+	expect(t, img, 9, 1, red, 2)
+	expect(t, img, 17, 1, red, 2)
+	setFrame(t, v, 235, 128, 128)
+	img = c.draw(t, instances, nil, batches)
+	if n := len(c.frame.imageCopies); n != 1 {
 		t.Errorf("%d copies of one frame", n)
 	}
+	expect(t, img, 4, 4, green, 0)
+	expect(t, img, 9, 1, white, 2)
+	expect(t, img, 17, 1, white, 2)
+}
+
+// The bytes of a video are not always a multiple of 4, which the copy of an image
+// after it needs.
+func TestGPUImageAfterVideo(t *testing.T) {
+	d := openGPU(t)
+	c := newCanvas(t, d, 16, 8, exportableModifiers(t, d)[0])
+	v := newVideo(t, 6, 6)
+	setFrame(t, v, 63, 102, 240)
+	instances, batches := showVideo(v, 0, 0, 6, 6)
+	more, _ := pictures([]image.Image{solid(3, 1, green)})
+	more[0].Bounds = [4]float32{8, 0, 8, 8}
+	img := c.draw(t, append(instances, more...), nil, append(batches, Batch{First: 1, Count: 1, Source: solid(3, 1, green)}))
+	expect(t, img, 1, 1, red, 2)
+	expect(t, img, 12, 4, green, 0)
+}
+
+// A video has the opacity and the rounded corners of its element.
+func TestGPUVideoOpacityAndCorners(t *testing.T) {
+	d := openGPU(t)
+	c := newCanvas(t, d, 16, 16, exportableModifiers(t, d)[0])
+	v := newVideo(t, 16, 16)
+	setFrame(t, v, 63, 102, 240)
+	instances, batches := showVideo(v, 0, 0, 16, 16)
+	instances[0].Color[3] = .5
+	instances[0].Radii = [4]float32{8, 0, 0, 0}
+	img := c.draw(t, instances, nil, batches)
+	expect(t, img, 0, 0, clear0, 0)
+	expect(t, img, 8, 8, color.NRGBA{128, 0, 0, 128}, 2)
+	expect(t, img, 15, 0, color.NRGBA{128, 0, 0, 128}, 2)
+}
+
+// The texture of a video that is no longer shown makes room for others, and
+// comes back with its last frame.
+func TestGPUVideoEviction(t *testing.T) {
+	d := openGPU(t)
+	c := newCanvas(t, d, 8, 9, exportableModifiers(t, d)[0])
+	v := newVideo(t, 8, 8)
+	setFrame(t, v, 63, 102, 240)
+	instances, batches := showVideo(v, 0, 0, 8, 8)
+	c.draw(t, instances, nil, batches)
+	others := make([]image.Image, maxImageTextures)
+	for i := range others {
+		others[i] = solid(1, 1, blue)
+	}
+	many, manyBatches := pictures(others)
+	expect(t, c.draw(t, many, nil, manyBatches), 7, 7, blue, 0)
+	if d.images.policy.entries[v] != nil {
+		t.Fatal("the video kept its texture")
+	}
+	setFrame(t, v, 173, 42, 26)
+	expect(t, c.draw(t, instances, nil, batches), 1, 1, green, 2)
 }
 
 // A refused frame keeps the texture of a video, and its picture comes with the

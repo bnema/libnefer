@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+
+	vi "bnema.dev/libnefer/gui/internal/image"
 )
 
 type nonComparableImage struct{ data []byte }
@@ -73,6 +75,27 @@ func TestImageCacheResolveDeviceLimit(t *testing.T) {
 	wide := &image.RGBA{Rect: image.Rect(0, 0, 5120, 2160)}
 	if _, err := c.resolve(&Frame{}, []Batch{{Source: wide}}); err == nil || !strings.Contains(err.Error(), "maximum 4096") {
 		t.Fatalf("expected frame validation against device limit: %v", err)
+	}
+}
+
+func TestVideoTexture(t *testing.T) {
+	v, err := vi.NewVideo(6, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h, n := textureSize(v); w != 6 || h != 6 || n != 36 {
+		t.Errorf("texture of %d by %d, %d bytes", w, h, n)
+	}
+	cp := imageCopy{entry: &imageEntry{key: v}, offset: 100, width: 6, height: 4}
+	regions, n := cp.regions()
+	if n != 3 {
+		t.Fatalf("%d planes", n)
+	}
+	for i, want := range [][5]int{{100, 0, 0, 6, 4}, {124, 0, 4, 3, 2}, {130, 3, 4, 3, 2}} {
+		r := regions[i]
+		if got := [5]int{int(r.BufferOffset), int(r.ImageOffset.X), int(r.ImageOffset.Y), int(r.ImageExtent.Width), int(r.ImageExtent.Height)}; got != want {
+			t.Errorf("plane %d = %v, want %v", i, got, want)
+		}
 	}
 }
 

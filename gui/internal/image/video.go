@@ -22,9 +22,13 @@ type Video struct {
 	version uint64 // of pix, from 1
 }
 
+// MaxTexture is the largest width and height of a texture. That of a video has
+// its U and V planes under the Y plane: it is half as high again.
+const MaxTexture = 8192
+
 // NewVideo returns a video of a size in pixels, which must be even.
 func NewVideo(width, height int) (*Video, error) {
-	if width <= 0 || height <= 0 || width > MaxPixels/height {
+	if width <= 0 || height <= 0 || width > MaxPixels/height || width > MaxTexture || height > MaxTexture*2/3 {
 		return nil, ErrSize
 	}
 	if width%2 != 0 || height%2 != 0 {
@@ -87,7 +91,7 @@ func (v *Video) At(x, y int) color.Color {
 	v.mu.Lock()
 	l, cb, cr := v.pix[y*v.width+x], v.pix[chroma], v.pix[chroma+luma/4]
 	v.mu.Unlock()
-	// The shader does the same.
+	// The shader has the same matrix, but interpolates the chroma.
 	c, d, e := 1.164384*(float64(l)-16), float64(cb)-128, float64(cr)-128
 	return color.NRGBA{R: clamp(c + 1.792741*e), G: clamp(c - .213249*d - .532909*e), B: clamp(c + 2.112402*d), A: 255}
 }

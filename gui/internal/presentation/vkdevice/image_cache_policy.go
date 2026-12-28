@@ -11,7 +11,7 @@ import (
 const maxImageTextures = 64
 const imageDescriptorSlots = maxImageTextures + 1 // one fallback plus the 64-texture budget
 const maxImageBytes = 64 << 20
-const maxImageDimension = 8192
+const maxImageDimension = vi.MaxTexture
 
 type imageEntry struct {
 	key              image.Image

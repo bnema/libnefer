@@ -130,8 +130,9 @@ type Size struct{ W, H float64 }
 // display commands; callers must supply stable, unique IDs if they need identity.
 // ImageSize is the decoded image's intrinsic size; image ownership remains with caller.
 // Image is borrowed through painting. Treat it as immutable while passed to Image:
-// pass a new image value to change pixels. Renderer cache identity requires a
-// comparable image.Image interface value (for example, *image.RGBA).
+// pass a new image value to change pixels. A *image.Video of this module is the
+// exception: it is the same value for all its frames. Renderer cache identity
+// requires a comparable image.Image interface value (for example, *image.RGBA).
 type Node struct {
 	ID               string
 	Kind             Kind
