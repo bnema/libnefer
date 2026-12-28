@@ -1,5 +1,3 @@
-//go:build linux
-
 package ui
 
 import (
@@ -15,7 +13,6 @@ import (
 	"bnema.dev/libnefer/gui/internal/edit"
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/presentation/session"
-	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 	"bnema.dev/libnefer/gui/internal/text"
 )
 
@@ -36,6 +33,12 @@ type (
 	Plane    = session.Plane
 	Timeline = session.Timeline
 	Retired  = session.Retired
+)
+
+// DrawList and AtlasUpload are the frame of a draw-list Renderer.
+type (
+	DrawList    = session.DrawList
+	AtlasUpload = session.AtlasUpload
 )
 
 // Cursor is the pointer shape the surface wants.
@@ -121,6 +124,9 @@ type Output struct {
 	Cursor            Cursor
 	InputRects        []Rect
 	InputRectsChanged bool
+	// List is the frame of a draw-list Renderer, which has no Buffer to
+	// present. Its slices are valid until the next Render.
+	List DrawList
 }
 
 // target is the GPU seam of Renderer. *session.Target implements it.
@@ -169,25 +175,6 @@ type asyncClipboard struct{ edit.AsyncClipboard }
 
 func (asyncClipboard) ReadText(int) ([]byte, error) {
 	return nil, errors.New("gui: synchronous clipboard read not supported")
-}
-
-// NewRenderer opens the GPU for cfg.MainDevice and loads fonts and styles. It
-// allocates no images.
-func NewRenderer(cfg RendererConfig) (*Renderer, error) {
-	formats := make([]vkdevice.Format, len(cfg.Formats))
-	for i, f := range cfg.Formats {
-		formats[i] = vkdevice.Format{FourCC: f.FourCC, Modifier: f.Modifier}
-	}
-	t, err := session.NewTarget(session.TargetConfig{MainDevice: cfg.MainDevice, Formats: formats, Transparent: cfg.Transparent})
-	if err != nil {
-		return nil, fmt.Errorf("gui: open renderer: %w", err)
-	}
-	r, err := newRenderer(cfg, t, text.SystemSource{})
-	if err != nil {
-		_ = t.Close()
-		return nil, err
-	}
-	return r, nil
 }
 
 func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer, error) {
@@ -744,7 +731,7 @@ func (r *Renderer) export(out *Output) {
 		Width: t.Width, Height: t.Height, FourCC: t.FourCC, Modifier: t.Modifier,
 		Planes: t.Planes, PlaneCount: t.PlaneCount, Acquire: t.Acquire, Release: t.Release,
 		NewTimelines: t.NewTimelines, AcquirePoint: t.AcquirePoint, ReleasePoint: t.ReleasePoint, ReleaseFD: t.ReleaseFD,
-		Damage: damage, Cursor: cursorOf(r.rt.cursor()), InputRects: rects[:0],
+		Damage: damage, Cursor: cursorOf(r.rt.cursor()), InputRects: rects[:0], List: t.List,
 	}
 	rt := r.rt
 	if !rt.inputStaged {

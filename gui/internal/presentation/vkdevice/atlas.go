@@ -11,10 +11,6 @@ import (
 	"bnema.dev/purego-vulkan/vulkan"
 )
 
-// AtlasSize and AtlasPages are shared with the CPU preparer at the session boundary.
-const AtlasSize = 1024
-const AtlasPages = 4
-
 type glyphAtlas struct {
 	device      *Device
 	Image       vulkan.Image

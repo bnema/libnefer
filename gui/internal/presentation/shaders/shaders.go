@@ -6,9 +6,16 @@ import _ "embed"
 
 //go:generate glslc -O -fshader-stage=vertex -o list.vert.spv list.vert
 //go:generate glslc -O -fshader-stage=fragment -o list.frag.spv list.frag
+//go:generate glslc -O -fshader-stage=fragment -DOVERLAY -o overlay.frag.spv list.frag
 
 //go:embed list.vert.spv
 var ListVertex []byte
 
 //go:embed list.frag.spv
 var ListFragment []byte
+
+// OverlayFragment is ListFragment without images, for an sRGB target which
+// blends in linear light.
+//
+//go:embed overlay.frag.spv
+var OverlayFragment []byte

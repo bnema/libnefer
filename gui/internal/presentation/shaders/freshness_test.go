@@ -12,7 +12,7 @@ func TestEmbeddedSPIRV(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		data []byte
-	}{{"list vertex", ListVertex}, {"list fragment", ListFragment}} {
+	}{{"list vertex", ListVertex}, {"list fragment", ListFragment}, {"overlay fragment", OverlayFragment}} {
 		if len(tc.data) < 20 || !bytes.Equal(tc.data[:4], []byte{3, 2, 35, 7}) || len(tc.data)%4 != 0 {
 			t.Fatalf("%s: not SPIR-V", tc.name)
 		}
@@ -26,10 +26,15 @@ func TestShaderFreshness(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		file, stage string
+		defines     []string
 		embedded    []byte
-	}{{"list.vert", "vertex", ListVertex}, {"list.frag", "fragment", ListFragment}} {
+	}{
+		{"list.vert", "vertex", nil, ListVertex},
+		{"list.frag", "fragment", nil, ListFragment},
+		{"list.frag", "fragment", []string{"-DOVERLAY"}, OverlayFragment},
+	} {
 		out := filepath.Join(t.TempDir(), "shader.spv")
-		cmd := exec.Command(bin, "-O", "-fshader-stage="+tc.stage, "-o", out, tc.file)
+		cmd := exec.Command(bin, append(tc.defines, "-O", "-fshader-stage="+tc.stage, "-o", out, tc.file)...)
 		if log, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("compile %s: %v: %s", tc.file, err, log)
 		}

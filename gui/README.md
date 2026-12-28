@@ -103,6 +103,8 @@ func run(ctx context.Context) error {
 | `gui/host` | Show a view on a [`wayland`](../wayland/README.md) window, layer or lock surface |
 | `gui/guitest` | Test views without a GPU or compositor |
 
+A game or another program with its own Vulkan device draws the frames itself, on Windows too: see `NewDrawRenderer`.
+
 Full reference: `go doc -all bnema.dev/libnefer/gui`.
 
 ## Pitfalls

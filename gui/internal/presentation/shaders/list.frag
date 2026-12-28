@@ -14,7 +14,10 @@ layout(location = 11) flat in vec4 fragShape;
 layout(location = 12) flat in vec4 fragShadow;
 // Set 0 holds the glyph atlas; set 1 holds the current image batch.
 layout(set = 0, binding = 0) uniform sampler2DArray atlas;
+// The overlay variant has no images.
+#ifndef OVERLAY
 layout(set = 1, binding = 0) uniform sampler2D imageTexture;
+#endif
 layout(location = 0) out vec4 outColor;
 // Signed distance to a rounded rectangle with corner order TL/TR/BR/BL.
 float roundedDistance(vec2 p, vec4 box, vec4 radii) {
@@ -54,6 +57,7 @@ float textAlpha(float coverage, float text, float under, float weight) {
     return alpha + max(weight - 1.0, 0.0) * alpha * (1.0 - alpha);
 }
 
+#ifndef OVERLAY
 // Color of a video at uv. The texture has the Y plane, and U and V side by side
 // under it, each half as wide and high. BT.709 with limited range.
 vec3 videoColor(vec2 uv) {
@@ -68,7 +72,11 @@ vec3 videoColor(vec2 uv) {
     y = 1.164384 * (y - 16.0 / 255.0);
     return clamp(vec3(y + 1.792741 * cr, y - .213249 * cb - .532909 * cr, y + 2.112402 * cb), 0.0, 1.0);
 }
+#endif
 
+#ifdef OVERLAY
+#define main listMain
+#endif
 void main() {
     vec2 p = gl_FragCoord.xy;
     if (any(lessThan(p, fragClip.xy)) || any(greaterThanEqual(p, fragClip.xy + fragClip.zw))) discard;
@@ -79,6 +87,7 @@ void main() {
         return;
     }
     float coverage = cover(roundedDistance(p, fragBounds, fragRadii));
+#ifndef OVERLAY
     if (fragKind > 5.5 && fragKind < 6.5) {
         // Uploaded texels are straight sRGB RGBA. Match other list colors:
         // premultiply after sampling and applying element opacity.
@@ -92,6 +101,7 @@ void main() {
         outColor = vec4(videoColor(fragAtlas.xy) * alpha, alpha);
         return;
     }
+#endif
     vec4 color = fragColor;
     if (fragKind > 1.5 && fragKind < 3.5) {
         vec4 inner = fragBounds;
@@ -146,3 +156,16 @@ void main() {
     }
     outColor = vec4(color.rgb * color.a * coverage, color.a * coverage);
 }
+
+#ifdef OVERLAY
+#undef main
+// The colors of CSS are sRGB: an sRGB target wants them linear.
+float toLinear(float v) { return v <= .04045 ? v / 12.92 : pow((v + .055) / 1.055, 2.4); }
+
+void main() {
+    listMain();
+    if (outColor.a <= 0.0) return;
+    vec3 c = outColor.rgb / outColor.a;
+    outColor.rgb = vec3(toLinear(c.r), toLinear(c.g), toLinear(c.b)) * outColor.a;
+}
+#endif
