@@ -90,6 +90,8 @@ func run(ctx context.Context) error {
 
 ## Requirements
 
+For `NewRenderer` and `host`, on Linux:
+
 - Go 1.27, `libvulkan.so.1` and TrueType or OpenType fonts.
 - A GPU that exports DMA-BUF and supports DRM syncobj timelines, on Linux 6.6 or later.
 - A compositor with linux-dmabuf and linux-drm-syncobj. Fractional scaling also needs viewporter.

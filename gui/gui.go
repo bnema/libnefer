@@ -1,8 +1,9 @@
 // Package gui is a pure-Go immediate-mode GUI renderer styled with a
-// bounded CSS dialect (see docs/css.md). It draws with Vulkan into DMA-BUF
-// buffers and imports no Wayland library: the application owns the Wayland
-// client (for example with bnema.dev/libnefer/wayland) and feeds events to a
-// Renderer.
+// bounded CSS dialect (see docs/css.md). A Renderer of NewRenderer draws with
+// Vulkan into DMA-BUF buffers and imports no Wayland library: the application
+// owns the Wayland client (for example with bnema.dev/libnefer/wayland) and
+// feeds events to it. One of NewDrawRenderer draws nothing and hands the frame
+// to a program with its own Vulkan device.
 //
 // A view function builds each frame from a Frame; Frame and its Node handles
 // are valid only during that call. Key identifies a child among its siblings
@@ -12,9 +13,9 @@
 // The frame tree, controls, editors and input routing are implemented in
 // internal/ui; this package is the public facade and re-exports those types.
 //
-// Builds support CGO_ENABLED=0. At runtime gui requires libvulkan.so.1 and
-// a GPU with DMA-BUF export and DRM syncobj timelines. See README.md and
-// docs/troubleshooting.md.
+// Builds support CGO_ENABLED=0 on 64-bit processors. At runtime NewRenderer,
+// on Linux only, requires libvulkan.so.1 and a GPU with DMA-BUF export and DRM
+// syncobj timelines. See README.md and docs/troubleshooting.md.
 package gui
 
 import "bnema.dev/libnefer/gui/internal/ui"

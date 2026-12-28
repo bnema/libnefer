@@ -82,7 +82,13 @@ void main() {
     if (any(lessThan(p, fragClip.xy)) || any(greaterThanEqual(p, fragClip.xy + fragClip.zw))) discard;
     if (fragKind > .5 && fragKind < 1.5) {
         float coverage = texture(atlas, fragAtlas).r;
+#ifdef OVERLAY
+        // An sRGB target blends in linear light: only the thickening is left.
+        float thicker = max(fragSideTop.z - 1.0, 0.0);
+        coverage += thicker * coverage * (1.0 - coverage);
+#else
         if (fragSideTop.z > 0.0) coverage = textAlpha(coverage, fragSideTop.x, fragSideTop.y, fragSideTop.z);
+#endif
         outColor = vec4(fragColor.rgb * fragColor.a * coverage, fragColor.a * coverage);
         return;
     }

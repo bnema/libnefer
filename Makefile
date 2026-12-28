@@ -35,6 +35,7 @@ vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
 	$(if $(ROOT),go vet -tags e2e ./...)
 	$(if $(GUI),cd gui && go vet -tags gui_debug ./...)
+	$(if $(GUI),cd gui && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet .)
 
 # mux also supports macOS and arm64, which CI has no runner for.
 cross:

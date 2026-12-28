@@ -41,14 +41,17 @@ func (t *listTarget) Draw(display []layout.Command, scale float64, out *session.
 	}
 	t.quads = frame.Quads
 	instances, batches, stats := t.list.List(frame)
+	defer t.list.Release() // of the images of a refused frame
 	if len(stats.Skipped) != 0 {
 		return false, errors.New("gui: draw list: unsupported drawing operation")
 	}
 	for _, b := range batches {
 		if b.Source != nil {
+			clear(t.quads)
 			return false, errors.New("gui: draw list: images are not supported")
 		}
 	}
+	clear(t.uploads) // the pixels of the last frame
 	t.uploads = t.uploads[:0]
 	for _, u := range frame.Uploads {
 		t.uploads = append(t.uploads, session.AtlasUpload{
@@ -58,7 +61,7 @@ func (t *listTarget) Draw(display []layout.Command, scale float64, out *session.
 	// The application takes the uploads with the frame.
 	t.preparer.Submitted(frame.Uploads)
 	*out = session.Output{
-		Buffer: 1, Width: t.w, Height: t.h, ReleaseFD: -1,
+		Width: t.w, Height: t.h, ReleaseFD: -1, // no buffer to present
 		Acquire: session.Timeline{FD: -1}, Release: session.Timeline{FD: -1},
 		List: session.DrawList{Count: len(instances), Uploads: t.uploads},
 	}
