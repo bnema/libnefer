@@ -3,10 +3,10 @@ module bnema.dev/libnefer/mux
 go 1.27
 
 require (
-	bnema.dev/libnefer/vt v0.14.0
-	github.com/quic-go/quic-go v0.66.0
+	bnema.dev/libnefer/vt v0.15.1
+	github.com/quic-go/quic-go v0.67.0
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
