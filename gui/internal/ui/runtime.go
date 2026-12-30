@@ -79,7 +79,11 @@ type runtime struct {
 	dialogKeys           []string                // cached "#index" keys of unkeyed dialogs
 	// deadline is the earliest wakeAt of the last committed frame; zero when
 	// none. Build runs without input once it has passed.
-	deadline              time.Time
+	deadline time.Time
+	// viewDeadline is deadline without the animations that need no view.
+	viewDeadline          time.Time
+	motion                movers
+	motionIndex           resultIndex
 	keys, keyBuf          []KeyPress             // unconsumed keys pending, and the storage the frame reports
 	frameScroll           map[string]layout.Size // the frame's copy of state.scroll
 	clipboard             edit.Clipboard
@@ -161,7 +165,7 @@ func (r *runtime) Redraw() {
 func (r *runtime) failLayout(err error) {
 	r.layoutErr = err
 	r.redraw = true
-	r.deadline = time.Time{}
+	r.deadline, r.viewDeadline = time.Time{}, time.Time{}
 }
 
 // Target is a test-only committed-child-path helper; platform input uses route and Hit.
@@ -198,11 +202,18 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	case <-r.wake:
 	default:
 	}
-	if len(r.pending) == 0 && len(r.held) == 0 && !r.redraw && r.generation != 0 && (r.deadline.IsZero() || time.Now().Before(r.deadline)) {
-		r.mu.Unlock()
-		return false
-	}
 	now := time.Now()
+	if len(r.pending) == 0 && len(r.held) == 0 && !r.redraw && r.generation != 0 && (r.viewDeadline.IsZero() || now.Before(r.viewDeadline)) {
+		if !r.motion.active {
+			r.mu.Unlock()
+			return false
+		}
+		if r.stepMotion(now) {
+			r.mu.Unlock()
+			return true
+		}
+	}
+	r.motion.tick(now)
 	scrolling := r.stepScrolls(now)
 	events := r.pending
 	r.pending = nil
@@ -340,6 +351,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 		r.paintEditors(f.root, &out)
 		r.paintIndicators(f.root, &out)
+		r.animate(f, &out)
 		opts.Arena.Keep(out.Display) // recycle the list grown by the decorations
 		r.output, r.outputArena = out, nextLayout
 		r.outputSize, r.outputScale = layout.Size{W: opts.Width, H: opts.Height}, scale
@@ -364,7 +376,13 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if scrolling {
 		f.wake = f.now // frame-paced: the loop waits for the frame callback
 	}
-	r.deadline = f.wake
+	if r.motion.view = f.animating; f.animating {
+		f.wake = f.now
+	}
+	r.deadline, r.viewDeadline = f.wake, f.wake
+	if r.motion.active {
+		r.deadline = f.now
+	}
 	for key, w := range r.widgets {
 		if w.seen != gen {
 			if w.restoreSet {
@@ -522,7 +540,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	r.applyScrollJumps(f.scrollReqs)
 	if len(r.blockReveals) > 0 && r.output.Tree != nil && f.root != nil && r.revealBlocks(f.virtuals) {
-		r.deadline = f.now // the next frame shows, or measures, what moved
+		r.deadline, r.viewDeadline = f.now, f.now // the next frame shows, or measures, what moved
 	}
 	r.state.sampleResizeBaseline = false
 	if d := &r.state.barDrag; d.reanchor {

@@ -1,0 +1,492 @@
+package ui
+
+import (
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/motion"
+	"github.com/stretchr/testify/require"
+)
+
+const long = 100 * time.Millisecond
+
+var even = motion.Tween(long, motion.Linear)
+
+// stage builds a view that tests change, on a clock that they advance.
+type stage struct {
+	t     *testing.T
+	r     *runtime
+	view  func(root Node)
+	built int
+}
+
+func onStage(t *testing.T, css string, test func(s *stage)) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &stage{t: t, r: layerRuntime(css)}
+		s.r.width, s.r.height = 400, 300
+		test(s)
+	})
+}
+
+// show changes the view and draws a frame.
+func (s *stage) show(view func(root Node)) {
+	s.t.Helper()
+	s.view = view
+	s.r.Redraw()
+	require.True(s.t, s.frame())
+}
+
+func (s *stage) frame() bool {
+	return s.r.Build(func(f *Frame) {
+		s.built++
+		s.view(f.Root().Stack(Key("stack")))
+	})
+}
+
+// after draws a frame a moment later, and reports whether there was one to draw.
+func (s *stage) after(d time.Duration) bool {
+	time.Sleep(d)
+	return s.frame()
+}
+
+// rest waits until nothing moves.
+func (s *stage) rest() {
+	s.t.Helper()
+	for range 500 {
+		if !s.after(16 * time.Millisecond) {
+			return
+		}
+	}
+	s.t.Fatal("it never stops")
+}
+
+// groups are the looks in the display list that are not the natural one.
+func (s *stage) groups() (all []layout.Group) {
+	s.t.Helper()
+	depth := 0
+	for _, c := range s.r.output.Display {
+		switch c.Op {
+		case "group-push":
+			depth++
+			if c.Group.Look != motion.Still {
+				all = append(all, *c.Group)
+			}
+		case "group-pop":
+			depth--
+		}
+		require.GreaterOrEqual(s.t, depth, 0)
+	}
+	require.Zero(s.t, depth, "groups are balanced")
+	return all
+}
+
+func (s *stage) only() layout.Group {
+	s.t.Helper()
+	all := s.groups()
+	require.Len(s.t, all, 1)
+	return all[0]
+}
+
+func nothing(Node) {}
+
+func fadeBox(key string, x float64) func(Node) {
+	return func(root Node) {
+		root.Box(Key(key), Class("a"), Transition(motion.Both(motion.Fade(), even))).Rect(x, 0, 50, 20)
+	}
+}
+
+const painted = `.a{background:red} .b{background:blue}`
+
+func TestTransitionInAndOut(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(nothing)
+		s.show(fadeBox("a", 0))
+		require.Zero(t, s.only().Look.Opacity)
+		require.True(t, s.after(25*time.Millisecond))
+		require.InDelta(t, 0.25, s.only().Look.Opacity, 1e-6)
+		s.rest()
+		require.Empty(t, s.groups(), "at rest it costs nothing")
+
+		s.show(nothing)
+		require.True(t, s.after(25*time.Millisecond))
+		g := s.only()
+		require.InDelta(t, 0.75, g.Look.Opacity, 1e-6)
+		require.Equal(t, layout.Rect{W: 50, H: 20}, g.Box)
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+		require.Empty(t, s.r.motion.all)
+		require.False(t, slices.ContainsFunc(s.r.output.Display, func(c layout.Command) bool { return c.Op == "rect" }))
+	})
+}
+
+// What is gone takes no input.
+func TestGoneTakesNoInput(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(fadeBox("a", 0))
+		at := layout.Hit(s.r.output.Tree, 10, 10)
+		s.show(nothing)
+		require.Len(t, s.r.motion.ghosts, 1)
+		require.NotEqual(t, at, layout.Hit(s.r.output.Tree, 10, 10))
+	})
+}
+
+func TestNothingPlaysInTheFirstFrame(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(fadeBox("a", 0))
+		require.Empty(t, s.groups())
+		require.False(t, s.after(time.Second), "and nothing is drawn at rest")
+	})
+}
+
+// The frames of an animation do not call the view, except the one that forgets what
+// is gone.
+func TestAnimationWithoutView(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(nothing)
+		s.show(fadeBox("a", 0))
+		built := s.built
+		frames := 0
+		for s.after(10 * time.Millisecond) {
+			frames++
+		}
+		require.Equal(t, built, s.built)
+		require.InDelta(t, 10, frames, 1)
+		s.show(nothing)
+		built = s.built
+		s.rest()
+		require.Equal(t, built+1, s.built)
+	})
+}
+
+func TestTurnsAroundOnTheWay(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(fadeBox("a", 0))
+		s.show(nothing)
+		s.after(40 * time.Millisecond)
+		gone := s.only().Look.Opacity
+		require.InDelta(t, 0.6, gone, 1e-6)
+		s.show(fadeBox("a", 0))
+		require.InDelta(t, gone, s.only().Look.Opacity, 1e-6, "no jump")
+		require.Empty(t, s.r.motion.ghosts)
+		s.rest()
+		require.Empty(t, s.groups())
+		s.show(nothing)
+		s.after(10 * time.Millisecond)
+		s.show(fadeBox("a", 0))
+		s.after(10 * time.Millisecond)
+		s.show(nothing)
+		s.after(10 * time.Millisecond)
+		require.Len(t, s.groups(), 1)
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+// The exit may have another effect than the entrance that it interrupts.
+func TestOtherEffectStartsAtTheSameLook(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		way := motion.Transition{In: motion.Phase{Effect: motion.Fly(100, 0), Timing: even}, Out: motion.Phase{Effect: motion.Combine(motion.Fade(), motion.Scale(0.5)), Timing: even}}
+		s.show(nothing)
+		s.show(func(root Node) {
+			root.Box(Key("a"), Class("a"), Transition(way)).Rect(0, 0, 50, 20)
+		})
+		s.after(50 * time.Millisecond)
+		before := s.only().Look
+		require.InDelta(t, 50, before.X, 1e-6)
+		s.show(nothing)
+		after := s.only().Look
+		require.InDelta(t, before.X, after.X, 1e-6)
+		require.InDelta(t, before.ScaleX, after.ScaleX, 1e-6)
+		require.InDelta(t, before.Opacity, after.Opacity, 1e-6)
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+func TestTransitionIsLocal(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		inside := func(root Node) { fadeBox("a", 0)(root.Stack(Key("holder"))) }
+		s.show(nothing)
+		s.show(inside)
+		require.Empty(t, s.groups(), "it came with its parent")
+		s.show(nothing)
+		require.Empty(t, s.r.motion.ghosts, "and went with it")
+	})
+}
+
+func TestGlide(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		at := func(x, y float64) func(Node) {
+			return func(root Node) { root.Box(Key("a"), Class("a"), Glide(even)).Rect(x, y, 50, 20) }
+		}
+		s.show(at(0, 0))
+		s.show(at(100, 40))
+		require.Equal(t, layout.Rect{X: 100, Y: 40, W: 50, H: 20}, s.only().Box, "the layout is there at once")
+		require.InDelta(t, -100, s.only().Look.X, 1e-6)
+		s.after(50 * time.Millisecond)
+		require.InDelta(t, -50, s.only().Look.X, 1e-6)
+		require.InDelta(t, -20, s.only().Look.Y, 1e-6)
+		s.show(at(0, 0)) // back, from where it is
+		require.InDelta(t, 50, s.only().Look.X, 1e-6)
+		s.rest()
+		require.Empty(t, s.groups())
+	})
+}
+
+func TestMorph(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		at := func(x, w float64) func(Node) {
+			return func(root Node) { root.Box(Key("a"), Class("a"), Morph(even)).Rect(x, 0, w, 20) }
+		}
+		s.show(at(0, 50))
+		s.show(at(100, 200))
+		l := s.only().Look
+		require.InDelta(t, 0.25, l.ScaleX, 1e-6)
+		require.InDelta(t, -100, l.X, 1e-6)
+		require.Zero(t, l.OriginX)
+		s.rest()
+		require.Empty(t, s.groups())
+	})
+}
+
+// Neither a scroll nor a move of the parent is a move of the element, and a window
+// that is resized is followed at once.
+func TestGlideOnlyInTheParent(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		in := func(x float64) func(Node) {
+			return func(root Node) {
+				root.Stack(Key("holder")).Rect(x, 0, 200, 200).Box(Key("a"), Class("a"), Glide(even)).Rect(10, 0, 50, 20)
+			}
+		}
+		s.show(in(0))
+		s.show(in(100))
+		require.Empty(t, s.groups())
+		wide := func(root Node) { root.Box(Key("a"), Class("a"), Glide(even)).Rect(root.frame.width-50, 0, 50, 20) }
+		s.show(wide)
+		s.r.route(platformInput{Kind: "resize", Width: 300, Height: 300, Scale: 1})
+		s.show(wide)
+		require.Empty(t, s.groups())
+	})
+}
+
+func shared(key string, x, w float64) func(Node) {
+	return func(root Node) {
+		root.Box(Key(key), Class(key), Shared("one", even)).Rect(x, 0, w, 20)
+	}
+}
+
+func TestShared(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(shared("a", 0, 50))
+		s.show(shared("b", 100, 100))
+		all := s.groups()
+		require.Len(t, all, 1, "the old picture is where it was")
+		require.Equal(t, 100.0, all[0].Box.X)
+		require.InDelta(t, -100, all[0].Look.X, 1e-6)
+		require.InDelta(t, 0.5, all[0].Look.ScaleX, 1e-6)
+		require.Zero(t, all[0].Look.Opacity)
+		s.after(50 * time.Millisecond)
+		all = s.groups()
+		require.Len(t, all, 2)
+		require.Zero(t, all[0].Box.X, "the old one is under the new one")
+		require.InDelta(t, 50, all[0].Look.X, 1e-6)
+		require.InDelta(t, 1.5, all[0].Look.ScaleX, 1e-6, "and takes the same shape")
+		require.InDelta(t, 1, all[0].Look.Opacity, 1e-6)
+		require.InDelta(t, 0.5, all[1].Look.Opacity, 1e-6)
+
+		s.show(shared("a", 0, 50)) // back on the way
+		all = s.groups()
+		require.Len(t, all, 2)
+		require.InDelta(t, 50, all[1].Look.X, 1e-6)
+		require.InDelta(t, 0.5, all[1].Look.Opacity, 1e-6)
+		s.rest()
+		require.Empty(t, s.groups())
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+func TestSharedChain(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(shared("a", 0, 50))
+		for i, key := range []string{"b", "c", "d", "a", "b"} {
+			s.show(shared(key, float64(50*i), 50))
+			s.after(10 * time.Millisecond)
+			require.LessOrEqual(t, len(s.r.motion.ghosts), 1)
+		}
+		s.rest()
+		require.Empty(t, s.groups())
+	})
+}
+
+// A picture that is gone stays between its neighbors.
+func TestGoneKeepsItsPlaceInTheOrder(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		view := func(middle bool) func(Node) {
+			return func(root Node) {
+				root.Box(Key("under"), Class("b")).Rect(0, 0, 50, 20)
+				if middle {
+					fadeBox("a", 0)(root)
+				}
+				root.Box(Key("over"), Class("b")).Rect(0, 0, 50, 20)
+			}
+		}
+		s.show(view(true))
+		s.show(view(false))
+		s.after(10 * time.Millisecond)
+		var order []string
+		for _, c := range s.r.output.Display {
+			if c.Op == "rect" {
+				if c.Color.R > 0 {
+					order = append(order, "gone")
+				} else {
+					order = append(order, "there")
+				}
+			}
+		}
+		require.Equal(t, []string{"there", "gone", "there"}, order)
+	})
+}
+
+// What is gone keeps its picture, even of a grid that the application changes.
+func TestGoneKeepsItsPicture(t *testing.T) {
+	r := newRendererForMotion(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := &stage{t: t, r: r}
+		grid := &CellGrid{Cols: 1, Rows: 1, Cells: []Cell{{Rune: 'x'}}}
+		s.show(func(root Node) {
+			box := root.Column(Key("a"), Class("a"), Transition(motion.Both(motion.Fade(), even)))
+			box.Rect(0, 0, 50, 50)
+			box.Text("hello")
+			box.Cells(grid, Inline("height:20px"))
+		})
+		s.show(nothing)
+		grid.Cells[0].Rune = 'y'
+		s.show(func(root Node) { root.Text("another text, longer than the one before") })
+		found := 0
+		for _, c := range s.r.output.Display {
+			if c.Cells != nil {
+				require.Equal(t, 'x', c.Cells.Grid.Cells[0].Rune)
+				found++
+			}
+			if c.Text == "hello" {
+				require.Len(t, c.Runs[0].Glyphs, 5)
+				found++
+			}
+		}
+		require.Equal(t, 2, found)
+	})
+}
+
+func newRendererForMotion(t *testing.T) *runtime {
+	r, _ := newTestRenderer(t)
+	r.rt.width, r.rt.height = 400, 300
+	return r.rt
+}
+
+func TestLook(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		l := motion.Still
+		l.Opacity, l.Blur = 0.5, 4
+		s.show(func(root Node) { root.Box(Key("a"), Class("a"), Look(l)).Rect(0, 0, 50, 20) })
+		require.Equal(t, l, s.only().Look)
+		require.False(t, s.after(time.Second))
+	})
+}
+
+func TestAnimate(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		var v motion.Value
+		target, seen := 0.0, 0.0
+		view := func(root Node) { seen = root.frame.Animate(&v, target, even) }
+		s.show(view)
+		require.False(t, s.after(time.Second))
+		target = 100
+		s.show(view)
+		require.Zero(t, seen)
+		require.True(t, s.after(30*time.Millisecond))
+		require.InDelta(t, 30, seen, 1e-6)
+		s.rest()
+		require.Equal(t, 100.0, seen)
+	})
+}
+
+func TestSlowAndOff(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.r.motion.config.Slow = 10
+		s.show(nothing)
+		s.show(fadeBox("a", 0))
+		s.after(50 * time.Millisecond)
+		require.InDelta(t, 0.05, s.only().Look.Opacity, 1e-6)
+		s.r.motion.config = Motion{Off: true}
+		s.show(fadeBox("a", 0))
+		require.Empty(t, s.groups(), "what moves ends")
+		require.False(t, s.after(time.Second))
+		s.show(nothing)
+		require.Empty(t, s.r.motion.ghosts)
+		require.False(t, s.after(time.Second))
+	})
+}
+
+// A frame that comes late does not skip the movement.
+func TestSlowFrame(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(nothing)
+		s.show(fadeBox("a", 0))
+		s.after(5 * time.Second)
+		require.InDelta(t, 0.5, s.only().Look.Opacity, 1e-6)
+	})
+}
+
+func TestMenusAndDialogs(t *testing.T) {
+	onStage(t, `backdrop,dialog,tooltip{background:red}`, func(s *stage) {
+		way := motion.Both(motion.Scale(0.9), even)
+		s.r.motion.config = Motion{Dialog: way, Menu: way, Tooltip: way}
+		open := false
+		view := func(root Node) {
+			if d, ok := root.frame.Dialog(&open); ok {
+				d.Button("Close")
+			}
+		}
+		s.show(view)
+		open = true
+		s.show(view)
+		all := s.groups()
+		require.Len(t, all, 2)
+		require.Zero(t, all[0].Look.Opacity, "the backdrop fades")
+		require.InDelta(t, 0.9, all[1].Look.ScaleX, 1e-6)
+		s.rest()
+		require.Empty(t, s.groups())
+		open = false
+		s.show(view)
+		s.after(50 * time.Millisecond)
+		all = s.groups()
+		require.Len(t, all, 2)
+		require.InDelta(t, 0.5, all[0].Look.Opacity, 1e-6)
+		require.InDelta(t, 0.95, all[1].Look.ScaleX, 1e-6)
+		open = true
+		s.show(view)
+		all = s.groups()
+		require.InDelta(t, 0.5, all[0].Look.Opacity, 1e-6)
+		require.InDelta(t, 0.95, all[1].Look.ScaleX, 1e-6, "both turn around")
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+func TestStepsDoNotAllocate(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(nothing)
+		s.r.motion.config.Slow = 1000
+		s.show(fadeBox("a", 0))
+		n := testing.AllocsPerRun(50, func() {
+			time.Sleep(time.Millisecond)
+			if !s.frame() {
+				t.Fatal("no frame")
+			}
+		})
+		require.LessOrEqual(t, n, 2.0) // of the test itself
+	})
+}

@@ -175,6 +175,9 @@ func (r *runtime) indexPaint(root *element, out *layout.Output) {
 			}
 			continue
 		}
+		if c.ID == "" && c.Op == "group-pop" {
+			continue
+		}
 		sp, ok := r.paintIndex[c.ID]
 		if !ok {
 			sp = paintSpan{first: i, end: -1, push: -1, pop: -1}
@@ -190,8 +193,12 @@ func (r *runtime) indexPaint(root *element, out *layout.Output) {
 			}
 		case "clip-pop":
 			sp.pop = i
+		case "group-pop": // after all of its own commands
+			if sp.pop < 0 {
+				sp.pop = i
+			}
 		}
-		if sp.push < 0 {
+		if sp.push < 0 && c.Op != "group-pop" {
 			sp.end = i + 1
 		}
 		r.paintIndex[c.ID] = sp
@@ -244,6 +251,11 @@ func (r *runtime) paintSlot(e *element, end int) int {
 		}
 		return sp.end
 	}
+	return r.slotAfter(e, end)
+}
+
+// slotAfter returns the display index of what comes after e in its parent.
+func (r *runtime) slotAfter(e *element, end int) int {
 	for a := e; a.parent != nil; a = a.parent {
 		p := a.parent
 		after := false
@@ -426,6 +438,9 @@ func insertOwnCommands(out *layout.Output, id string, commands []layout.Command)
 		}
 		if out.Display[i].Op == "clip-push" {
 			at = i
+			break
+		}
+		if out.Display[i].Op == "group-pop" {
 			break
 		}
 		at = i + 1

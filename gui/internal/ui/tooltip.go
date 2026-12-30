@@ -72,6 +72,7 @@ func (f *Frame) buildTooltip() {
 	layer, _ := f.internalLayer(layerTooltip, "tooltip", e)
 	tip := layer.child("tooltip", "tooltip", nil)
 	tip.Anchor(Node{f, e, f.generation}, SideBelow, 6)
+	f.animated(tip, f.owner.motion.config.Tooltip)
 	tip.Text(e.tooltip)
 }
 

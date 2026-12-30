@@ -66,6 +66,7 @@ type Frame struct {
 	wake          time.Time       // earliest wakeAt request; zero when none
 	width, height float64
 	scale         float64 // device pixels per layout pixel
+	animating     bool    // a value of Animate moves
 }
 
 // Node is an ephemeral handle into the current frame. Do not retain it between frames.
@@ -139,6 +140,8 @@ type element struct {
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64
 	hasFixedW, hasFixedH bool
+	motion               *motionSpec // of the options, when moves is set; reused
+	moves                bool
 	ln                   layout.Node // reused by layoutTree; never read after layout.Layout returns
 }
 

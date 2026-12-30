@@ -64,6 +64,8 @@ type RendererConfig struct {
 	// Text is the look of all text outside cell grids. Its Backdrop stands for
 	// the whole window.
 	Text TextLook
+	// Motion is how things are animated.
+	Motion Motion
 
 	// Intercept sees eligible events once, in order, on the owner goroutine
 	// without the runtime lock. Held events reach it on replay after a commit;
@@ -204,6 +206,7 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 	}
 	r := &Renderer{rt: rt, target: t, scale: 1, intercept: cfg.Intercept}
 	r.SetTextLook(cfg.Text)
+	rt.motion.config = cfg.Motion
 	rt.axisTime = r.eventTime
 	if cfg.Intercept != nil {
 		rt.interceptInput = r.interceptEvent
@@ -282,6 +285,18 @@ func (r *Renderer) SetTextLook(look TextLook) {
 	}
 	r.look = look
 	r.target.SetTextLook(look)
+	r.rt.Redraw()
+}
+
+// SetMotion replaces RendererConfig.Motion. Off also ends what is moving. A closed
+// Renderer ignores the call.
+func (r *Renderer) SetMotion(m Motion) {
+	if r.closed {
+		return
+	}
+	r.rt.mu.Lock()
+	r.rt.motion.config = m
+	r.rt.mu.Unlock()
 	r.rt.Redraw()
 }
 

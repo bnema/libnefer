@@ -375,6 +375,46 @@ func (_c *mockrenderer_Resize_Call) RunAndReturn(run func(width int, height int,
 	return _c
 }
 
+// SetMotion provides a mock function for the type mockrenderer
+func (_mock *mockrenderer) SetMotion(m gui.Motion) {
+	_mock.Called(m)
+	return
+}
+
+// mockrenderer_SetMotion_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetMotion'
+type mockrenderer_SetMotion_Call struct {
+	*mock.Call
+}
+
+// SetMotion is a helper method to define mock.On call
+//   - m gui.Motion
+func (_e *mockrenderer_Expecter) SetMotion(m any) *mockrenderer_SetMotion_Call {
+	return &mockrenderer_SetMotion_Call{Call: _e.mock.On("SetMotion", m)}
+}
+
+func (_c *mockrenderer_SetMotion_Call) Run(run func(m gui.Motion)) *mockrenderer_SetMotion_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 gui.Motion
+		if args[0] != nil {
+			arg0 = args[0].(gui.Motion)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *mockrenderer_SetMotion_Call) Return() *mockrenderer_SetMotion_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *mockrenderer_SetMotion_Call) RunAndReturn(run func(m gui.Motion)) *mockrenderer_SetMotion_Call {
+	_c.Run(run)
+	return _c
+}
+
 // SetStyles provides a mock function for the type mockrenderer
 func (_mock *mockrenderer) SetStyles(css string) error {
 	ret := _mock.Called(css)

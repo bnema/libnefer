@@ -51,7 +51,7 @@ func (a *elementArena) reset() {
 		clear(events)
 		clear(classes)
 		clear(nodes)
-		*e = element{children: keepUpTo(children, childMaxKeep), events: keep(events), classes: keep(classes), spanColors: keep(colors), usedKeys: keys}
+		*e = element{children: keepUpTo(children, childMaxKeep), events: keep(events), classes: keep(classes), spanColors: keep(colors), usedKeys: keys, motion: e.motion}
 		e.ln.Children = keepUpTo(nodes, childMaxKeep)
 		e.ln.Spans = keep(textSpans)
 	}

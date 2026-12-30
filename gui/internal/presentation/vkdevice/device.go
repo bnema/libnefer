@@ -56,7 +56,7 @@ type Device struct {
 	atlas            *glyphAtlas
 	images           *imageCache
 	frames           map[*Frame]struct{} // that are not closed
-	imageDimension   int // application ceiling clamped to the selected device
+	imageDimension   int                 // application ceiling clamped to the selected device
 }
 
 func Open(main Identity) (_ *Device, err error) {

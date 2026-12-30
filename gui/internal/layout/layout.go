@@ -186,6 +186,8 @@ type Node struct {
 	// text. Editors must not set Spans: their geometry reads one text command
 	// per node.
 	Spans []TextSpan
+	// Group, when set, has all that the node paints drawn as one picture.
+	Group *Group `json:"-"`
 }
 
 // TextSpan colors the runes [Start, End) of a Text node's Content.
@@ -1790,6 +1792,9 @@ func countCommands(n *Node, r *Result) (c counts) {
 	}
 	s := style(n)
 	total := len(s.BoxShadow)
+	if n.Group != nil {
+		total += 2
+	}
 	c.shadows = len(s.BoxShadow)
 	if s.BackgroundColor.A > 0 {
 		total++
@@ -1862,6 +1867,10 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 	}
 	s := style(n)
 	base := Command{ID: r.ID, Rect: r.Border, Opacity: math.Min(1, safe(s.Opacity))}
+	if n.Group != nil {
+		*out = append(*out, Command{Op: "group-push", ID: r.ID, Group: n.Group})
+		defer func() { *out = append(*out, Command{Op: "group-pop", ID: r.ID}) }()
+	}
 	borderRadii := radiiOf(&s, r.Border.W)
 	for i := range s.BoxShadow {
 		if s.BoxShadow[i].Inset {

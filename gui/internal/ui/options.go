@@ -77,6 +77,8 @@ func applyOption(e *element, o any) {
 	switch o := o.(type) {
 	case CommonOption:
 		o.apply(e)
+	case MotionOption:
+		o.apply(e)
 	case TooltipOption:
 		e.tooltip = o.text
 	case DisabledOption:

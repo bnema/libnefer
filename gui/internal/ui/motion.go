@@ -1,0 +1,747 @@
+package ui
+
+import (
+	"slices"
+	"time"
+
+	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/motion"
+)
+
+// The layout never waits for an animation: what is built is at its place at once,
+// for the input too. Only the picture moves, as a group of the display list whose
+// look changes.
+
+// Motion is how a Renderer animates. The zero value has the normal speed.
+type Motion struct {
+	// Off shows every change at once, for users who want less motion.
+	Off bool
+	// Slow makes all animations that many times longer, to look at them. 0 is 1.
+	Slow float64
+	// How menus, dialogs and tooltips come and go: at once by default. The
+	// backdrop of a dialog fades meanwhile.
+	Menu, Dialog, Tooltip motion.Transition
+}
+
+func (m *Motion) speed() float64 {
+	switch {
+	case m.Off:
+		return 0
+	case m.Slow > 0:
+		return 1 / m.Slow
+	}
+	return 1
+}
+
+// MotionOption is the concrete type of Transition, Glide, Morph, Shared and Look.
+// It belongs to every option family. Exported only so the root facade can return
+// it.
+type MotionOption struct {
+	kind       motionKind
+	key        string
+	transition motion.Transition // the timing of the others is In.Timing
+	look       motion.Look
+}
+
+type motionKind uint8
+
+const (
+	motionTransition motionKind = iota
+	motionGlide
+	motionMorph
+	motionShared
+	motionLook
+)
+
+func (MotionOption) container(*element)   {}
+func (MotionOption) button(*element)      {}
+func (MotionOption) edit(*element)        {}
+func (MotionOption) valueOption(*element) {}
+func (MotionOption) press(*element)       {}
+func (MotionOption) heading(*element)     {}
+func (MotionOption) menu(*element)        {}
+func (MotionOption) item(*element)        {}
+
+// Transition, Glide, Morph, Shared and Look are documented in the root package.
+func Transition(t motion.Transition) MotionOption {
+	return MotionOption{kind: motionTransition, transition: t}
+}
+func Glide(t motion.Timing) MotionOption { return timed(motionGlide, "", t) }
+func Morph(t motion.Timing) MotionOption { return timed(motionMorph, "", t) }
+func Shared(key string, t motion.Timing) MotionOption {
+	return timed(motionShared, key, t)
+}
+func Look(l motion.Look) MotionOption { return MotionOption{kind: motionLook, look: l} }
+
+func timed(kind motionKind, key string, t motion.Timing) MotionOption {
+	return MotionOption{kind: kind, key: key, transition: motion.Transition{In: motion.Phase{Timing: t}}}
+}
+
+// motionSpec is what the options of an element ask for.
+type motionSpec struct {
+	transition  motion.Transition
+	glide       motion.Timing
+	glides      bool
+	stretches   bool // it glides with its size
+	shared      string
+	sharedAt    motion.Timing
+	look        motion.Look
+	hasLook     bool
+	everywhere  bool // it plays even when its parent comes or goes with it
+	transitions bool
+}
+
+func (o MotionOption) apply(e *element) {
+	s := e.motions()
+	switch o.kind {
+	case motionTransition:
+		s.transition, s.transitions = o.transition, true
+	case motionGlide, motionMorph:
+		s.glide, s.glides, s.stretches = o.transition.In.Timing, true, o.kind == motionMorph
+	case motionShared:
+		s.shared, s.sharedAt = o.key, o.transition.In.Timing
+	case motionLook:
+		s.look, s.hasLook = o.look, true
+	}
+}
+
+// motions returns the motion of e to fill. Its storage stays with the element of
+// the arena.
+func (e *element) motions() *motionSpec {
+	if e.motion == nil {
+		e.motion = new(motionSpec)
+	}
+	if !e.moves {
+		*e.motion, e.moves = motionSpec{}, true
+	}
+	return e.motion
+}
+
+// animated gives e, built by a component, a transition of the Renderer.
+func (f *Frame) animated(n Node, t motion.Transition) {
+	if n.valid() && (t.In.Effect != nil || t.Out.Effect != nil) {
+		s := n.element.motions()
+		s.transition, s.transitions, s.everywhere = t, true, true
+	}
+}
+
+// fading is a fade that takes the time of t.
+func fading(t motion.Transition) motion.Transition {
+	for _, p := range [2]*motion.Phase{&t.In, &t.Out} {
+		if p.Effect != nil {
+			p.Effect = motion.Fade()
+		}
+	}
+	return t
+}
+
+// mover is the state of an element that is animated, and of its picture once it is
+// gone.
+type mover struct {
+	id    string
+	spec  motionSpec
+	group layout.Group
+	seen  uint64 // last frame that laid it out, 0 for none
+
+	show     motion.Value // 0 when gone, 1 in the natural state
+	effect   motion.Effect
+	rest     motion.Look  // what the look had more when effect replaced another one
+	restLeft motion.Value // the part of it that is left
+
+	x, y, w, h motion.Value // where it is seen, from origin
+	place      layout.Rect  // its box, from origin
+	origin     point        // of the content of its parent, scrolled
+
+	e *element // of the frame that laid it out last
+
+	// Once it is gone:
+	commands []layout.Command
+	parent   string   // nearest ancestor that is still there
+	before   []string // the siblings that were after it
+	inParent bool     // parent is the one it was in: it follows its content
+	shift    point    // how far that went
+	again    bool     // it is back while its heir still faded in
+	inner    []*mover // in its picture, that go away in their own way
+	heir     *mover   // it has the same Shared key, and goes on from its place
+}
+
+type point struct{ x, y float64 }
+
+const (
+	showPrecision  = 1e-4 // a tenth of a pixel for a move of a thousand
+	placePrecision = 0.02
+)
+
+// movers are the animations of a runtime.
+type movers struct {
+	config  Motion
+	all     map[string]*mover
+	ghosts  []*mover // that are gone, as long as they are seen
+	clock   time.Time
+	last    time.Time // real time of clock
+	active  bool      // some mover was moving in the last frame
+	view    bool      // the last view asked for its next frame, see Frame.Animate
+	fresh   []*mover  // reused by animate
+	missing []*mover  // the same
+}
+
+// longest is the most that the clock advances in a frame while something moves:
+// after a slow frame, the movement goes on instead of jumping.
+const longest = 50 * time.Millisecond
+
+// tick advances the clock of the animations to a frame at now.
+func (m *movers) tick(now time.Time) {
+	switch d := max(0, now.Sub(m.last)); {
+	case m.last.IsZero():
+		m.clock = now
+	case m.config.Off:
+		m.clock = m.clock.Add(24 * time.Hour) // what still moves ends
+	default:
+		if m.active || m.view {
+			d = min(d, longest)
+		}
+		m.clock = m.clock.Add(time.Duration(float64(d) * m.config.speed()))
+	}
+	m.last = now
+}
+
+// timing is t, or nothing when animations are off.
+func (m *movers) timing(t motion.Timing) motion.Timing {
+	if m.config.Off {
+		return motion.Timing{}
+	}
+	return t
+}
+
+// Animate moves v to target, from now on when target is another one than before,
+// and returns v at this frame. While v moves, frames follow each other. Call it in
+// each frame that shows v; v.Set gives v a value at once.
+func (f *Frame) Animate(v *motion.Value, target float64, t motion.Timing) float64 {
+	if f.owner == nil || f.owner.measuring {
+		return target
+	}
+	m := &f.owner.motion
+	v.To(target, m.timing(t), m.clock)
+	if v.Moving(m.clock) {
+		f.animating = true
+	}
+	return v.At(m.clock)
+}
+
+// Clock is the time of the animations at this frame, for the methods of a
+// motion.Value. It follows Motion.Slow.
+func (f *Frame) Clock() time.Time {
+	if f.owner == nil {
+		return f.now
+	}
+	return f.owner.motion.clock
+}
+
+// mover returns the state of an element, before its layout.
+func (m *movers) mover(id string) *mover {
+	if v := m.all[id]; v != nil {
+		return v
+	}
+	if m.all == nil {
+		m.all = make(map[string]*mover)
+	}
+	v := &mover{id: id}
+	if i := slices.IndexFunc(m.ghosts, func(g *mover) bool { return g.id == id }); i >= 0 {
+		g := m.ghosts[i]
+		m.ghosts = slices.Delete(m.ghosts, i, i+1)
+		if v.again = g.heir != nil; !v.again {
+			v = g // it is back before it was gone
+		}
+		for _, in := range g.inner {
+			in.commands = []layout.Command{}
+			m.all[in.id] = in
+		}
+	}
+	m.all[id] = v
+	return v
+}
+
+// begin replaces the effect of a mover, at the look it has.
+func (v *mover) begin(p motion.Phase, target float64, t motion.Timing, now time.Time) {
+	old := v.effectLook(now)
+	v.effect = p.Effect
+	v.show.Precision = showPrecision
+	v.restLeft.Set(0)
+	v.rest = less(old, v.effectLook(now))
+	if v.rest != (motion.Look{}) {
+		v.restLeft.Set(1)
+		v.restLeft.To(0, motion.Tween(t.Delay+t.Duration, nil), now)
+	}
+	v.show.To(target, t, now)
+}
+
+// effectLook is the look of the transition.
+func (v *mover) effectLook(now time.Time) motion.Look {
+	l := motion.Still
+	if v.effect != nil && (v.show.Moving(now) || v.show.Target() != 1) {
+		l = v.effect(v.show.At(now), motion.Box{W: v.group.Box.W, H: v.group.Box.H})
+	}
+	if k := v.restLeft.At(now); k != 0 {
+		l = more(l, v.rest, k)
+	}
+	return l
+}
+
+// less is a - b, without the origin. more is a + k·b.
+func less(a, b motion.Look) motion.Look {
+	return motion.Look{
+		Opacity: a.Opacity - b.Opacity, X: a.X - b.X, Y: a.Y - b.Y, ScaleX: a.ScaleX - b.ScaleX, ScaleY: a.ScaleY - b.ScaleY, Blur: a.Blur - b.Blur,
+		Cut: motion.Cut{Top: a.Cut.Top - b.Cut.Top, Right: a.Cut.Right - b.Cut.Right, Bottom: a.Cut.Bottom - b.Cut.Bottom, Left: a.Cut.Left - b.Cut.Left},
+	}
+}
+
+func more(a, b motion.Look, k float64) motion.Look {
+	a.Opacity, a.X, a.Y = a.Opacity+k*b.Opacity, a.X+k*b.X, a.Y+k*b.Y
+	a.ScaleX, a.ScaleY, a.Blur = a.ScaleX+k*b.ScaleX, a.ScaleY+k*b.ScaleY, a.Blur+k*b.Blur
+	a.Cut = motion.Cut{Top: a.Cut.Top + k*b.Cut.Top, Right: a.Cut.Right + k*b.Cut.Right, Bottom: a.Cut.Bottom + k*b.Cut.Bottom, Left: a.Cut.Left + k*b.Cut.Left}
+	return a
+}
+
+// put places it at once.
+func (v *mover) put(r layout.Rect) {
+	for i, axis := range [4]*motion.Value{&v.x, &v.y, &v.w, &v.h} {
+		axis.Precision = placePrecision
+		axis.Set([4]float64{r.X, r.Y, r.W, r.H}[i])
+	}
+}
+
+// seenAt is where it is seen in the window.
+func (v *mover) seenAt(now time.Time) layout.Rect {
+	return layout.Rect{X: v.origin.x + v.x.At(now), Y: v.origin.y + v.y.At(now), W: v.w.At(now), H: v.h.At(now)}
+}
+
+// step gives the group its look at now, and reports whether it still moves.
+func (v *mover) step(now time.Time) (moving bool) {
+	if v.heir != nil {
+		box, at := v.group.Box, v.heir.seenAt(now)
+		v.group.Look = placed(motion.Still, box, at.X-box.X, at.Y-box.Y, ratio(at.W, box.W), ratio(at.H, box.H))
+		return v.heir.travels(now) || v.heir.show.Moving(now)
+	}
+	l := v.effectLook(now)
+	moving = v.show.Moving(now) || v.restLeft.Moving(now)
+	if v.spec.hasLook && v.commands == nil {
+		l = l.With(v.spec.look)
+	}
+	moving = v.travels(now) || moving
+	v.group.Look = placed(l, v.group.Box, v.x.At(now)-v.place.X+v.shift.x, v.y.At(now)-v.place.Y+v.shift.y, ratio(v.w.At(now), v.place.W), ratio(v.h.At(now), v.place.H))
+	for _, in := range v.inner {
+		moving = in.step(now) || moving
+	}
+	return moving
+}
+
+// travels reports whether it is on its way to its place.
+func (v *mover) travels(now time.Time) bool {
+	return v.x.Moving(now) || v.y.Moving(now) || v.w.Moving(now) || v.h.Moving(now)
+}
+
+func ratio(size, natural float64) float64 {
+	if natural <= 0 {
+		return 1
+	}
+	return max(0, size/natural)
+}
+
+// placed applies a move and a scaling of the whole box after a look.
+func placed(l motion.Look, box layout.Rect, dx, dy, sx, sy float64) motion.Look {
+	if dx == 0 && dy == 0 && sx == 1 && sy == 1 {
+		if l.ScaleX == 1 && l.ScaleY == 1 {
+			// The origin says nothing then: it must not cost a picture.
+			l.OriginX, l.OriginY = motion.Still.OriginX, motion.Still.OriginY
+		}
+		return l
+	}
+	l.X = (l.OriginX*box.W*(1-l.ScaleX)+l.X)*sx + dx
+	l.Y = (l.OriginY*box.H*(1-l.ScaleY)+l.Y)*sy + dy
+	l.ScaleX, l.ScaleY, l.OriginX, l.OriginY = l.ScaleX*sx, l.ScaleY*sy, 0, 0
+	return l
+}
+
+// stepMotion prepares the next frame of the animations without a view, when
+// nothing else changed. It reports false when a view is needed.
+func (r *runtime) stepMotion(now time.Time) bool {
+	m := &r.motion
+	m.tick(now)
+	m.active = false
+	for _, v := range m.all {
+		m.active = v.step(m.clock) || m.active
+	}
+	for _, g := range m.ghosts {
+		if !g.step(m.clock) {
+			m.active = true
+			return false // its picture goes
+		}
+		m.active = true
+	}
+	if r.deadline = r.viewDeadline; m.active {
+		r.deadline = now
+	}
+	return true
+}
+
+// animate follows the layout of a frame, before it replaces the one of the last
+// frame: what came, moved and went away.
+func (r *runtime) animate(f *Frame, out *layout.Output) {
+	m := &r.motion
+	restyled := r.committedStyles != nil && r.committedStyles != f.styles
+	if restyled {
+		m.ghosts = nil // their text has the fonts of before
+	}
+	m.active = false
+	if len(m.all) == 0 && len(m.ghosts) == 0 {
+		return
+	}
+	r.motionIndex.reset()
+	resized := r.outputSize != layout.Size{W: r.width, H: r.height} || r.outputScale != r.scale
+	m.fresh, m.missing = m.fresh[:0], m.missing[:0]
+	r.follow(f.root, f.generation, out.Tree, resized)
+	for id, v := range m.all {
+		if v.seen != f.generation {
+			delete(m.all, id)
+			m.missing = append(m.missing, v)
+		}
+	}
+	if len(m.missing) > 0 && !restyled {
+		r.leave(out.Tree)
+	}
+	for _, v := range m.fresh {
+		r.enter(v)
+	}
+	for _, v := range m.all {
+		m.active = v.step(m.clock) || m.active
+	}
+	r.drawGhosts(f, out)
+	clear(m.fresh)
+	clear(m.missing)
+}
+
+// follow finds the places of the elements that are animated.
+func (r *runtime) follow(e *element, generation uint64, tree *layout.Result, resized bool) {
+	if e.moves {
+		id := idKey(e.identity)
+		if n, v := r.motionIndex.find(tree, id), r.motion.all[id]; n != nil && v != nil {
+			v.e = e
+			var origin point
+			if e.parent != nil {
+				origin = contentOrigin(r.motionIndex.find(tree, idKey(e.parent.identity)))
+			}
+			r.settle(v, n.Border, origin, resized)
+			v.seen = generation
+		}
+	}
+	for _, child := range e.children {
+		r.follow(child, generation, tree, resized)
+	}
+}
+
+// contentOrigin is where the content of a box starts, scrolled.
+func contentOrigin(n *layout.Result) point {
+	if n == nil {
+		return point{}
+	}
+	return point{n.Content.X - n.ScrollX, n.Content.Y - n.ScrollY}
+}
+
+// settle gives a mover its place in the layout.
+func (r *runtime) settle(v *mover, border layout.Rect, origin point, resized bool) {
+	m := &r.motion
+	place := layout.Rect{X: border.X - origin.x, Y: border.Y - origin.y, W: border.W, H: border.H}
+	v.group.Box, v.origin = border, origin
+	defer func() { v.place = place }()
+	switch {
+	case v.commands != nil: // it is back
+		*v = mover{id: v.id, e: v.e, spec: v.spec, group: v.group, origin: origin, show: v.show, effect: v.effect, rest: v.rest, restLeft: v.restLeft, x: v.x, y: v.y, w: v.w, h: v.h, place: v.place}
+		if v.effect == nil { // its heir had its picture
+			v.show.Set(1)
+		}
+		v.begin(v.spec.transition.In, 1, m.timing(v.spec.transition.In.Timing), m.clock)
+	case v.seen == 0:
+		v.put(place)
+		m.fresh = append(m.fresh, v)
+		return
+	}
+	if place == (layout.Rect{X: v.x.Target(), Y: v.y.Target(), W: v.w.Target(), H: v.h.Target()}) {
+		return
+	}
+	t, on := v.spec.glide, v.spec.glides
+	if !on && v.spec.shared != "" && v.travels(m.clock) {
+		t, on = v.spec.sharedAt, true
+	}
+	if !on || resized {
+		v.put(place)
+		return
+	}
+	v.x.To(place.X, m.timing(t), m.clock)
+	v.y.To(place.Y, m.timing(t), m.clock)
+	if v.spec.stretches || v.spec.shared != "" {
+		v.w.To(place.W, m.timing(t), m.clock)
+		v.h.To(place.H, m.timing(t), m.clock)
+	} else {
+		v.w.Set(place.W)
+		v.h.Set(place.H)
+	}
+}
+
+// around is the element that the one of a transition comes and goes in. A layer is
+// not one: it is there for what it holds.
+func around(e *element) *element {
+	p := e.parent
+	for p != nil && p.layer {
+		p = p.parent
+	}
+	return p
+}
+
+// enter begins the transition of an element that was not in the last frame.
+func (r *runtime) enter(v *mover) {
+	if v.heirOf(r.motion.ghosts) {
+		return
+	}
+	v.show.Precision = showPrecision
+	v.show.Set(1)
+	in, old := v.spec.transition.In, r.output.Tree
+	if in.Effect == nil || old == nil || r.outputIndex.find(old, v.id) != nil {
+		return
+	}
+	if p := around(v.e); !v.spec.everywhere && p != nil && r.outputIndex.find(old, idKey(p.identity)) == nil {
+		return // it came with its parent
+	}
+	v.effect = in.Effect
+	v.show.Set(0)
+	v.show.To(1, r.motion.timing(in.Timing), r.motion.clock)
+}
+
+func (v *mover) heirOf(ghosts []*mover) bool {
+	return slices.ContainsFunc(ghosts, func(g *mover) bool { return g.heir == v })
+}
+
+// leave keeps the pictures of what is not in the new frame, whose layout is tree,
+// in the order they were drawn in: those that hold others come first.
+func (r *runtime) leave(tree *layout.Result) {
+	m := &r.motion
+	display := r.output.Display
+	for i := range display {
+		if display[i].Op != "group-push" {
+			continue
+		}
+		k := slices.IndexFunc(m.missing, func(v *mover) bool { return &v.group == display[i].Group })
+		if k < 0 {
+			continue
+		}
+		v := m.missing[k]
+		if v.commands != nil { // it was gone already, and is built out of sight
+			if len(v.commands) > 0 {
+				m.ghosts = append(m.ghosts, v)
+			}
+			continue
+		}
+		old := findPath(r.committed, v.id)
+		if old == nil {
+			continue
+		}
+		if j := slices.IndexFunc(m.fresh, func(w *mover) bool { return v.spec.shared != "" && w.spec.shared == v.spec.shared }); j >= 0 {
+			if heir := m.fresh[j]; !heir.heirOf(m.ghosts) {
+				r.inherit(heir, v)
+				// The one it had faded in over goes: its own picture is whole.
+				m.ghosts = slices.DeleteFunc(m.ghosts, func(g *mover) bool { return g.heir == v })
+				v.keep(display[i+1:], nil)
+				m.ghosts = append(m.ghosts, v)
+				continue
+			}
+		}
+		if !r.goes(v, old, tree) {
+			continue
+		}
+		if g := m.holder(v); g != nil {
+			continue // in a picture that it is a part of, see keep
+		}
+		v.keep(display[i+1:], m.missing)
+		m.goAway(v)
+		for _, in := range v.inner {
+			m.goAway(in)
+		}
+		if len(v.commands) > 0 {
+			m.ghosts = append(m.ghosts, v)
+		}
+	}
+}
+
+// goAway begins the exit of a mover.
+func (m *movers) goAway(v *mover) {
+	out := v.spec.transition.Out
+	v.begin(out, 0, m.timing(out.Timing), m.clock)
+}
+
+// holder is the picture that v goes away in, or nil.
+func (m *movers) holder(v *mover) *mover {
+	for _, g := range m.ghosts {
+		if slices.Contains(g.inner, v) {
+			return g
+		}
+	}
+	return nil
+}
+
+// goes reports whether an element that is not there any more goes away with a
+// transition, and notes where its picture stays.
+func (r *runtime) goes(v *mover, old *element, tree *layout.Result) bool {
+	if v.spec.transition.Out.Effect == nil {
+		return false
+	}
+	there := func(e *element) bool { return r.motionIndex.find(tree, idKey(e.identity)) != nil }
+	p := around(old)
+	for p != nil && !there(p) {
+		if !v.spec.everywhere {
+			return false // it goes with its parent
+		}
+		p = p.parent
+	}
+	if p == nil {
+		return false
+	}
+	v.parent, v.inParent, v.before = idKey(p.identity), p == old.parent, nil
+	at := old
+	for at.parent != nil && at.parent != p {
+		at = at.parent
+	}
+	for _, sibling := range p.children[slices.Index(p.children, at)+1:] {
+		v.before = append(v.before, idKey(sibling.identity))
+	}
+	return true
+}
+
+// inherit makes heir go on from where v is seen. The picture of v stays under it
+// until it has faded in.
+func (r *runtime) inherit(heir, v *mover) {
+	m := &r.motion
+	t := m.timing(heir.spec.sharedAt)
+	heir.x, heir.y, heir.w, heir.h = v.x, v.y, v.w, v.h
+	heir.x.Shift(v.origin.x - heir.origin.x)
+	heir.y.Shift(v.origin.y - heir.origin.y)
+	heir.x.To(heir.place.X, t, m.clock)
+	heir.y.To(heir.place.Y, t, m.clock)
+	heir.w.To(heir.place.W, t, m.clock)
+	heir.h.To(heir.place.H, t, m.clock)
+	heir.effect, heir.show.Precision = motion.Fade(), showPrecision
+	if heir.show.Set(0); heir.again {
+		heir.show.Set(1 - v.show.At(m.clock)) // the same mix of both, the other way
+	}
+	heir.show.To(1, t, m.clock)
+	v.heir, v.effect = heir, nil
+}
+
+// keep copies the picture of v from what follows its group-push. The groups in it
+// stop where they are, except those of missing that go away in their own way.
+func (v *mover) keep(display []layout.Command, missing []*mover) {
+	depth, end := 1, 0
+	for ; end < len(display); end++ {
+		switch display[end].Op {
+		case "group-push":
+			depth++
+		case "group-pop":
+			depth--
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	v.commands = slices.Clone(display[:end])
+	for i := range v.commands {
+		c := &v.commands[i]
+		c.ID = "" // nothing looks for it any more
+		if c.Shadow != nil {
+			shadow := *c.Shadow
+			c.Shadow = &shadow
+		}
+		c.Runs = slices.Clone(c.Runs)
+		for j := range c.Runs {
+			c.Runs[j].Glyphs = slices.Clone(c.Runs[j].Glyphs)
+		}
+		if c.Cells != nil {
+			paint := *c.Cells
+			if paint.Grid != nil { // the application has it back
+				grid := *paint.Grid
+				grid.Cells = slices.Clone(grid.Cells)
+				paint.Grid = &grid
+			}
+			c.Cells = &paint
+		}
+		if c.Group == nil {
+			continue
+		}
+		if k := slices.IndexFunc(missing, func(in *mover) bool {
+			return &in.group == c.Group && in.spec.everywhere && in.spec.transition.Out.Effect != nil
+		}); k >= 0 {
+			v.inner = append(v.inner, missing[k])
+			continue
+		}
+		group := *c.Group
+		c.Group = &group
+	}
+}
+
+// drawGhosts puts the pictures of what is gone in the display list, where they
+// were, and forgets those that are not seen any more.
+func (r *runtime) drawGhosts(f *Frame, out *layout.Output) {
+	m := &r.motion
+	if len(m.ghosts) == 0 {
+		return
+	}
+	r.indexPaint(f.root, out)
+	r.paintCmds, r.deferred = r.paintCmds[:0], r.deferred[:0]
+	kept := m.ghosts[:0]
+	for _, g := range m.ghosts {
+		at := r.ghostSlot(g, f, out)
+		if at < 0 || !g.step(m.clock) {
+			continue
+		}
+		start := len(r.paintCmds)
+		r.paintCmds = append(r.paintCmds, layout.Command{Op: "group-push", Group: &g.group})
+		r.paintCmds = append(r.paintCmds, g.commands...)
+		r.paintCmds = append(r.paintCmds, layout.Command{Op: "group-pop"})
+		r.deferred = append(r.deferred, deferredPaint{start: start, end: len(r.paintCmds), at: at})
+		kept = append(kept, g)
+		m.active = true
+	}
+	clear(m.ghosts[len(kept):])
+	m.ghosts = kept
+	r.insertRuns(out, len(r.paintCmds))
+}
+
+// ghostSlot returns where in the display list the picture of g goes, or -1.
+func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
+	if g.heir != nil {
+		if g.heir.seen != f.generation {
+			return -1
+		}
+		return g.heir.e.paintFirst
+	}
+	parent := findPath(f.root, g.parent)
+	if parent == nil {
+		return -1
+	}
+	n := r.motionIndex.find(out.Tree, g.parent)
+	if n == nil {
+		return -1
+	}
+	if g.inParent {
+		origin := contentOrigin(n)
+		g.shift = point{origin.x - g.origin.x, origin.y - g.origin.y}
+	}
+	for _, id := range g.before {
+		for _, sibling := range parent.children {
+			if sibling.paintFirst >= 0 && idKey(sibling.identity) == id {
+				return sibling.paintFirst
+			}
+		}
+	}
+	if sp, ok := r.paintIndex[g.parent]; ok && sp.pop >= 0 {
+		return sp.pop
+	}
+	return r.slotAfter(parent, len(out.Display))
+}

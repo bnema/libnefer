@@ -56,6 +56,7 @@ type renderer interface {
 	Invalidate()
 	SetStyles(css string) error
 	SetTextLook(look gui.TextLook)
+	SetMotion(m gui.Motion)
 	Input(ev *gui.Input) bool
 	Released(buffer uint64) error
 	Close() error

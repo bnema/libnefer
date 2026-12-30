@@ -227,6 +227,7 @@ func (f *Frame) menuPanel(trigger *element, st, root *widgetState, open *bool, s
 	layer.element.menuLevel = level
 	panel := layer.child("menu", "menu", nil)
 	panel.Anchor(Node{f, trigger, f.generation}, side, gap)
+	f.animated(panel, f.owner.motion.config.Menu)
 	st.count = 0
 	f.menus = append(f.menus, menuRef{panel.element, st})
 	return Menu{frame: f, panel: panel.element, st: st, root: root, open: open, generation: f.generation}, true

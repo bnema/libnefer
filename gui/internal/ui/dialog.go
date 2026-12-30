@@ -40,7 +40,11 @@ func (f *Frame) Dialog(open *bool, options ...ContainerOption) (Node, bool) {
 	f.widget(layer.element)
 	backdrop := layer.child("backdrop", "", nil)
 	backdrop.Rect(0, 0, f.width, f.height)
-	return backdrop.child("dialog", "dialog", options), true
+	t := f.owner.motion.config.Dialog
+	f.animated(backdrop, fading(t))
+	panel := backdrop.child("dialog", "dialog", options)
+	f.animated(panel, t)
+	return panel, true
 }
 
 // dialogKey is the cached decimal index key of an unkeyed dialog. Unkeyed

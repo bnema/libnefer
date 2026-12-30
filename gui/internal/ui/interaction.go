@@ -180,6 +180,10 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	if offset, ok := r.state.scroll[n.ID]; ok {
 		n.ScrollX, n.ScrollY = offset.W, offset.H
 	}
+	if e.moves {
+		v := r.motion.mover(n.ID)
+		v.spec, n.Group = *e.motion, &v.group
+	}
 	if editor {
 		// Editor clips are intrinsic even if the authored CSS leaves overflow visible.
 		n.EditorScroll = true

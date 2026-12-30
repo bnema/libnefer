@@ -151,6 +151,15 @@ func (s *Surface[T]) SetTextLook(look gui.TextLook) {
 	}
 }
 
+// SetMotion changes how things are animated, see gui.Renderer.SetMotion, also for
+// every renderer built later.
+func (s *Surface[T]) SetMotion(m gui.Motion) {
+	s.cfg.Renderer.Motion = m
+	if s.r != nil {
+		s.r.SetMotion(m)
+	}
+}
+
 // Zoom returns the current zoom.
 func (s *Surface[T]) Zoom() float64 { return s.zoom }
 

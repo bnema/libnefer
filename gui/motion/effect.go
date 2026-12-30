@@ -144,20 +144,25 @@ func From(x, y float64, e Effect) Effect {
 // Combine applies effects together. The first that scales gives the origin.
 func Combine(effects ...Effect) Effect {
 	return func(t float64, b Box) Look {
-		l, scaled := Still, false
+		l := Still
 		for _, e := range effects {
-			m := e(t, b)
-			if !scaled && (m.ScaleX != 1 || m.ScaleY != 1) {
-				l.OriginX, l.OriginY, scaled = m.OriginX, m.OriginY, true
-			}
-			l.Opacity *= m.Opacity
-			l.X, l.Y = l.X+m.X, l.Y+m.Y
-			l.ScaleX, l.ScaleY = l.ScaleX*m.ScaleX, l.ScaleY*m.ScaleY
-			l.Cut = Cut{max(l.Cut.Top, m.Cut.Top), max(l.Cut.Right, m.Cut.Right), max(l.Cut.Bottom, m.Cut.Bottom), max(l.Cut.Left, m.Cut.Left)}
-			l.Blur = math.Hypot(l.Blur, m.Blur) // as one blur after the other
+			l = l.With(e(t, b))
 		}
 		return l
 	}
+}
+
+// With returns both looks together. The first that scales gives the origin.
+func (l Look) With(m Look) Look {
+	if l.ScaleX == 1 && l.ScaleY == 1 {
+		l.OriginX, l.OriginY = m.OriginX, m.OriginY
+	}
+	l.Opacity *= m.Opacity
+	l.X, l.Y = l.X+m.X, l.Y+m.Y
+	l.ScaleX, l.ScaleY = l.ScaleX*m.ScaleX, l.ScaleY*m.ScaleY
+	l.Cut = Cut{max(l.Cut.Top, m.Cut.Top), max(l.Cut.Right, m.Cut.Right), max(l.Cut.Bottom, m.Cut.Bottom), max(l.Cut.Left, m.Cut.Left)}
+	l.Blur = math.Hypot(l.Blur, m.Blur) // as one blur after the other
+	return l
 }
 
 func opposite(s Side) Side { return s ^ 1 }

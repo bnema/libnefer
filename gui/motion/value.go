@@ -92,6 +92,9 @@ func (v *Value) Launch(x, speed float64, t Timing, now time.Time) {
 	}
 }
 
+// Shift moves the value and its target by d, without a change of its movement.
+func (v *Value) Shift(d float64) { v.from, v.to = v.from+d, v.to+d }
+
 // At returns the value at now.
 func (v *Value) At(now time.Time) float64 {
 	x, _ := v.sample(now)
