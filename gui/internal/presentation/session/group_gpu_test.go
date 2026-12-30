@@ -128,7 +128,10 @@ func TestGPUGroupsAcrossFrames(t *testing.T) {
 		t.Fatal("no picture is kept while things move")
 	}
 	tg.Resize(96, 80)
-	expect(t, show(inGroup(func(l *motion.Look) { l.X = 40 }, square(red, 16, 16, 32))), 80, 32, red, 1, "after a resize")
+	expect(t, show(inGroup(func(l *motion.Look) { l.X, l.Blur = 40, 1 }, square(red, 16, 16, 32))), 72, 32, red, 1, "after a resize")
+	if n := len(tg.pipeline.Groups()); n != 2 {
+		t.Fatalf("%d pictures for a group and its blur", n)
+	}
 	for range 130 {
 		show(fill(red, 8, 8))
 	}

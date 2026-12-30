@@ -81,13 +81,16 @@ vec4 groupColor(vec2 at) {
 
 // The same, blurred in one direction by a Gaussian of that radius.
 vec4 groupBlur(vec2 at, vec2 direction, float radius) {
-    float gap = max(1.0, radius * 3.0 / 24.0);
-    int count = int(ceil(radius * 3.0 / gap));
+    // Each sample is between two pixels, for both of them. Over 32, they spread.
+    float gap = max(1.0, radius * 3.0 / 64.0);
+    int count = int(ceil(radius * 1.5 / gap));
     vec4 sum = groupColor(at);
     float total = 1.0;
     for (int i = 1; i <= count; i++) {
-        float d = float(i) * gap;
-        float weight = exp(-.5 * d * d / (radius * radius));
+        vec2 pair = vec2(float(2 * i - 1), float(2 * i)) * gap;
+        vec2 weights = exp(-.5 * pair * pair / (radius * radius));
+        float weight = weights.x + weights.y;
+        float d = dot(pair, weights) / weight;
         sum += weight * (groupColor(at + d * direction) + groupColor(at - d * direction));
         total += 2.0 * weight;
     }

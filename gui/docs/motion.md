@@ -65,5 +65,6 @@ Use the CSS [`transition`](css.md#transitions) property.
 
 - An animation of `Animate` or CSS calls the view in each frame; the options above do not.
 - Text that is scaled or between two pixels is a little soft until it rests.
-- A blur of a large area is slow on an integrated GPU.
+- A blur of a large area is slow on an integrated GPU, and one over 20 device pixels shows bands.
+- What is laid out outside the window is not drawn, even when its look brings it inside.
 - With `NewDrawRenderer`, nothing is blurred, and what overlaps in an element that fades shows through.

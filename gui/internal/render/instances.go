@@ -65,7 +65,7 @@ func (b *ListBuffer) Release() {
 	clear(b.batches[:cap(b.batches)])
 }
 
-// drawn reports whether the operation draws an instance.
+// drawn reports whether listBatches handles the operation.
 func drawn(op string) bool {
 	switch op {
 	case "rect", "selection", "caret", "preedit-underline", "preedit-caret", "glyph", "border", "outline", "shadow", "image", "cells", "group-push", "group-pop":

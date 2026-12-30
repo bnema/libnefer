@@ -14,15 +14,15 @@ import (
 type groupImages struct {
 	nested []groupImage // by depth
 	blur   groupImage   // for a blur in one direction
-	idle   int          // frames without a group since the last one with some
 }
 
 type groupImage struct {
 	*gpuImage
 	pool vulkan.DescriptorPool
+	idle int // frames since the last one that needed it
 }
 
-// groupIdle is how many frames without a group free the pictures.
+// groupIdle is how many frames that do not need a picture free it.
 const groupIdle = 120
 
 func (p *Pipeline) newGroupImage(width, height int32) (g groupImage, err error) {
@@ -64,8 +64,8 @@ func (p *Pipeline) closeGroups() {
 	p.groups = groupImages{}
 }
 
-// needGroups makes the pictures for the groups of a frame, and frees them once
-// none was needed for a while and the GPU is done with them.
+// needGroups makes the pictures for the groups of a frame, and frees those that were
+// not needed for a while, once the GPU is done with all frames.
 func (p *Pipeline) needGroups(width, height int32, batches []Batch) error {
 	depth, most, blurs := 0, 0, false
 	for i := range batches {
@@ -86,18 +86,22 @@ func (p *Pipeline) needGroups(width, height int32, batches []Batch) error {
 		return fmt.Errorf("unbalanced groups")
 	}
 	g := &p.groups
-	if most == 0 {
-		if g.idle++; g.idle > groupIdle && len(g.nested) > 0 {
-			for f := range p.device.frames {
-				if ready, err := f.Ready(); err != nil || !ready {
-					return err
-				}
-			}
-			p.closeGroups()
+	done := len(p.device.images.inflight) == 0 // resolve has just settled those that ended
+	// The deeper ones are idle for longer: they are freed from the end.
+	for i := len(g.nested) - 1; i >= most; i-- {
+		if g.nested[i].idle++; g.nested[i].idle > groupIdle && done {
+			p.closeGroupImage(&g.nested[i])
+			g.nested = g.nested[:i]
 		}
-		return nil
 	}
-	g.idle = 0
+	for i := range min(most, len(g.nested)) {
+		g.nested[i].idle = 0
+	}
+	if g.blur.idle++; blurs {
+		g.blur.idle = 0
+	} else if g.blur.gpuImage != nil && g.blur.idle > groupIdle && done {
+		p.closeGroupImage(&g.blur)
+	}
 	for len(g.nested) < most {
 		one, err := p.newGroupImage(width, height)
 		if err != nil {
@@ -117,8 +121,10 @@ func (p *Pipeline) needGroups(width, height int32, batches []Batch) error {
 // Groups returns the pictures that are kept. Tests only.
 func (p *Pipeline) Groups() []vulkan.Image {
 	var all []vulkan.Image
-	for _, g := range p.groups.nested {
-		all = append(all, g.Image)
+	for _, g := range append(p.groups.nested[:len(p.groups.nested):len(p.groups.nested)], p.groups.blur) {
+		if g.gpuImage != nil {
+			all = append(all, g.Image)
+		}
 	}
 	return all
 }

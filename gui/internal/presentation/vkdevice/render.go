@@ -87,10 +87,6 @@ func (d *Device) NewFrame(img *Image) (_ *Frame, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.frames == nil {
-		d.frames = make(map[*Frame]struct{})
-	}
-	d.frames[f] = struct{}{}
 	return f, nil
 }
 
@@ -330,7 +326,6 @@ func (f *Frame) Close() {
 		return
 	}
 	_ = f.Wait()
-	delete(f.device.frames, f)
 	d := f.device.Dispatch
 	if f.Signal != nil {
 		f.Signal.Close()

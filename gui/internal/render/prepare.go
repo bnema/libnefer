@@ -13,7 +13,6 @@ import (
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 	"bnema.dev/libnefer/gui/internal/text"
-	"bnema.dev/libnefer/gui/motion"
 	"github.com/go-text/typesetting/font"
 )
 
@@ -171,7 +170,7 @@ func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip la
 			clip = intersect(clip, physical(cmd.Rect, scale))
 		case "group-push":
 			stack = append(stack, clip)
-			if cmd.Group != nil && cmd.Group.Look != motion.Still {
+			if cmd.Group != nil && !still(cmd.Group.Look) {
 				clip = window
 			}
 		case "clip-pop", "group-pop":
@@ -311,7 +310,7 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 				return Frame{}, fmt.Errorf("render: group %q has no look", cmd.ID)
 			}
 			g := openGroup{group: cmd.Group, first: len(frame.Quads), clip: clip, clips: len(stack)}
-			if !g.still() {
+			if !still(cmd.Group.Look) {
 				// The clip is for the place that the look gives it.
 				clip = window
 				frame.Quads = append(frame.Quads, Quad{Op: "group-push"})

@@ -18,13 +18,17 @@ type openGroup struct {
 	clips int         // open at its start
 }
 
-// still reports whether the group is drawn like anything else.
-func (g openGroup) still() bool { return g.group.Look == motion.Still }
+// still reports whether a group with that look is drawn like anything else. An
+// opacity over 1, of a timing that overshoots, is 1.
+func still(l motion.Look) bool {
+	l.Opacity = min(l.Opacity, 1)
+	return l == motion.Still
+}
 
 // close ends the group: a group-pop draws its picture as its look says. A group
 // that cannot be seen is taken out.
 func (g openGroup) close(quads []Quad, window layout.Rect, scale float64) []Quad {
-	if g.still() {
+	if still(g.group.Look) {
 		return quads
 	}
 	l := g.group.Look
@@ -50,7 +54,8 @@ func (g openGroup) close(quads []Quad, window layout.Rect, scale float64) []Quad
 		return layout.Rect{X: ox + (r.X-ox)*sx + l.X*scale, Y: oy + (r.Y-oy)*sy + l.Y*scale, W: r.W * sx, H: r.H * sy}
 	}
 	to, shape := place(from), place(seen)
-	if v := intersect(g.clip, intersect(to, shape)); v.W == 0 || v.H == 0 {
+	// Written so that what is not a number is left out too.
+	if v := intersect(g.clip, intersect(to, shape)); !(v.W > 0 && v.H > 0) {
 		return quads[:g.first]
 	}
 	quads[g.first].From = from
@@ -169,8 +174,8 @@ func flatten(v, group *vkdevice.Instance) {
 	size := min(sx, sy)
 	for i := range v.Radii {
 		v.Radii[i] *= size
-		v.Shadow[i] *= size
 	}
+	v.Shadow = [4]float32{v.Shadow[0] * sx, v.Shadow[1] * sy, v.Shadow[2] * size, v.Shadow[3] * size}
 	v.Widths = [4]float32{v.Widths[0] * sy, v.Widths[1] * sx, v.Widths[2] * sy, v.Widths[3] * sx}
 }
 
