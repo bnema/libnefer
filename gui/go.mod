@@ -3,7 +3,7 @@ module bnema.dev/libnefer/gui
 go 1.27
 
 require (
-	bnema.dev/libnefer/wayland v0.11.0
+	bnema.dev/libnefer/wayland v0.11.1
 	bnema.dev/purego v0.13.0-bnema.5
 	bnema.dev/purego-vulkan v0.9.0
 	github.com/go-text/typesetting v0.3.5

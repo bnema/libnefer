@@ -1,7 +1,7 @@
 bnema.dev/go-wayland-bindings v0.4.0 h1:E2SJlpchSC43UHcMgx0cbmDFUYi1HSiIapBSjzudC6I=
 bnema.dev/go-wayland-bindings v0.4.0/go.mod h1:u9UbRkmIKI2SNJXuujfLPjEHeRc/bD7YPWuoim9GuMg=
-bnema.dev/libnefer/wayland v0.11.0 h1:LehCwRkpVj8nQkCwSUlemUSOjqJ1RPvxAa6BUGV2rQw=
-bnema.dev/libnefer/wayland v0.11.0/go.mod h1:Q7oVIdhIRQFYHjP2XnOndSHaTQIQiBaPIOuSPNQiclA=
+bnema.dev/libnefer/wayland v0.11.1 h1:FhUo9hVlgwHDov95I/w+/LjQZcR95dJEEMN02YfzH3s=
+bnema.dev/libnefer/wayland v0.11.1/go.mod h1:Q7oVIdhIRQFYHjP2XnOndSHaTQIQiBaPIOuSPNQiclA=
 bnema.dev/purego v0.13.0-bnema.5 h1:T4u6QMA7398egA3iUo1zlef5KuPhl4+0wDM+8At3Ah0=
 bnema.dev/purego v0.13.0-bnema.5/go.mod h1:isZX4JISlvO21uwYXw3coKTo8RhwMpLpdro6jLIp++s=
 bnema.dev/purego-vulkan v0.9.0 h1:RENr7oLAH7DmvmmJ7ZnqwLwZNgO98bm8dRIarOrnHCo=

@@ -7,7 +7,7 @@ replace bnema.dev/libnefer/gui => ../
 
 require (
 	bnema.dev/libnefer/gui v0.0.0-00010101000000-000000000000
-	bnema.dev/libnefer/wayland v0.11.0
+	bnema.dev/libnefer/wayland v0.11.1
 )
 
 require (
