@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -99,8 +100,10 @@ type motionSpec struct {
 
 func (o MotionOption) apply(e *element) {
 	if o.kind == motionLeaving { // it does not move itself
-		out := o.transition.Out
-		e.leaving = &out
+		if e.leaving == nil {
+			e.leaving = new(motion.Phase)
+		}
+		*e.leaving, e.leads = o.transition.Out, true
 		return
 	}
 	s := e.motions()
@@ -128,12 +131,21 @@ func (e *element) motions() *motionSpec {
 	return e.motion
 }
 
-// animated gives e, built by a component, a transition of the Renderer.
-func (f *Frame) animated(n Node, t motion.Transition) {
-	if n.valid() && (t.In.Effect != nil || t.Out.Effect != nil) {
+// animated gives n, built by a component, the transition t of the Renderer, or leaves
+// it the one of its own options. It returns the one it has.
+func (f *Frame) animated(n Node, t motion.Transition) motion.Transition {
+	if !n.valid() {
+		return t
+	}
+	if e := n.element; e.moves && e.motion.transitions {
+		e.motion.everywhere = true
+		return e.motion.transition
+	}
+	if t.In.Effect != nil || t.Out.Effect != nil {
 		s := n.element.motions()
 		s.transition, s.transitions, s.everywhere = t, true, true
 	}
+	return t
 }
 
 // fading is a fade that takes the time of t.
@@ -172,6 +184,8 @@ type mover struct {
 	inParent bool     // parent is the one it was in: it follows its content
 	shift    point    // how far that went
 	again    bool     // it is back while its heir still faded in
+	inherits bool     // it took over from another one
+	within   bool     // it goes away in the picture of another one
 	inner    []*mover // in its picture, that go away in their own way
 	heir     *mover   // it has the same Shared key, and goes on from its place
 }
@@ -190,11 +204,12 @@ type movers struct {
 	styles  map[string]*styleMotion // of the elements with a CSS transition
 	ghosts  []*mover                // that are gone, as long as they are seen
 	clock   time.Time
-	last    time.Time // real time of clock
-	active  bool      // some mover was moving in the last frame
-	view    bool      // the last view asked for its next frame, see Frame.Animate
-	fresh   []*mover  // reused by animate
-	missing []*mover  // the same
+	last    time.Time           // real time of clock
+	active  bool                // some mover was moving in the last frame
+	view    bool                // the last view asked for its next frame, see Frame.Animate
+	fresh   []*mover            // reused by animate
+	missing []*mover            // the same
+	built   map[string]*element // by id, of the frame, for drawGhosts; reused
 }
 
 // longest is the most that the clock advances in a frame while something moves:
@@ -275,11 +290,11 @@ func (m *movers) mover(id string) *mover {
 
 // begin replaces the effect of a mover, at the look it has.
 func (v *mover) begin(p motion.Phase, target float64, t motion.Timing, now time.Time) {
-	old := v.effectLook(now)
+	old := cornered(v.effectLook(now), v.group.Box)
 	v.effect = p.Effect
 	v.show.Precision = showPrecision
 	v.restLeft.Set(0)
-	v.rest = less(old, v.effectLook(now))
+	v.rest = less(old, cornered(v.effectLook(now), v.group.Box))
 	if v.rest != (motion.Look{}) {
 		v.restLeft.Set(1)
 		v.restLeft.To(0, motion.Tween(t.Delay+t.Duration, nil), now)
@@ -294,8 +309,17 @@ func (v *mover) effectLook(now time.Time) motion.Look {
 		l = v.effect(v.show.At(now), motion.Box{W: v.group.Box.W, H: v.group.Box.H})
 	}
 	if k := v.restLeft.At(now); k != 0 {
-		l = more(l, v.rest, k)
+		l = more(cornered(l, v.group.Box), v.rest, k)
 	}
+	return l
+}
+
+// cornered is the same look with the top left corner as its origin, so that looks can
+// be compared.
+func cornered(l motion.Look, box layout.Rect) motion.Look {
+	l.X += l.OriginX * box.W * (1 - l.ScaleX)
+	l.Y += l.OriginY * box.H * (1 - l.ScaleY)
+	l.OriginX, l.OriginY = 0, 0
 	return l
 }
 
@@ -334,16 +358,24 @@ func (v *mover) step(now time.Time) (moving bool) {
 		l := motion.Still
 		// Its shape is not quite that of its heir: it is gone at the end.
 		l.Opacity = min(1, 4*(1-min(v.heir.show.At(now), 1)))
+		if v.spec.hasLook {
+			l = l.With(v.spec.look)
+		}
 		v.group.Look = placed(l, box, at.X-box.X, at.Y-box.Y, ratio(at.W, box.W), ratio(at.H, box.H))
 		return v.heir.travels(now) || v.heir.show.Moving(now)
 	}
 	l := v.effectLook(now)
 	moving = v.show.Moving(now) || v.restLeft.Moving(now)
-	if v.spec.hasLook && v.commands == nil {
+	if v.spec.hasLook {
 		l = l.With(v.spec.look)
 	}
-	moving = v.travels(now) || moving
-	v.group.Look = placed(l, v.group.Box, v.x.At(now)-v.place.X+v.shift.x, v.y.At(now)-v.place.Y+v.shift.y, ratio(v.w.At(now), v.place.W), ratio(v.h.At(now), v.place.H))
+	dx, dy, sx, sy := v.shift.x, v.shift.y, 1.0, 1.0
+	if v.travels(now) || v.commands != nil { // else it is there, whatever the rounding
+		moving = v.travels(now) || moving
+		dx, dy = dx+v.x.At(now)-v.place.X, dy+v.y.At(now)-v.place.Y
+		sx, sy = ratio(v.w.At(now), v.place.W), ratio(v.h.At(now), v.place.H)
+	}
+	v.group.Look = placed(l, v.group.Box, dx, dy, sx, sy)
 	for _, in := range v.inner {
 		moving = in.step(now) || moving
 	}
@@ -371,10 +403,29 @@ func placed(l motion.Look, box layout.Rect, dx, dy, sx, sy float64) motion.Look 
 		}
 		return l
 	}
-	l.X = (l.OriginX*box.W*(1-l.ScaleX)+l.X)*sx + dx
-	l.Y = (l.OriginY*box.H*(1-l.ScaleY)+l.Y)*sy + dy
-	l.ScaleX, l.ScaleY, l.OriginX, l.OriginY = l.ScaleX*sx, l.ScaleY*sy, 0, 0
+	l = cornered(l, box)
+	l.X, l.Y, l.ScaleX, l.ScaleY = l.X*sx+dx, l.Y*sy+dy, l.ScaleX*sx, l.ScaleY*sy
 	return l
+}
+
+// tryStep is stepMotion, which calls effects of the application: a panic there leaves
+// the runtime unlocked, as in a build.
+func (r *runtime) tryStep(now time.Time) (stepped bool) {
+	returned := false
+	defer func() {
+		if !returned {
+			r.mu.Unlock()
+		}
+	}()
+	stepped = r.stepMotion(now)
+	returned = true
+	return stepped
+}
+
+// stop forgets all that moves, when there is nothing to draw it in.
+func (m *movers) stop() {
+	clear(m.all)
+	m.ghosts, m.active = nil, false
 }
 
 // stepMotion prepares the next frame of the animations without a view, when
@@ -481,7 +532,7 @@ func (r *runtime) settle(v *mover, border layout.Rect, origin point, resized boo
 		m.fresh = append(m.fresh, v)
 		return
 	}
-	if place == (layout.Rect{X: v.x.Target(), Y: v.y.Target(), W: v.w.Target(), H: v.h.Target()}) {
+	if v.goesTo(place) {
 		return
 	}
 	t, on := v.spec.glide, v.spec.glides
@@ -503,6 +554,13 @@ func (r *runtime) settle(v *mover, border layout.Rect, origin point, resized boo
 	}
 }
 
+// goesTo reports whether a place is the one it goes to already. The scroll offset is in
+// both, and leaves a rounding error.
+func (v *mover) goesTo(r layout.Rect) bool {
+	near := func(a, b float64) bool { return math.Abs(a-b) < placePrecision }
+	return near(r.X, v.x.Target()) && near(r.Y, v.y.Target()) && near(r.W, v.w.Target()) && near(r.H, v.h.Target())
+}
+
 // around is the element that the one of a transition comes and goes in. A layer is
 // not one: it is there for what it holds.
 func around(e *element) *element {
@@ -515,7 +573,7 @@ func around(e *element) *element {
 
 // enter begins the transition of an element that was not in the last frame.
 func (r *runtime) enter(v *mover) {
-	if v.heirOf(r.motion.ghosts) {
+	if v.inherits {
 		return
 	}
 	v.show.Precision = showPrecision
@@ -532,15 +590,12 @@ func (r *runtime) enter(v *mover) {
 	v.show.To(1, r.motion.timing(in.Timing), r.motion.clock)
 }
 
-func (v *mover) heirOf(ghosts []*mover) bool {
-	return slices.ContainsFunc(ghosts, func(g *mover) bool { return g.heir == v })
-}
-
 // leave keeps the pictures of what is not in the new frame, whose layout is tree,
 // in the order they were drawn in: those that hold others come first.
 func (r *runtime) leave(root *element, tree *layout.Result) {
 	m := &r.motion
 	display := r.output.Display
+	var beside survivors
 	for i := range display {
 		if display[i].Op != "group-push" {
 			continue
@@ -556,12 +611,12 @@ func (r *runtime) leave(root *element, tree *layout.Result) {
 			}
 			continue
 		}
-		old := findPath(r.committed, v.id)
-		if old == nil {
-			continue
+		old := v.e
+		if old == nil || v.within || r.motionIndex.find(tree, v.id) != nil {
+			continue // in a picture that it is a part of, see keep, or it only lost its options
 		}
 		if j := slices.IndexFunc(m.fresh, func(w *mover) bool { return v.spec.shared != "" && w.spec.shared == v.spec.shared }); j >= 0 {
-			if heir := m.fresh[j]; !heir.heirOf(m.ghosts) {
+			if heir := m.fresh[j]; !heir.inherits {
 				r.inherit(heir, v)
 				// The one it had faded in over goes: its own picture is whole.
 				m.ghosts = slices.DeleteFunc(m.ghosts, func(g *mover) bool { return g.heir == v })
@@ -570,11 +625,8 @@ func (r *runtime) leave(root *element, tree *layout.Result) {
 				continue
 			}
 		}
-		if !r.goes(v, old, root, tree) {
+		if !r.goes(v, old, root, tree, &beside) {
 			continue
-		}
-		if g := m.holder(v); g != nil {
-			continue // in a picture that it is a part of, see keep
 		}
 		v.keep(display[i+1:], m.missing)
 		m.goAway(v)
@@ -593,19 +645,30 @@ func (m *movers) goAway(v *mover) {
 	v.begin(out, 0, m.timing(out.Timing), m.clock)
 }
 
-// holder is the picture that v goes away in, or nil.
-func (m *movers) holder(v *mover) *mover {
-	for _, g := range m.ghosts {
-		if slices.Contains(g.inner, v) {
-			return g
+// survivors are the children of an element of the last frame that are still there.
+type survivors struct {
+	of  *element
+	at  []int // their indexes, in order
+	ids []string
+}
+
+// after returns the ids of those after the child at index i.
+func (s *survivors) after(p *element, i int, there func(*element) bool) []string {
+	if s.of != p {
+		*s = survivors{of: p}
+		for j, child := range p.children {
+			if there(child) {
+				s.at, s.ids = append(s.at, j), append(s.ids, idKey(child.identity))
+			}
 		}
 	}
-	return nil
+	k, _ := slices.BinarySearch(s.at, i+1)
+	return s.ids[k:]
 }
 
 // goes reports whether an element that is not there any more goes away with a
 // transition, and notes where its picture stays. root is the new frame.
-func (r *runtime) goes(v *mover, old, root *element, tree *layout.Result) bool {
+func (r *runtime) goes(v *mover, old, root *element, tree *layout.Result, beside *survivors) bool {
 	there := func(e *element) bool { return r.motionIndex.find(tree, idKey(e.identity)) != nil }
 	p := around(old)
 	for p != nil && !there(p) {
@@ -617,20 +680,18 @@ func (r *runtime) goes(v *mover, old, root *element, tree *layout.Result) bool {
 	if p == nil {
 		return false
 	}
-	if now := findPath(root, idKey(p.identity)); now != nil && now.leaving != nil && p == around(old) {
+	if now := findPath(root, idKey(p.identity)); now != nil && now.leads && p == around(old) {
 		v.spec.transition.Out = *now.leaving
 	}
 	if v.spec.transition.Out.Effect == nil {
 		return false
 	}
-	v.parent, v.inParent, v.before = idKey(p.identity), p == old.parent, nil
+	v.parent, v.inParent = idKey(p.identity), p == old.parent
 	at := old
 	for at.parent != nil && at.parent != p {
 		at = at.parent
 	}
-	for _, sibling := range p.children[slices.Index(p.children, at)+1:] {
-		v.before = append(v.before, idKey(sibling.identity))
-	}
+	v.before = beside.after(p, slices.Index(p.children, at), there)
 	return true
 }
 
@@ -646,7 +707,7 @@ func (r *runtime) inherit(heir, v *mover) {
 	heir.y.To(heir.place.Y, t, m.clock)
 	heir.w.To(heir.place.W, t, m.clock)
 	heir.h.To(heir.place.H, t, m.clock)
-	heir.effect, heir.show.Precision = motion.Fade(), showPrecision
+	heir.effect, heir.show.Precision, heir.inherits = motion.Fade(), showPrecision, true
 	if heir.show.Set(0); heir.again {
 		heir.show.Set(1 - v.show.At(m.clock)) // the same mix of both, the other way
 	}
@@ -684,6 +745,7 @@ func (v *mover) keep(display []layout.Command, missing []*mover) {
 		if k := slices.IndexFunc(missing, func(in *mover) bool {
 			return &in.group == c.Group && in.spec.everywhere && in.spec.transition.Out.Effect != nil
 		}); k >= 0 {
+			missing[k].within = true
 			v.inner = append(v.inner, missing[k])
 			continue
 		}
@@ -693,13 +755,24 @@ func (v *mover) keep(display []layout.Command, missing []*mover) {
 }
 
 // raise draws what takes over from another element after its siblings: it can cross
-// them on its way.
+// them on its way. Several of them keep their order.
 func (r *runtime) raise(f *Frame, out *layout.Output) {
-	for _, v := range r.motion.all {
-		if v.spec.shared == "" || v.e.parent == nil || !v.travels(r.motion.clock) {
-			continue
+	m := &r.motion
+	raised := m.missing[:0]
+	for _, v := range m.all {
+		if v.spec.shared != "" && v.e != nil && v.e.parent != nil && v.travels(m.clock) {
+			raised = append(raised, v)
 		}
-		from := slices.IndexFunc(out.Display, func(c layout.Command) bool { return c.Group == &v.group })
+	}
+	if m.missing = raised; len(raised) == 0 {
+		return
+	}
+	at := func(v *mover) int {
+		return slices.IndexFunc(out.Display, func(c layout.Command) bool { return c.Group == &v.group })
+	}
+	slices.SortFunc(raised, func(a, b *mover) int { return at(a) - at(b) })
+	for _, v := range raised {
+		from := at(v)
 		if from < 0 {
 			continue
 		}
@@ -746,11 +819,16 @@ func (r *runtime) drawGhosts(f *Frame, out *layout.Output) {
 		return
 	}
 	r.indexPaint(f.root, out)
+	if m.built == nil {
+		m.built = make(map[string]*element)
+	}
+	index(m.built, f.root)
+	defer clear(m.built)
 	r.paintCmds, r.deferred = r.paintCmds[:0], r.deferred[:0]
 	kept := m.ghosts[:0]
 	for _, g := range m.ghosts {
 		at := r.ghostSlot(g, f, out)
-		if at < 0 || !g.step(m.clock) {
+		if at < 0 || r.motionIndex.find(out.Tree, g.id) != nil || !g.step(m.clock) {
 			continue
 		}
 		start := len(r.paintCmds)
@@ -766,6 +844,14 @@ func (r *runtime) drawGhosts(f *Frame, out *layout.Output) {
 	r.insertRuns(out, len(r.paintCmds))
 }
 
+// index adds an element and all it holds to a map by id.
+func index(all map[string]*element, e *element) {
+	all[idKey(e.identity)] = e
+	for _, child := range e.children {
+		index(all, child)
+	}
+}
+
 // ghostSlot returns where in the display list the picture of g goes, or -1.
 func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
 	if g.heir != nil {
@@ -774,7 +860,7 @@ func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
 		}
 		return g.heir.e.paintFirst
 	}
-	parent := findPath(f.root, g.parent)
+	parent := r.motion.built[g.parent]
 	if parent == nil {
 		return -1
 	}
@@ -787,10 +873,8 @@ func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
 		g.shift = point{origin.x - g.origin.x, origin.y - g.origin.y}
 	}
 	for _, id := range g.before {
-		for _, sibling := range parent.children {
-			if sibling.paintFirst >= 0 && idKey(sibling.identity) == id {
-				return sibling.paintFirst
-			}
+		if sibling := r.motion.built[id]; sibling != nil && sibling.paintFirst >= 0 {
+			return sibling.paintFirst
 		}
 	}
 	return r.endOf(parent, len(out.Display))

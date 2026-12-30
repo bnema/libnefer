@@ -86,3 +86,27 @@ func TestCSSTransitionOff(t *testing.T) {
 		require.False(t, s.after(time.Second))
 	})
 }
+
+func TestOwnColorIsNotInherited(t *testing.T) {
+	onStage(t, ``, func(s *stage) {
+		s.r.styles = css.Compile(css.UA(), css.Parse(`text,slider{display:block;width:60px;height:20px} column{transition:all 100ms linear;color:#000000;accent-color:#000000} column.on{color:#ff0000;accent-color:#ff0000} text.own{color:#ff0000}`))
+		value := 50.0
+		view := func(class string) func(Node) {
+			return func(root Node) {
+				col := root.Column(Key("a"), Class(class))
+				col.Rect(0, 0, 100, 100)
+				col.Text("hello", Class("own"))
+				col.Slider("", &value, 0, 100, 1)
+			}
+		}
+		s.show(view("off"))
+		s.show(view("on"))
+		s.after(50 * time.Millisecond)
+		require.InDelta(t, 1, s.command("text").Color.R, 1e-6)
+		accent := false
+		for _, c := range s.r.output.Display {
+			accent = accent || c.Op == "rect" && c.Color.R > 0.49 && c.Color.R < 0.51
+		}
+		require.True(t, accent, "the slider follows")
+	})
+}

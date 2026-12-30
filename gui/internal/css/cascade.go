@@ -97,7 +97,10 @@ type memoNode struct {
 // Computed holds both the typed style and the identity needed for descendant matching.
 type Computed struct {
 	Style *Style
-	node  *memoNode
+	// ColorInherited and AccentInherited report that the parent gives that color.
+	ColorInherited, AccentInherited bool
+
+	node *memoNode
 }
 
 // Engine is single-goroutine only; neither Compute nor EndFrame is synchronized.
@@ -492,7 +495,11 @@ func (en *Engine) Compute(e *Element, parent *Computed) *Computed {
 	}
 	n.style = style
 
-	c := &Computed{Style: style, node: n}
+	inherits := func(id propertyID) bool {
+		d := winners[id].decl
+		return p != nil && (d == nil || d.text == "inherit" || d.text == "unset")
+	}
+	c := &Computed{Style: style, node: n, ColorInherited: inherits(p_color), AccentInherited: inherits(p_accent_color)}
 	en.memo[k] = c
 	return c
 }

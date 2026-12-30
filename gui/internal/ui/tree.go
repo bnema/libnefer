@@ -143,9 +143,9 @@ type element struct {
 	hasFixedW, hasFixedH bool
 	motion               *motionSpec // of the options, when moves is set; reused
 	moves                bool
-	leaving              *motion.Phase // Leaving option
-	look                 *restyled     // storage of computed, when restyled is set; reused
-	own                  *css.Computed // that of the style sheet then
+	leaving              *motion.Phase // Leaving option, when leads is set; reused
+	leads                bool
+	look                 *restyled // storage of computed, when restyled is set; reused
 	restyled             bool
 	ln                   layout.Node // reused by layoutTree; never read after layout.Layout returns
 }

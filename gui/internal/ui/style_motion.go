@@ -28,9 +28,14 @@ func (f *Frame) transition(e *element) {
 	}
 	style := e.computed.Style
 	paint, changed := style.Paint(), false
-	// The color of an ancestor that changes is inherited on the way.
-	if p := e.parent; p != nil && p.restyled && p.own.Style.Color == paint.Color && p.own.Style.Color != p.computed.Style.Color {
-		paint.Color, changed = p.computed.Style.Color, true
+	// The colors of an ancestor that change are inherited on the way.
+	if p := e.parent; p != nil && p.restyled {
+		if now := p.computed.Style.Color; e.computed.ColorInherited && now != paint.Color {
+			paint.Color, changed = now, true
+		}
+		if now := p.computed.Style.AccentColor; e.computed.AccentInherited && now != paint.Accent {
+			paint.Accent, changed = now, true
+		}
 	}
 	if len(style.Transitions) > 0 {
 		changed = f.owner.motion.blend(f, e, &paint) || changed
@@ -41,7 +46,7 @@ func (f *Frame) transition(e *element) {
 	if e.look == nil {
 		e.look = new(restyled)
 	}
-	e.own, e.restyled = e.computed, true
+	e.restyled = true
 	e.look.style = *style
 	e.look.style.SetPaint(paint)
 	e.look.computed = e.computed.Restyled(&e.look.style)

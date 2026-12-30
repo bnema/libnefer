@@ -56,6 +56,8 @@ func timings() map[string]Timing {
 	return map[string]Timing{
 		"tween":  Tween(300*time.Millisecond, nil),
 		"bezier": Tween(300*time.Millisecond, EaseInOut),
+		"quint":  Tween(300*time.Millisecond, QuintOut),
+		"expo":   Tween(300*time.Millisecond, ExpoOut),
 		"calm":   Spring(300*time.Millisecond, 0),
 		"bouncy": Spring(300*time.Millisecond, 0.4),
 		"slow":   Spring(300*time.Millisecond, -0.4),
@@ -150,6 +152,16 @@ func TestLaunch(t *testing.T) {
 	v.Launch(0, 1000, Spring(300*time.Millisecond, 0), start)
 	require.Greater(t, v.At(after(20)), 5.0, "it goes on with its speed first")
 	require.Zero(t, v.At(after(5000)))
+}
+
+func TestNotANumber(t *testing.T) {
+	var v Value
+	v.Set(3)
+	v.To(math.NaN(), Spring(time.Second, 0), start)
+	require.False(t, v.Moving(start))
+	require.Equal(t, 3.0, v.At(start))
+	v.Launch(5, math.Inf(1), Spring(time.Second, 0), start)
+	require.Equal(t, 5.0, v.At(after(9000)))
 }
 
 func TestSameTargetDoesNotRestart(t *testing.T) {

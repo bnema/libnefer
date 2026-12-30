@@ -288,7 +288,8 @@ func (r *Renderer) SetTextLook(look TextLook) {
 	r.rt.Redraw()
 }
 
-// SetMotion replaces RendererConfig.Motion. Off also ends what is moving. A closed
+// SetMotion replaces RendererConfig.Motion. Off also ends what is moving. Each call
+// requests a frame, even without a change: do not call it in every frame. A closed
 // Renderer ignores the call.
 func (r *Renderer) SetMotion(m Motion) {
 	if r.closed {
@@ -694,6 +695,9 @@ func (r *Renderer) Measure[T any](model *T, view func(*Frame, *T), maxWidth floa
 		wake: make(chan struct{}, 1), styles: r.rt.styles, textEngine: r.rt.textEngine,
 		width: maxWidth, height: tall, scale: 1, redraw: true,
 		edits: make(map[string]*edit.State), measuring: true,
+	}
+	if tmp.motion.config, tmp.motion.clock = r.rt.motion.config, r.rt.motion.clock; tmp.motion.clock.IsZero() {
+		tmp.motion.clock = time.Now()
 	}
 	if !tmp.Build(func(f *Frame) { view(f, model) }) {
 		if tmp.layoutErr != nil {

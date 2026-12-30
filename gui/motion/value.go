@@ -54,7 +54,7 @@ type Value struct {
 	moving   bool
 }
 
-// At rest at x: Set stops any movement there.
+// Set puts the value at rest at x, and stops any movement.
 func (v *Value) Set(x float64) { *v = Value{Precision: v.Precision, from: x, to: x} }
 
 // Target is where the value goes, or rests.
@@ -72,8 +72,15 @@ func (v *Value) To(x float64, t Timing, now time.Time) {
 	v.Launch(x, v.Speed(now), t, now)
 }
 
-// Launch is To with a speed, per second, such as that of a finger that lets go.
+// Launch is To with a speed, per second, such as that of a finger that lets go. A
+// target that is not a finite number is ignored.
 func (v *Value) Launch(x, speed float64, t Timing, now time.Time) {
+	if !finite(x) {
+		return
+	}
+	if !finite(speed) {
+		speed = 0
+	}
 	from := v.At(now)
 	if t.Duration <= 0 && t.Delay <= 0 {
 		v.Set(x)
@@ -129,7 +136,7 @@ func (v *Value) tween(t float64) (x, speed float64) {
 	way, ease := v.to-v.from, v.timing.Ease
 	extra := 0.0
 	if v.speed != 0 {
-		slope := min(max((ease(h)-ease(0))/h, -4), 4) // some curves start upright
+		slope := min(max((ease(h)-ease(0))/h, -8), 8) // some curves start upright
 		extra = v.speed*d - way*slope
 	}
 	at := func(p float64) float64 { return v.from + way*ease(p) + extra*p*(1-p)*(1-p) }
@@ -204,5 +211,7 @@ func (v *Value) settle() time.Duration {
 	}
 	return seconds(math.Log(max(most/near, 1)) / decay)
 }
+
+func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }
 
 func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }

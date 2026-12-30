@@ -634,8 +634,11 @@ func (r *runtime) applyHeld() bool {
 		rest := copy(r.held, r.held[min(n, len(r.held)):])
 		clear(r.held[rest:])
 		r.held = r.held[:rest]
-		if now := time.Now(); r.deadline.IsZero() || r.deadline.After(now) {
-			r.deadline = now
+		now := time.Now()
+		for _, at := range [2]*time.Time{&r.deadline, &r.viewDeadline} {
+			if at.IsZero() || at.After(now) {
+				*at = now
+			}
 		}
 		r.mu.Unlock()
 	}()

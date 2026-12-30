@@ -53,7 +53,8 @@ func (a CellArea) At(x, y float64) (col, row int) {
 //
 // The node has no size of its own: give it one in CSS, for example with
 // flex-grow. The grid is clipped to the content box. It is borrowed until the
-// next view call: change it only together with Invalidate.
+// next view call: change it only together with Invalidate. When it goes away with a
+// Transition, its picture is copied in the frame without it: change it after that.
 func (n Node) Cells(grid *CellGrid, options ...ContainerOption) CellArea {
 	child := n.child("cells", "", options)
 	if !child.valid() || child.element.computed == nil {

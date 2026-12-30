@@ -43,12 +43,7 @@ func CircOut(t float64) float64    { return out(t, CircIn) }
 func CircInOut(t float64) float64  { return inOut(t, CircIn) }
 
 // ExpoIn starts very slowly.
-func ExpoIn(t float64) float64 {
-	if t <= 0 {
-		return 0
-	}
-	return math.Exp2(10 * (t - 1))
-}
+func ExpoIn(t float64) float64 { return (math.Exp2(10*t) - 1) / 1023 }
 func ExpoOut(t float64) float64   { return out(t, ExpoIn) }
 func ExpoInOut(t float64) float64 { return inOut(t, ExpoIn) }
 

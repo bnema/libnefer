@@ -74,7 +74,6 @@ type Model struct {
 	Loop    bool
 	Picked  []bool // of the catalogue
 	Curve   string
-	Out     bool // the exit takes the same time as the entrance
 	Off     bool
 	Dialog  bool
 	Cards   []card

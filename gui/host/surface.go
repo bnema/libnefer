@@ -152,7 +152,7 @@ func (s *Surface[T]) SetTextLook(look gui.TextLook) {
 }
 
 // SetMotion changes how things are animated, see gui.Renderer.SetMotion, also for
-// every renderer built later.
+// every renderer built later. Each call requests a frame.
 func (s *Surface[T]) SetMotion(m gui.Motion) {
 	s.cfg.Renderer.Motion = m
 	if s.r != nil {

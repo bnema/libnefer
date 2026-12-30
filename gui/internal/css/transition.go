@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -104,7 +105,8 @@ func duration(s string) (time.Duration, bool) {
 		unit, number = time.Millisecond, milli
 	}
 	v, ok := finite(number)
-	return time.Duration(v * float64(unit)), ok && number != s && v <= 3600 && v >= -3600
+	v *= float64(unit)
+	return time.Duration(v), ok && number != s && math.Abs(v) <= float64(time.Hour)
 }
 
 // setCurve reads a curve of CSS, or spring() with the bounce of motion.Spring.
@@ -264,4 +266,8 @@ func mixShadows(dst, a, b []Shadow, t float64) []Shadow {
 
 // Restyled returns c with another style to draw. The styles of its descendants
 // still come from c.
-func (c *Computed) Restyled(s *Style) Computed { return Computed{Style: s, node: c.node} }
+func (c *Computed) Restyled(s *Style) Computed {
+	r := *c
+	r.Style = s
+	return r
+}

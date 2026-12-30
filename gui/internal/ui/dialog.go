@@ -40,10 +40,8 @@ func (f *Frame) Dialog(open *bool, options ...ContainerOption) (Node, bool) {
 	f.widget(layer.element)
 	backdrop := layer.child("backdrop", "", nil)
 	backdrop.Rect(0, 0, f.width, f.height)
-	t := f.owner.motion.config.Dialog
-	f.animated(backdrop, fading(t))
 	panel := backdrop.child("dialog", "dialog", options)
-	f.animated(panel, t)
+	f.animated(backdrop, fading(f.animated(panel, f.owner.motion.config.Dialog)))
 	return panel, true
 }
 

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -537,4 +538,184 @@ func TestStepsDoNotAllocate(t *testing.T) {
 		})
 		require.LessOrEqual(t, n, 2.0) // of the test itself
 	})
+}
+
+// Input that waited asks for a view, even when it changes nothing.
+func TestHeldInputAsksForAView(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		view := func(root Node) { root.Pressable(Key("p"), Class("a")) }
+		s.show(view)
+		s.rest()
+		for _, kind := range []string{"press", "release", "press", "release", "motion"} {
+			s.r.route(platformInput{Kind: kind, X: 5, Y: 5, Button: pointerPrimary})
+		}
+		s.rest()
+		at, waits := (&Renderer{rt: s.r}).Deadline()
+		require.False(t, waits && !at.After(time.Now()), "the deadline stays elapsed")
+	})
+}
+
+func TestPanicInAnEffect(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		wrong := false
+		effect := func(t float64, b motion.Box) motion.Look {
+			if wrong {
+				panic("effect")
+			}
+			return motion.Still
+		}
+		s.show(nothing)
+		s.show(func(root Node) {
+			root.Box(Key("a"), Class("a"), Transition(motion.Both(effect, even))).Rect(0, 0, 50, 20)
+		})
+		wrong = true
+		time.Sleep(10 * time.Millisecond)
+		require.Panics(t, func() { s.frame() })
+		wrong = false
+		require.True(t, s.r.mu.TryLock(), "unlocked")
+		s.r.mu.Unlock()
+		s.r.Redraw()
+		s.rest()
+	})
+}
+
+func TestViewWithoutRoot(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(fadeBox("a", 0))
+		s.show(nothing)
+		s.r.Redraw()
+		s.r.Build(func(*Frame) {})
+		time.Sleep(time.Second)
+		require.False(t, s.r.Build(func(*Frame) {}))
+	})
+}
+
+func TestSharedKeepTheirOrder(t *testing.T) {
+	onStage(t, ``, func(s *stage) {
+		view := func(set string, by float64) func(Node) {
+			return func(root Node) {
+				for i := range 6 {
+					key := string(rune('0' + i))
+					root.Box(Key(set+key), Inline("background:rgb("+key+"0,0,0)"), Shared(key, even)).Rect(by+float64(i), 0, 50, 20)
+				}
+			}
+		}
+		s.show(view("a", 0))
+		s.show(view("b", 100))
+		for range 8 {
+			s.show(view("b", 100))
+			last := -1.0
+			for _, c := range s.r.output.Display {
+				if c.Op == "rect" {
+					require.GreaterOrEqual(t, c.Color.R, last)
+					last = c.Color.R
+				}
+			}
+		}
+	})
+}
+
+// Work grows with the number of elements that go, not with its square.
+func TestManyGo(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		list := func(n int) func(Node) {
+			return func(root Node) {
+				for i := range n {
+					fadeBox(strconv.Itoa(i), float64(i))(root)
+				}
+			}
+		}
+		s.show(list(600))
+		s.show(list(300))
+		require.Len(t, s.r.motion.ghosts, 300)
+		for _, g := range s.r.motion.ghosts {
+			require.Empty(t, g.before, "only those that are still there")
+		}
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+func TestLosingAnOptionIsNotLeaving(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		s.show(fadeBox("a", 0))
+		s.show(func(root Node) { root.Box(Key("a"), Class("a")).Rect(0, 0, 50, 20) })
+		require.Empty(t, s.r.motion.ghosts)
+		s.show(shared("a", 0, 50))
+		s.show(func(root Node) {
+			root.Box(Key("a"), Class("a")).Rect(0, 0, 50, 20)
+			shared("b", 100, 50)(root)
+		})
+		require.Empty(t, s.groups(), "it did not take over from one that stays")
+	})
+}
+
+func TestGoneKeepsItsLook(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		l := motion.Still
+		l.Opacity, l.X = 0.3, 40
+		s.show(func(root Node) {
+			root.Box(Key("a"), Class("a"), Look(l), Transition(motion.Both(motion.Fade(), even))).Rect(0, 0, 50, 20)
+		})
+		s.show(nothing)
+		require.InDelta(t, 0.3, s.only().Look.Opacity, 1e-6)
+		require.InDelta(t, 40, s.only().Look.X, 1e-6)
+	})
+}
+
+func TestOtherOriginDoesNotJump(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		way := motion.Transition{In: motion.Phase{Effect: motion.From(0, 0, motion.Scale(0)), Timing: even}, Out: motion.Phase{Effect: motion.Fade(), Timing: even}}
+		s.show(nothing)
+		s.show(func(root Node) { root.Box(Key("a"), Class("a"), Transition(way)).Rect(0, 0, 200, 20) })
+		s.after(50 * time.Millisecond)
+		left := func() float64 { g := s.only(); return cornered(g.Look, g.Box).X }
+		before := left()
+		s.show(nothing)
+		require.InDelta(t, before, left(), 1e-6)
+		require.InDelta(t, 0.5, s.only().Look.ScaleX, 1e-6)
+	})
+}
+
+func TestScrollIsNotAMove(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		view := func(root Node) {
+			list := root.Scroll(Key("list"))
+			list.Rect(0, 0, 100, 100)
+			for i := range 20 {
+				list.Box(Key(strconv.Itoa(i)), Class("a"), Inline("height:20.3px"), Glide(even))
+			}
+		}
+		s.show(view)
+		s.r.route(platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceWheel, Value120Y: 240})
+		for range 60 {
+			s.after(5 * time.Millisecond)
+			require.Empty(t, s.groups())
+			require.False(t, s.r.motion.active)
+		}
+	})
+}
+
+func TestDialogWithItsOwnTransition(t *testing.T) {
+	onStage(t, `backdrop,dialog{background:red}`, func(s *stage) {
+		open := true
+		view := func(root Node) {
+			root.frame.Dialog(&open, Transition(motion.Both(motion.Scale(0.5), even)))
+		}
+		s.show(nothing)
+		s.show(view)
+		all := s.groups()
+		require.Len(t, all, 2)
+		require.InDelta(t, 0.5, all[1].Look.ScaleX, 1e-6)
+	})
+}
+
+func TestMeasureHasTheSameClock(t *testing.T) {
+	r, _ := newTestRenderer(t)
+	r.rt.motion.config.Slow = 10
+	r.rt.motion.clock = time.Unix(5000, 0)
+	var seen time.Time
+	_, _, err := r.Measure(&struct{}{}, func(f *Frame, _ *struct{}) { f.Root(); seen = f.Clock() }, 100)
+	require.NoError(t, err)
+	require.Equal(t, time.Unix(5000, 0), seen)
 }

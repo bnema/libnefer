@@ -208,12 +208,14 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			r.mu.Unlock()
 			return false
 		}
-		if r.stepMotion(now) {
+		if r.tryStep(now) {
 			r.mu.Unlock()
 			return true
 		}
 	}
-	r.motion.tick(now)
+	if !r.measuring { // else it has the clock of the Renderer
+		r.motion.tick(now)
+	}
 	scrolling := r.stepScrolls(now)
 	events := r.pending
 	r.pending = nil
@@ -357,6 +359,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.output, r.outputArena = out, nextLayout
 		r.outputSize, r.outputScale = layout.Size{W: opts.Width, H: opts.Height}, scale
 		r.outputIndex.reset()
+	}
+	if f.root == nil {
+		r.motion.stop()
 	}
 	r.committed, r.committedArena, r.committedGen, r.committedStyles = f.root, next, gen, f.styles
 	if r.output.Tree != nil && f.root != nil && r.virtualsShort(f.virtuals) {

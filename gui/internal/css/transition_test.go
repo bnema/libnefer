@@ -27,6 +27,8 @@ func TestParseTransitions(t *testing.T) {
 	require.Equal(t, 0.5, style("1s steps(2)").Of(PaintColor).Ease(0.7))
 	require.Empty(t, style("none").Transitions)
 
+	require.Equal(t, 5*time.Second, style("color 5000ms").Of(PaintColor).Duration)
+
 	for _, wrong := range []string{"", "color", "width 1s", "1s 1s 1s", "-1s", "1", "1s ease linear", "1s cubic-bezier(2,0,0,1)", "1s cubic-bezier(0,0)", "1s spring(3)", "1s steps(0)", "1s spring(x)", "color 1s,", "9999s", "1s nope("} {
 		require.Empty(t, style(wrong).Transitions, wrong)
 	}
