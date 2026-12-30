@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,12 +22,13 @@ type prose struct {
 	texts  []string
 	blocks []Block
 	built  int
+	row    float64
 }
 
 func (p *prose) RowText(row int) string { return p.texts[row] }
 
 func newProse(t *testing.T, count int) *prose {
-	p := &prose{r: textHitRuntime(t)}
+	p := &prose{r: textHitRuntime(t), row: 8}
 	p.r.width, p.r.height = 400, 600
 	for i := range count {
 		p.texts = append(p.texts, fmt.Sprintf("block %d words", i))
@@ -37,7 +39,7 @@ func newProse(t *testing.T, count int) *prose {
 }
 
 func (p *prose) view(f *Frame) {
-	rows := f.Root().VirtualList(len(p.texts), 8, nil, Key("vl"), Inline("height:200px"), Blocks(p.blocks))
+	rows := f.Root().VirtualList(len(p.texts), p.row, nil, Key("vl"), Inline("height:200px"), Blocks(p.blocks))
 	p.drag.Track(rows, p)
 	p.built = 0
 	after := func(i int) {
@@ -103,6 +105,66 @@ func TestTextBlocksAreVirtual(t *testing.T) {
 		few, many := newProse(t, 100), newProse(t, 10_000)
 		assert.Equal(t, few.built, many.built)
 		assert.Less(t, many.built, 20)
+	})
+}
+
+// The rows only number the blocks: they can be far thinner than a pixel, and
+// the last block still shows whole at the end.
+func TestThinRowsReachTheLastBlock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, row := range []float64{8, 1, 0.01} {
+			p := newProse(t, 2000)
+			p.row = row
+			p.settle()
+			p.r.route(platformInput{Kind: "motion", X: 20, Y: 20})
+			for range 3 {
+				p.r.route(platformInput{Kind: "axis", X: 20, Y: 20, DY: 1e7})
+				p.settle()
+			}
+			list := p.r.committed.children[0]
+			view := resultByID(p.r.output.Tree, idKey(list.identity)).Content
+			var last *element
+			for _, e := range list.children[0].children {
+				if e.typ == "vlblock" && e.key == "1999" {
+					last = e
+				}
+			}
+			require.NotNil(t, last, "row %g", row)
+			n := resultByID(p.r.output.Tree, idKey(last.identity))
+			assert.InDelta(t, view.Y+view.H, n.Border.Y+n.Border.H, 1.5, "row %g", row)
+		}
+	})
+}
+
+// The heights are estimates until measured: End still ends on the last block.
+func TestEndReachesTheLastOfUnmeasuredBlocks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProse(t, 2000)
+		for i := range p.blocks {
+			p.blocks[i].Estimate = 5 // far too little
+		}
+		p.row = 0.01
+		p.settle()
+		x, y := p.start(t, "0")
+		p.pointer("motion", x, y)
+		p.pointer("press", x, y)
+		p.pointer("release", x, y)
+		p.r.route(key("end"))
+		for range 200 {
+			time.Sleep(16 * time.Millisecond)
+			p.build()
+		}
+		list := p.r.committed.children[0]
+		view := resultByID(p.r.output.Tree, idKey(list.identity)).Content
+		var last *element
+		for _, e := range list.children[0].children {
+			if e.typ == "vlblock" && e.key == "1999" {
+				last = e
+			}
+		}
+		require.NotNil(t, last)
+		n := resultByID(p.r.output.Tree, idKey(last.identity))
+		assert.InDelta(t, view.Y+view.H, n.Border.Y+n.Border.H, 1.5)
 	})
 }
 

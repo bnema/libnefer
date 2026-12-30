@@ -413,6 +413,10 @@ func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift b
 		r.dropBlockReveal(n.ID)
 	}
 	m.ScrollTo(dest, at)
+	if vertical && name == "end" && e.vm.blocks != nil {
+		// The heights below are estimates: the motion follows the end.
+		m.aimRow, m.aiming, m.retries = e.vm.count, true, 0
+	}
 	r.stepAxes(n.ID, a, at, max)
 	return true
 }
