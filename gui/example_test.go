@@ -112,9 +112,8 @@ func Example_dataDisplay() {
 	var _ gui.BranchEvent
 }
 
-// Example_selectableText shows the mouse selection loop over a virtual list:
-// texts marked with TextOffset, Rows.Press for the gesture, Rows.TextAt for
-// the position, Rows.DragScroll near the edges and TextDrag for the state.
+// Example_selectableText shows mouse selection over a virtual list: texts
+// marked with TextOffset, and TextDrag.Track for the gesture.
 // It needs a Renderer, so it is compiled but not run by go test.
 func Example_selectableText() {
 	type model struct {
@@ -123,28 +122,7 @@ func Example_selectableText() {
 	}
 	view := func(f *gui.Frame, m *model, src gui.TextSource) {
 		rows := f.Root().VirtualList(len(m.lines), 20, nil, gui.NoKeyScroll(true))
-		press := rows.Press() // readable before the rows are built
-		at := func(h gui.TextHit) gui.TextPos {
-			if m.drag.Cells { // block cursor: both ends are characters
-				return gui.TextPos{Row: h.Row, Offset: h.Cell}
-			}
-			return gui.TextPos{Row: h.Row, Offset: h.Caret}
-		}
-		switch {
-		case press.Pressed():
-			if h, ok := rows.TextAt(press.Pointer()); ok {
-				m.drag.Press(src, at(h), press.Clicks())
-			}
-		case press.Dragging():
-			x, y := press.Pointer()
-			rows.DragScroll(y)
-			if h, ok := rows.TextAt(x, y); ok {
-				m.drag.Move(src, at(h))
-			}
-		}
-		if press.Released() { // a click or the end of a drag
-			m.drag.Release()
-		}
+		m.drag.Track(rows, src) // before the rows are built
 		for i := rows.First(); i < rows.Last(); i++ {
 			row := rows.Row(i).Row()
 			row.Text(fmt.Sprint(i+1), gui.Class("gutter")) // not selectable

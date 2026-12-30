@@ -59,7 +59,7 @@ func (f *Frame) resolveSpans(e *element) {
 			j++
 		}
 		if j < known {
-			e.spanColors, e.spanFills = append(e.spanColors, table[j].color), append(e.spanFills, table[j].fill)
+			e.addSpan(table[j].color, table[j].fill)
 			continue
 		}
 		f.spanClass[0] = c
@@ -69,9 +69,21 @@ func (f *Frame) resolveSpans(e *element) {
 			table[known].class, table[known].color, table[known].fill = c, color, fill
 			known++
 		}
-		e.spanColors, e.spanFills = append(e.spanColors, color), append(e.spanFills, fill)
+		e.addSpan(color, fill)
 	}
 	f.spanClass[0] = ""
+}
+
+// addSpan keeps the colors of the next span. spanFills stops at the last span
+// with a background: texts that only color their spans keep none.
+func (e *element) addSpan(color, fill css.Color) {
+	if fill.A > 0 {
+		for len(e.spanFills) < len(e.spanColors) {
+			e.spanFills = append(e.spanFills, css.Color{})
+		}
+		e.spanFills = append(e.spanFills, fill)
+	}
+	e.spanColors = append(e.spanColors, color)
 }
 
 // textSpans converts the element's byte spans to the layout's rune spans in
@@ -101,7 +113,11 @@ func textSpans(dst []layout.TextSpan, e *element) []layout.TextSpan {
 		start := runeAt(sp.Start)
 		stop := runeAt(sp.End)
 		if stop > start {
-			dst = append(dst, layout.TextSpan{Start: start, End: stop, Color: e.spanColors[i], Background: e.spanFills[i]})
+			span := layout.TextSpan{Start: start, End: stop, Color: e.spanColors[i]}
+			if i < len(e.spanFills) {
+				span.Background = e.spanFills[i]
+			}
+			dst = append(dst, span)
 		}
 		end = sp.End
 	}

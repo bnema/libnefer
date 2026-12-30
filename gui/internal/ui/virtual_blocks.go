@@ -12,13 +12,14 @@ import (
 
 // Block is content of its own height that a VirtualList shows after one of its
 // rows. It is not a row: row indexes, selection, Press and TextAt rows ignore
-// it.
+// it, unless Text is set.
 type Block struct {
 	After    int     // the row it follows; -1 is before the first row
 	Key      string  // unique in the list: identifies its state and measured height
 	Estimate float64 // height used until it is measured
 	// Text makes the block part of the list's text: a press on it is one of
-	// Rows.Press, and Rows.TextAt looks in it, with After as the row.
+	// Rows.Press, and Rows.TextAt looks in it, with After as the row. It has
+	// no effect on a block before the first row.
 	Text bool
 }
 
@@ -382,7 +383,7 @@ func (r Rows) Block(key string, options ...ContainerOption) (Node, bool) {
 	if b != nil && r.content.valid() {
 		if k, ok := b.index[key]; ok && (k >= r.lo && k < r.hi || k == r.kept) {
 			n := r.block(key, k == r.kept, options)
-			if n.element != nil && b.list[k].Text {
+			if n.element != nil && b.list[k].Text && b.list[k].After >= 0 {
 				n.element.textRow, n.element.index = true, b.list[k].After
 			}
 			return n, true

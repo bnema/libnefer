@@ -33,7 +33,8 @@ func (n Node) TextAt(x, y float64) (TextHit, bool) {
 	return q.hit(n.element.prev, x, y)
 }
 
-// TextAt is Node.TextAt over the list's rows: y is clamped to the list's
+// TextAt is Node.TextAt over the list's rows and text blocks, without the lists
+// and tables inside them: y is clamped to the list's
 // last presented viewport and to the rows built in the previous frame, and
 // the row whose band holds y is searched. A row without marked text gives
 // {Row: i}. It reports false for a list that had no rows built.
@@ -42,6 +43,7 @@ func (r Rows) TextAt(x, y float64) (TextHit, bool) {
 		return TextHit{}, false
 	}
 	q := r.box.frame.textQuery()
+	q.own = true // a list inside a row has its own rows
 	box := q.result(r.box.element.prev)
 	if box == nil {
 		return TextHit{}, false
@@ -79,6 +81,7 @@ func (r Rows) TextAt(x, y float64) (TextHit, bool) {
 type textQuery struct {
 	index *resultIndex
 	tree  *layout.Result
+	own   bool // leave the texts of lists and tables inside the scope
 }
 
 func (f *Frame) textQuery() textQuery {
@@ -136,6 +139,9 @@ func (q textQuery) pieces(e *element, f func(*element, *layout.Result)) {
 		return
 	}
 	for _, c := range e.children {
+		if q.own && (c.typ == "virtuallist" || c.typ == "tablebody") {
+			continue
+		}
 		q.pieces(c, f)
 	}
 }

@@ -810,7 +810,7 @@ func (r *runtime) apply(in platformInput) {
 				}
 			}
 			captured := r.lookup(idKey(s.capture))
-			if captured != nil && takesPress(captured) && !captured.disabled {
+			if captured != nil && pressLike(captured.typ) && !captured.disabled {
 				if !s.dragged && s.pastDragSlop(in.X, in.Y) {
 					s.dragged = true
 					s.clicks.reset() // a drag is not part of a click run
@@ -847,7 +847,7 @@ func (r *runtime) apply(in platformInput) {
 					}
 					// Every second press of a run double-activates; Clicks
 					// cycles 1, 2, 3.
-					if s.clicks.press(target.identity, at, in.X, in.Y)%2 == 0 {
+					if s.clicks.press(target.identity, at, in.X, in.Y)%2 == 0 && !target.textRow {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "double-activate", X: in.X, Y: in.Y})
 						if c := selectContainer(target); c != nil {
 							r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: opActivate, Text: target.value, Index: target.index})
@@ -866,7 +866,7 @@ func (r *runtime) apply(in platformInput) {
 					if l := rowList(target); l != nil && in.Button == pointerSecondary {
 						s.listSecondary, s.listSecondaryX, s.listSecondaryY = l.identity, in.X, in.Y
 					}
-					if pressable && in.Button == pointerSecondary {
+					if pressable && !target.textRow && in.Button == pointerSecondary {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "secondary", X: in.X, Y: in.Y})
 					}
 				}
@@ -886,8 +886,8 @@ func (r *runtime) apply(in platformInput) {
 				// column resizer press, or one on a splitter out of the focus,
 				// keeps the focus where it was.
 				focusTarget := target
-				if target != nil && target.textRow && target.parent != nil {
-					focusTarget = target.parent.parent // the list of the block
+				if list := textList(target); list != nil && !focusable(target) {
+					focusTarget = list
 				} else if c := selectContainer(target); c != nil {
 					focusTarget = c // a press on an item focuses its container
 				} else if target != nil && target.typ == "treetoggle" && target.parent != nil {
@@ -924,7 +924,7 @@ func (r *runtime) apply(in platformInput) {
 		case "release":
 			if s.down && in.Button == s.button {
 				if s.button == pointerPrimary && s.dragged {
-					if captured := r.lookup(idKey(s.capture)); captured != nil && takesPress(captured) {
+					if captured := r.lookup(idKey(s.capture)); captured != nil && pressLike(captured.typ) {
 						r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag-end", X: s.x, Y: s.y}) // after leave, the last inside point
 					}
 				} else if s.button == pointerPrimary {
@@ -1233,6 +1233,21 @@ func (r *runtime) composing(id *identity) bool {
 	return editor != nil && editor.IMEActive() && editor.Preedit != ""
 }
 
+// textList is the list of the text block that a press on target is one of, or
+// nil: the press on the text of a list focuses it.
+func textList(target *element) *element {
+	list := rowList(target)
+	if list == nil {
+		return nil
+	}
+	for p := target; p != list; p = p.parent {
+		if p.textRow && p.parent.parent == list {
+			return list
+		}
+	}
+	return nil
+}
+
 // rowList is the virtual list whose row owns a press target: a row or a text
 // block itself, or a Pressable inside one, without leaving the layer. Other interactive
 // controls in rows keep their own events. Table rows are not included.
@@ -1264,7 +1279,7 @@ func rowList(target *element) *element {
 // built. Call it with r.mu held.
 func (r *runtime) endPress() {
 	s := &r.state
-	if captured := r.lookup(idKey(s.capture)); captured != nil && takesPress(captured) {
+	if captured := r.lookup(idKey(s.capture)); captured != nil && pressLike(captured.typ) {
 		s.released = captured.identity
 	}
 	if s.pressList == nil {

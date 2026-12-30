@@ -76,17 +76,21 @@ func (d *TextDrag) Clear() {
 // meet. With Cells a single character is a selection.
 func (d *TextDrag) Empty() bool { return !d.has || (!d.Cells && d.anchor == d.head) }
 
+// unitOfClicks is what a drag started by that many clicks snaps to.
+func unitOfClicks(clicks int) TextUnit {
+	switch {
+	case clicks >= 3:
+		return TextRow
+	case clicks == 2:
+		return TextWord
+	}
+	return TextChar
+}
+
 // Press starts a drag at p: clicks 1 selects by character, 2 by word and 3
 // by row (any higher count is 3).
 func (d *TextDrag) Press(src TextSource, p TextPos, clicks int) {
-	switch {
-	case clicks >= 3:
-		d.unit = TextRow
-	case clicks == 2:
-		d.unit = TextWord
-	default:
-		d.unit = TextChar
-	}
+	d.unit = unitOfClicks(clicks)
 	d.cached = false
 	d.anchorLo, d.anchorHi = d.span(src, p)
 	d.active, d.has = true, true
@@ -131,6 +135,9 @@ func (d *TextDrag) Range() (start, end TextPos) {
 func (d *TextDrag) span(src TextSource, p TextPos) (lo, hi TextPos) {
 	text := src.RowText(p.Row)
 	off := min(max(0, p.Offset), len(text))
+	for off > 0 && off < len(text) && !utf8.RuneStart(text[off]) {
+		off-- // the text of the row changed since the offset was taken
+	}
 	start, end := off, off
 	switch d.unit {
 	case TextWord:

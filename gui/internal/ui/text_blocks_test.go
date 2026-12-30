@@ -198,6 +198,140 @@ func TestTrackSelectsAWordOnADoubleClick(t *testing.T) {
 	})
 }
 
+// place routes a pointer event without building, as a slow frame gets several.
+func (p *prose) place(kind string, x, y float64) {
+	in := platformInput{Kind: kind, X: x, Y: y}
+	if kind != "motion" {
+		in.Button = pointerPrimary
+	}
+	p.r.route(in)
+}
+
+func TestTrackTakesAWholeGestureInOneFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProse(t, 5)
+		x, y := p.start(t, "0")
+		x2, y2 := p.start(t, "1")
+		p.place("motion", x, y)
+		p.place("press", x, y)
+		p.place("motion", x2+300, y2)
+		p.place("release", x2+300, y2)
+		p.settle()
+		assert.Equal(t, "block 0 words\nblock 1 words", p.selected())
+		assert.False(t, p.drag.Active())
+	})
+}
+
+func TestTrackDropsASelectionOnRowsThatGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProse(t, 8)
+		x, y := p.start(t, "0")
+		x4, y4 := p.start(t, "4")
+		p.pointer("motion", x, y)
+		p.pointer("press", x, y)
+		p.pointer("motion", x4+300, y4)
+		p.pointer("release", x4+300, y4)
+		require.False(t, p.drag.Empty())
+
+		// The press is read on the rows of the last frame, which had more.
+		p.texts, p.blocks = p.texts[:2], p.blocks[:2]
+		p.pointer("motion", x4, y4)
+		p.pointer("press", x4, y4)
+		p.pointer("release", x4, y4)
+		p.settle()
+		assert.True(t, p.drag.Empty())
+	})
+}
+
+func TestShiftPressKeepsTheWordOfABackwardsSelection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProse(t, 5)
+		x0, y0 := p.start(t, "0")
+		x2, y2 := p.start(t, "2")
+		p.pointer("motion", x2, y2)
+		p.pointer("press", x2, y2)
+		p.pointer("release", x2, y2)
+		p.pointer("press", x2, y2) // a word, then backwards
+		p.pointer("motion", x0, y0)
+		p.pointer("release", x0, y0)
+		require.Equal(t, "block 0 words\nblock 1 words\nblock", p.selected())
+
+		time.Sleep(time.Second)
+		x1, y1 := p.start(t, "1")
+		p.pointer("motion", x1, y1)
+		p.r.route(platformInput{Kind: "press", X: x1, Y: y1, Button: pointerPrimary, Mods: ModShift})
+		p.build()
+		p.pointer("release", x1, y1)
+		assert.Equal(t, "block 1 words\nblock", p.selected())
+	})
+}
+
+func TestOffsetsStayOnRunes(t *testing.T) {
+	var d TextDrag
+	d.Press(&prose{texts: []string{"é"}}, TextPos{0, 1}, 1)
+	from, to := d.Range()
+	assert.Zero(t, from.Offset)
+	assert.Zero(t, to.Offset)
+}
+
+// A block can hold a list of its own, whose rows are not those of the outer one,
+// and controls that leave the focus to the list.
+func TestControlsInATextBlock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := textHitRuntime(t)
+		r.height = 600
+		var hit TextHit
+		var at [2]float64
+		var pressed bool
+		view := func(f *Frame) {
+			rows := f.Root().VirtualList(5, 8, nil, Key("vl"), Inline("height:300px"), Blocks([]Block{{After: 2, Key: "b", Estimate: 100, Text: true}}))
+			pressed = pressed || rows.Press().Pressed()
+			if at != [2]float64{} {
+				hit, _ = rows.TextAt(at[0], at[1])
+			}
+			for i := rows.First(); i < rows.Last(); i++ {
+				rows.Row(i)
+				if i != 2 {
+					continue
+				}
+				block, _ := rows.Block("b")
+				link, _ := block.Pressable(Key("link"), Inline("height:20px"))
+				link.Text("link", TextOffset(0))
+				inner := block.VirtualList(100, 20, nil, Key("inner"), Inline("height:60px"))
+				for j := inner.First(); j < inner.Last(); j++ {
+					inner.Row(j).Text("inner row", TextOffset(0))
+				}
+			}
+		}
+		build := func() {
+			r.Redraw()
+			r.Build(view)
+		}
+		for range 4 {
+			build()
+		}
+		var block *element
+		for _, e := range r.committed.children[0].children[0].children {
+			if e.typ == "vlblock" {
+				block = e
+			}
+		}
+		require.NotNil(t, block)
+		link := resultByID(r.output.Tree, idKey(block.children[0].identity)).Border
+		inner := resultByID(r.output.Tree, idKey(block.children[1].identity)).Border
+
+		at = [2]float64{inner.X + 2, inner.Y + 30}
+		build()
+		assert.Equal(t, 2, hit.Row, "the row of the block, not one of the list in it")
+
+		r.route(platformInput{Kind: "motion", X: link.X + 2, Y: link.Y + 2})
+		r.route(platformInput{Kind: "press", X: link.X + 2, Y: link.Y + 2, Button: pointerPrimary})
+		build()
+		assert.True(t, pressed)
+		assert.Same(t, r.committed.children[0].identity, r.state.focus)
+	})
+}
+
 func TestSpanBackgroundIsPaintedBehindItsRange(t *testing.T) {
 	r := spanRuntime(t)
 	r.styles = css.Compile(css.UA(), css.Parse(`text { font-size: 16px; } span.selected { background-color: #00ff00; }`))
@@ -214,6 +348,8 @@ func TestSpanBackgroundIsPaintedBehindItsRange(t *testing.T) {
 		}
 	}
 	require.Len(t, fills, 1)
+	require.GreaterOrEqual(t, text, 0)
+	assert.Equal(t, css.Color{G: 1, A: 1}, fills[0].Color)
 	n := r.output.Tree.Children[0]
 	left, _ := layout.CharSpan(n, "one two three", css.KeywordStart, 4)
 	right, _ := layout.CharSpan(n, "one two three", css.KeywordStart, 7)

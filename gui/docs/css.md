@@ -105,7 +105,7 @@ positioning, `z-index`, transforms, `@keyframes`, background images,
 |---|---|
 | `Root` | `app` |
 | Containers | `row`, `column`, `box`, `stack` (children overlap), `scroll`, `header`, `nav`, `main`, `section`, `aside`, `footer`; `Element` takes any name |
-| Content | `text`, `span` (`Spans`, color only), `heading`, `image`, `icon`, `separator`, `spacer`, `cells` |
+| Content | `text`, `span` (`Spans`, `color` and `background-color` only), `heading`, `image`, `icon`, `separator`, `spacer`, `cells` |
 | Controls | `button`, `pressable`, `checkbox`, `radio`, `switch`, `slider`, `input`, `textarea`, `progress` |
 | Number | `number` with `input`, `stepper` |
 | Tabs | `tabs`, `tab`, `tabpanel` |

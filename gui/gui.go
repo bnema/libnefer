@@ -240,7 +240,8 @@ func Pinned(v bool) pinnedOption { return ui.Pinned(v) }
 
 // Block is content a VirtualList shows after one of its rows, at its own
 // measured height: After is the row it follows (-1 before the first), Key
-// identifies its state and height, Estimate is used until it is measured.
+// identifies its state and height, Estimate is used until it is measured, and
+// Text makes it part of the list's selectable text.
 type Block = ui.Block
 
 // Blocks gives a VirtualList its blocks, sorted by After; the slice is borrowed
