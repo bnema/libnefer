@@ -100,7 +100,7 @@ func (q textQuery) result(e *element) *layout.Result {
 func (q textQuery) overBlock(e *element, y float64) bool {
 	for _, content := range e.children {
 		for _, c := range content.children {
-			if c.typ != "vlblock" {
+			if c.typ != "vlblock" || c.textRow {
 				continue
 			}
 			if n := q.result(c); n != nil && y >= n.Border.Y && y < n.Border.Y+n.Border.H {
@@ -111,13 +111,13 @@ func (q textQuery) overBlock(e *element, y float64) bool {
 	return false
 }
 
-// rows calls f with each laid-out row of the index container e.
+// rows calls f with each laid-out row and text block of the index container e.
 func (q textQuery) rows(e *element, f func(*element, *layout.Result)) {
 	for _, c := range e.children {
-		if c.typ == "vlblock" {
+		if c.typ == "vlblock" && !c.textRow {
 			continue // a list inside a block has its own rows
 		}
-		if c.typ == "vlrow" {
+		if c.typ == "vlrow" || c.textRow {
 			if n := q.result(c); n != nil {
 				f(c, n)
 			}
@@ -218,7 +218,7 @@ func (q textQuery) hit(scope *element, x, y float64) (TextHit, bool) {
 	inside = inside && !under
 	h := TextHit{Row: -1, Cell: piece.textBase + cell, Caret: piece.textBase + caret, Inside: inside}
 	for p := piece; p != nil; p = p.parent {
-		if p.typ == "vlrow" {
+		if p.typ == "vlrow" || p.textRow {
 			h.Row = p.index
 			break
 		}

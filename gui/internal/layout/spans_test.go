@@ -22,7 +22,7 @@ func TestTextSpansSplitByColor(t *testing.T) {
 	red, blue := css.Color{R: 1, A: 1}, css.Color{B: 1, A: 1}
 	n := node("code", Text, *s)
 	n.Content = "func main() {}"
-	n.Spans = []TextSpan{{0, 4, red}, {5, 9, blue}, {12, 13, red}} // "func", "main", "{"
+	n.Spans = []TextSpan{{Start: 0, End: 4, Color: red}, {Start: 5, End: 9, Color: blue}, {Start: 12, End: 13, Color: red}} // "func", "main", "{"
 
 	plain := node("code", Text, *s)
 	plain.Content = n.Content
@@ -94,7 +94,7 @@ func TestTextSpansSteadyAllocs(t *testing.T) {
 	for range 40 {
 		n := node("", Text, *s)
 		n.Content = "func main() { return 42 }"
-		n.Spans = []TextSpan{{0, 4, red}, {5, 9, blue}, {14, 20, red}, {21, 23, blue}}
+		n.Spans = []TextSpan{{Start: 0, End: 4, Color: red}, {Start: 5, End: 9, Color: blue}, {Start: 14, End: 20, Color: red}, {Start: 21, End: 23, Color: blue}}
 		children = append(children, n)
 	}
 	col := css.Compile(css.UA(), css.Parse("")).Compute(&css.Element{Type: "column"}, nil).Style
@@ -155,7 +155,7 @@ func TestTextSpansAcrossLines(t *testing.T) {
 	n.Content = "ab\r\ncd alpha beta gamma delta"
 	// "cd" after CRLF (runes 4-5), then a span over "alpha beta gamma",
 	// which wraps at 80px.
-	n.Spans = []TextSpan{{4, 6, red}, {7, 23, red}}
+	n.Spans = []TextSpan{{Start: 4, End: 6, Color: red}, {Start: 7, End: 23, Color: red}}
 	got := paintColors(t, n, 80)
 	black := css.Color{A: 1}
 	for rn, want := range map[int]css.Color{0: black, 4: red, 5: red, 7: red, 13: red, 18: red, 22: red, 24: black} {
@@ -172,7 +172,7 @@ func TestTextSpansManyColors(t *testing.T) {
 	n := node("t", Text, *s)
 	n.Content = "abcdefghijklmnopqrstuvwxyz"
 	for i := range 20 {
-		n.Spans = append(n.Spans, TextSpan{i, i + 1, css.Color{R: float64(i+1) / 20, A: 1}})
+		n.Spans = append(n.Spans, TextSpan{Start: i, End: i + 1, Color: css.Color{R: float64(i+1) / 20, A: 1}})
 	}
 	got := paintColors(t, n, 600)
 	for i := range 20 {
@@ -198,7 +198,7 @@ func BenchmarkTextSpans(b *testing.B) {
 	const line = `	if err := json.Unmarshal(data, &cfg); err != nil { return fmt.Errorf("parse %s: %w", path, err) }`
 	var spans []TextSpan
 	for i := range 10 {
-		spans = append(spans, TextSpan{i * 9, i*9 + 5, css.Color{R: float64(i%5) / 5, G: 0.5, A: 1}})
+		spans = append(spans, TextSpan{Start: i * 9, End: i*9 + 5, Color: css.Color{R: float64(i%5) / 5, G: 0.5, A: 1}})
 	}
 	for _, colored := range []bool{false, true} {
 		name := "plain"
@@ -235,7 +235,7 @@ func TestTextSpansPaletteAbove64(t *testing.T) {
 	n := node("t", Text, *s)
 	n.Content = strings.Repeat("ab", 50)
 	for i := range 100 {
-		n.Spans = append(n.Spans, TextSpan{i, i + 1, css.Color{R: float64(i+1) / 100, A: 1}})
+		n.Spans = append(n.Spans, TextSpan{Start: i, End: i + 1, Color: css.Color{R: float64(i+1) / 100, A: 1}})
 	}
 	got := paintColors(t, n, 2000) // also checks runs reserved == painted
 	if got[99] != n.Spans[99].Color {
@@ -254,7 +254,7 @@ func TestTextSpansGrowingFrame(t *testing.T) {
 	s := css.Compile(css.UA(), css.Parse("text { font-size: 16px; }")).Compute(&css.Element{Type: "text"}, nil).Style
 	red := css.Color{R: 1, A: 1}
 	n := node("t", Text, *s)
-	n.Spans = []TextSpan{{0, 2, red}}
+	n.Spans = []TextSpan{{Start: 0, End: 2, Color: red}}
 	var arena Arena
 	opts := Options{Width: 2000, Height: 100, TextEngine: engine, Arena: &arena}
 	n.Content = "ab cd"

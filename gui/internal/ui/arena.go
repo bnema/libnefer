@@ -42,7 +42,7 @@ func (a *elementArena) reset() {
 	for i := 0; i < a.n; i++ {
 		e := a.slot(i)
 		children, events, classes, nodes := e.children, e.events, e.classes, e.ln.Children
-		colors, textSpans, keys := e.spanColors, e.ln.Spans, e.usedKeys
+		colors, fills, textSpans, keys := e.spanColors, e.spanFills, e.ln.Spans, e.usedKeys
 		if len(keys) > elementMaxKeep {
 			keys = nil
 		}
@@ -51,7 +51,7 @@ func (a *elementArena) reset() {
 		clear(events)
 		clear(classes)
 		clear(nodes)
-		*e = element{children: keepUpTo(children, childMaxKeep), events: keep(events), classes: keep(classes), spanColors: keep(colors), usedKeys: keys, motion: e.motion, look: e.look, leaving: e.leaving}
+		*e = element{children: keepUpTo(children, childMaxKeep), events: keep(events), classes: keep(classes), spanColors: keep(colors), spanFills: keep(fills), usedKeys: keys, motion: e.motion, look: e.look, leaving: e.leaving}
 		e.ln.Children = keepUpTo(nodes, childMaxKeep)
 		e.ln.Spans = keep(textSpans)
 	}

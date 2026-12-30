@@ -91,8 +91,11 @@ for i := t.First(); i < t.Last(); i++ {
 
 Scroll rows with `ScrollTo`, `ScrollBy` and `RevealText` on `Rows`.
 
-Related: `gui.Blocks` puts content of any height between virtual rows;
-`TextOffset`, `TextDrag` and `Rows.TextAt` select text with the mouse.
+`gui.Blocks` puts content of any height between virtual rows. Blocks alone,
+with a short empty row before each as spacing, make a virtual list of prose.
+
+`TextDrag.Track` selects text with the mouse across rows and across blocks that
+set `Block.Text`. Mark each text with `TextOffset`.
 
 ## Menus
 
@@ -143,7 +146,8 @@ root.Spans(m.line, m.spans, gui.Class("code"))
 text.code span.keyword { color: #cf222e; }
 ```
 
-Build spans when the text changes, not in the view. Only `color` applies.
+Build spans when the text changes, not in the view. Only `color` and
+`background-color` apply.
 
 ## Cells
 

@@ -115,6 +115,7 @@ type element struct {
 	text          string
 	spans         []Span      // Spans: borrowed from the view until Render or Measure returns
 	spanColors    []css.Color // spans resolved by refresh, one per span
+	spanFills     []css.Color // their backgrounds
 	password      bool
 	imageSize     layout.Size
 	image         image.Image
@@ -123,7 +124,8 @@ type element struct {
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool
 	value         string // listitem value
-	index         int    // vlrow data index
+	index         int    // vlrow data index, or the row a text block follows
+	textRow       bool   // vlblock that is part of the list's text, see Block.Text
 	expanded      bool   // treetoggle: the branch is expanded
 	sortDir       uint8  // sortindicator: 0 unsorted, 1 ascending, 2 descending
 	paintFirst    int    // paintIndicators: first display index of the subtree, or -1

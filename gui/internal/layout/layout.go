@@ -190,10 +190,11 @@ type Node struct {
 	Group *Group `json:"-"`
 }
 
-// TextSpan colors the runes [Start, End) of a Text node's Content.
+// TextSpan colors the runes [Start, End) of a Text node's Content, and fills
+// the background behind them when Background is not transparent.
 type TextSpan struct {
-	Start, End int
-	Color      css.Color
+	Start, End        int
+	Color, Background css.Color
 }
 
 // maxSpanColors is how many distinct colors a Text node's paint tracks on
@@ -1817,7 +1818,7 @@ func countCommands(n *Node, r *Result) (c counts) {
 			var stack [maxSpanColors]css.Color
 			colors = len(spanColors(n.Spans, s.Color, stack[:0]))
 		}
-		total += colors
+		total += colors + backgroundCount(n.Spans, len(r.Lines))
 		c.runs, c.glyphs = textCounts(r)
 		if colors > 1 { // paint's glyphColors scratch
 			c.spans, c.spanGlyphs = len(n.Spans), c.glyphs
@@ -1847,6 +1848,62 @@ func countCommands(n *Node, r *Result) (c counts) {
 	}
 	c.commands += total
 	return c
+}
+
+// backgroundCount estimates the rectangles paintSpanBackgrounds emits: one for
+// each span with a background, and one more for each line it wraps onto.
+func backgroundCount(spans []TextSpan, lines int) (n int) {
+	for i := range spans {
+		if spans[i].Background.A > 0 {
+			n++
+		}
+	}
+	if n > 0 {
+		n += max(0, lines-1)
+	}
+	return n
+}
+
+// paintSpanBackgrounds fills the line height behind the glyphs of each span with
+// a background: one rectangle for glyphs that follow each other on a line, so a
+// range in two directions gets several.
+func paintSpanBackgrounds(spans []TextSpan, r *Result, s css.Style, base Command, out *[]Command) {
+	if !slices.ContainsFunc(spans, func(sp TextSpan) bool { return sp.Background.A > 0 }) {
+		return
+	}
+	top := r.Content.Y - r.ScrollY
+	cursor := 0
+	for li := range r.Lines {
+		line := &r.Lines[li]
+		x0 := LineOrigin(r, s.TextAlign, line)
+		at, low, high := -1, 0.0, 0.0 // the span being filled, and its extent
+		flush := func() {
+			if at >= 0 && high > low {
+				cmd := base
+				cmd.Op, cmd.Color = "rect", spans[at].Background
+				cmd.Rect = Rect{X: low + x0, Y: top, W: high - low, H: line.Height}
+				*out = append(*out, cmd)
+			}
+			at = -1
+		}
+		for _, run := range line.Runs {
+			for _, g := range run.Glyphs {
+				sp, ok := findSpan(spans, g.Cluster, &cursor)
+				if !ok || spans[sp].Background.A == 0 {
+					flush()
+					continue
+				}
+				if sp != at {
+					flush()
+					at, low, high = sp, g.X, g.X+g.Advance
+					continue
+				}
+				low, high = math.Min(low, g.X), math.Max(high, g.X+g.Advance)
+			}
+		}
+		flush()
+		top += line.Height
+	}
 }
 
 type counts struct{ commands, shadows, runs, glyphs, spans, spanGlyphs int }
@@ -1934,6 +1991,7 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 		if len(palette) > 1 {
 			colorOf, runs = c.glyphColors(n.Spans, r, palette, glyphs)
 		}
+		paintSpanBackgrounds(n.Spans, r, s, base, out)
 		runBacking := c.arena.runs.take(runs)
 		backing := c.arena.glyphs.take(glyphs)
 		for ci, color := range palette {

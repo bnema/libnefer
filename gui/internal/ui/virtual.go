@@ -531,6 +531,7 @@ func (r Rows) Visible() int {
 // Clicks, Modifiers, SecondaryPressed, Pointer and Origin are meaningful;
 // Activated, DoubleActivated and Hovered are always false. Pointer is the
 // press point on Pressed and SecondaryPressed. Table rows do not report here.
+// A press on a text block (Block.Text) counts as one on a row.
 func (r Rows) Press() PressEvent {
 	if !r.box.valid() {
 		return PressEvent{}

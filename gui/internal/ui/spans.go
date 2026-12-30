@@ -7,8 +7,9 @@ import (
 	"bnema.dev/libnefer/gui/internal/layout"
 )
 
-// Span colors the bytes [Start, End) of a Spans text with the color of the
-// CSS rule matching span.<Class>, a child of the text element.
+// Span colors the bytes [Start, End) of a Spans text with the color and the
+// background-color of the CSS rule matching span.<Class>, a child of the text
+// element.
 type Span struct {
 	Start, End int
 	Class      string
@@ -22,8 +23,8 @@ type Span struct {
 //
 // Each span takes the color of span.<Class> in the style sheet, computed with
 // the text element as its parent, so rules like "text.code span.keyword" or
-// "app.dark span.string" apply. Only color is used: spans never change the
-// font or the layout; a ligature or cluster takes the color of its first
+// "app.dark span.string" apply. Only color and background-color are used: spans
+// never change the font or the layout. A background fills the line height; a ligature or cluster takes the color of its first
 // character, and a text holds at most 254 distinct span colors (further ones
 // keep the text's color). The spans slice is borrowed until Render or Measure returns
 // (later frames keep it referenced but never read it); do not change it
@@ -42,13 +43,13 @@ func (n Node) Spans(text string, spans []Span, options ...ContainerOption) {
 // their color, so highlighted code, which changes class at almost every
 // token, looks each class up in the style sheet once.
 func (f *Frame) resolveSpans(e *element) {
-	e.spanColors = e.spanColors[:0]
+	e.spanColors, e.spanFills = e.spanColors[:0], e.spanFills[:0]
 	if f.styles == nil || e.computed == nil {
 		return
 	}
 	var table [8]struct {
-		class string
-		color css.Color
+		class       string
+		color, fill css.Color
 	}
 	known := 0
 	for i := range e.spans {
@@ -58,16 +59,17 @@ func (f *Frame) resolveSpans(e *element) {
 			j++
 		}
 		if j < known {
-			e.spanColors = append(e.spanColors, table[j].color)
+			e.spanColors, e.spanFills = append(e.spanColors, table[j].color), append(e.spanFills, table[j].fill)
 			continue
 		}
 		f.spanClass[0] = c
-		color := f.styles.Compute(&css.Element{Type: "span", Classes: f.spanClass[:]}, e.computed).Style.Color
+		style := f.styles.Compute(&css.Element{Type: "span", Classes: f.spanClass[:]}, e.computed).Style
+		color, fill := style.Color, style.BackgroundColor
 		if known < len(table) {
-			table[known].class, table[known].color = c, color
+			table[known].class, table[known].color, table[known].fill = c, color, fill
 			known++
 		}
-		e.spanColors = append(e.spanColors, color)
+		e.spanColors, e.spanFills = append(e.spanColors, color), append(e.spanFills, fill)
 	}
 	f.spanClass[0] = ""
 }
@@ -99,7 +101,7 @@ func textSpans(dst []layout.TextSpan, e *element) []layout.TextSpan {
 		start := runeAt(sp.Start)
 		stop := runeAt(sp.End)
 		if stop > start {
-			dst = append(dst, layout.TextSpan{Start: start, End: stop, Color: e.spanColors[i]})
+			dst = append(dst, layout.TextSpan{Start: start, End: stop, Color: e.spanColors[i], Background: e.spanFills[i]})
 		}
 		end = sp.End
 	}

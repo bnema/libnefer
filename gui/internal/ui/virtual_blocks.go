@@ -17,6 +17,9 @@ type Block struct {
 	After    int     // the row it follows; -1 is before the first row
 	Key      string  // unique in the list: identifies its state and measured height
 	Estimate float64 // height used until it is measured
+	// Text makes the block part of the list's text: a press on it is one of
+	// Rows.Press, and Rows.TextAt looks in it, with After as the row.
+	Text bool
 }
 
 // BlocksOption is the concrete type of Blocks. Exported only so the root
@@ -378,7 +381,11 @@ func (r Rows) Block(key string, options ...ContainerOption) (Node, bool) {
 	b := r.remap.next.blocks
 	if b != nil && r.content.valid() {
 		if k, ok := b.index[key]; ok && (k >= r.lo && k < r.hi || k == r.kept) {
-			return r.block(key, k == r.kept, options), true
+			n := r.block(key, k == r.kept, options)
+			if n.element != nil && b.list[k].Text {
+				n.element.textRow, n.element.index = true, b.list[k].After
+			}
+			return n, true
 		}
 	}
 	return detached(r.content.frame, "vlblock"), false
