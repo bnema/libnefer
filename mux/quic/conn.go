@@ -3,6 +3,9 @@
 // a certificate made for the occasion, and the client accepts only that one, by
 // its SHA-256 fingerprint.
 //
+// A Session has any number of byte streams instead: see NewSessionServer and
+// DialSession.
+//
 // NewServer makes the certificate and one-time credentials. The application
 // carries them to the client in a Readiness, over a channel that is already
 // secure, and the client passes it to Dial.
@@ -58,6 +61,8 @@ var (
 	errProtocol    = errors.New("quic: Config.Protocol is empty")
 	errServerName  = errors.New("quic: Config.ServerName is empty")
 	errTimeout     = errors.New("quic: negative timeout")
+	errMaxStreams  = errors.New("quic: Config.MaxStreams is negative or too large")
+	errPorts       = errors.New("quic: invalid range of ports")
 	errFingerprint = errors.New("quic: certificate fingerprint mismatch")
 )
 
@@ -79,7 +84,18 @@ type Config struct {
 	MaxIdleTimeout time.Duration
 	// HandshakeIdleTimeout defaults to 5 s.
 	HandshakeIdleTimeout time.Duration
+	// MaxStreams is how many streams of a Session may be open at once. The
+	// server applies it. It defaults to 100, with a maximum of 4096: a client that
+	// is not authenticated yet can already make the server keep that many. A Conn
+	// ignores it.
+	MaxStreams int
+	// FirstPort and LastPort bound the UDP port of a server, so that a firewall
+	// can let it through. Without them, the system picks any free port.
+	FirstPort, LastPort int
 }
+
+// maxStreams bounds Config.MaxStreams.
+const maxStreams = 4096
 
 // Validate reports a configuration that NewServer and Dial refuse.
 func (c Config) Validate() error {
@@ -90,6 +106,10 @@ func (c Config) Validate() error {
 		return errServerName
 	case c.KeepAlivePeriod < 0 || c.MaxIdleTimeout < 0 || c.HandshakeIdleTimeout < 0:
 		return errTimeout
+	case c.MaxStreams < 0 || c.MaxStreams > maxStreams:
+		return errMaxStreams
+	case (c.FirstPort != 0 || c.LastPort != 0) && (c.FirstPort < 1 || c.LastPort < c.FirstPort || c.LastPort > 65535):
+		return errPorts
 	}
 	return nil
 }
@@ -120,16 +140,27 @@ func baseQUICConfig(config Config) *quicgo.Config {
 	}
 }
 
-// serverQUICConfig admits the client's single bidirectional stream.
-func serverQUICConfig(config Config) *quicgo.Config {
+// serverQUICConfig admits streams bidirectional streams of the client: one for a
+// Conn, more for a Session.
+func serverQUICConfig(config Config, streams int64) *quicgo.Config {
 	conf := baseQUICConfig(config)
-	conf.MaxIncomingStreams = 1
+	conf.MaxIncomingStreams = streams
+	conf.RequireStreamCreditRelease = streams > 1
 	return conf
 }
 
+// sessionWindow is what the server of a Session may have on its way to the
+// client, over all the streams. The default starts so low that two streams that
+// are not read would stop the others.
+const sessionWindow = 64 << 20
+
 // clientQUICConfig admits no stream: the server never opens one.
-func clientQUICConfig(config Config) *quicgo.Config {
-	return baseQUICConfig(config)
+func clientQUICConfig(config Config, streams bool) *quicgo.Config {
+	conf := baseQUICConfig(config)
+	if streams {
+		conf.InitialConnectionReceiveWindow, conf.MaxConnectionReceiveWindow = sessionWindow, sessionWindow
+	}
+	return conf
 }
 
 func serverTLSConfig(cert tls.Certificate, protocol string) *tls.Config {
@@ -175,13 +206,16 @@ type Conn struct {
 	closed chan struct{}
 }
 
-// newConn takes over a connection and its single stream. packetConn is the
-// local socket to close with the connection, or nil when a listener owns it.
-func newConn(conn *quicgo.Conn, stream *quicgo.Stream, packetConn net.PacketConn) *Conn {
+// newConn takes over a connection and its first stream, the only one unless
+// streams is set. packetConn is the local socket to close with the connection, or
+// nil when a listener owns it.
+func newConn(conn *quicgo.Conn, stream *quicgo.Stream, packetConn net.PacketConn, streams bool) *Conn {
 	c := &Conn{conn: conn, stream: stream, closed: make(chan struct{})}
 	c.reader.stream = stream
 	c.framer = frame.NewFramer(&c.reader, stream, c.cancelRead)
-	guardSingleStream(conn)
+	if !streams {
+		guardSingleStream(conn)
+	}
 	if packetConn != nil {
 		go func() {
 			<-conn.Context().Done()

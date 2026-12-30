@@ -18,7 +18,7 @@ func dialTestListener(t *testing.T) (netip.AddrPort, []byte) {
 	t.Helper()
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {

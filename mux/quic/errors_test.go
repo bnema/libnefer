@@ -114,7 +114,7 @@ func TestRefusedConnection(t *testing.T) {
 // Every way a server turns a client away reads as a refusal.
 // real I/O: opens real QUIC UDP sockets.
 func TestServerRefusalsReadAsRefused(t *testing.T) {
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), 1, time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 	accepted := acceptAsync(server, ctx)
@@ -139,7 +139,7 @@ func TestLostConnection(t *testing.T) {
 	require.NoError(t, err)
 	config := testConfig
 	config.MaxIdleTimeout = time.Second
-	listener, err := listen("", cert, config, 0)
+	listener, err := listen("", cert, config, 0, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
@@ -153,7 +153,7 @@ func TestLostConnection(t *testing.T) {
 	require.NoError(t, err)
 	stream, err := openStream(ctx, raw)
 	require.NoError(t, err)
-	client := newConn(raw, stream, socket)
+	client := newConn(raw, stream, socket, false)
 	defer func() { _ = client.Close() }()
 	server, err := acceptAny(listener)
 	require.NoError(t, err)

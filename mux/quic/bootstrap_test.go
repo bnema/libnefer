@@ -268,7 +268,7 @@ func TestReplayedReadinessYieldsNoSecondConnection(t *testing.T) {
 // no conn even though the listener is still bound.
 // real I/O: opens real QUIC UDP sockets.
 func TestAcceptRefusesExpiredCredential(t *testing.T) {
-	server, _ := newTestServer(t, serverQUICConfig(testConfig), defaultMaxPending, -time.Minute)
+	server, _ := newTestServer(t, serverQUICConfig(testConfig, 1), defaultMaxPending, -time.Minute)
 	defer func() { _ = server.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
@@ -284,8 +284,7 @@ func TestAcceptRefusesExpiredCredential(t *testing.T) {
 // not flow control, is what enforces the contract.
 // real I/O: opens real QUIC UDP sockets.
 func TestAuthenticatedConnectionRejectsExtraStream(t *testing.T) {
-	conf := serverQUICConfig(testConfig)
-	conf.MaxIncomingStreams = 2
+	conf := serverQUICConfig(testConfig, 2)
 	server, readiness := newTestServer(t, conf, defaultMaxPending, credentialLifetime)
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
@@ -788,7 +787,7 @@ func TestBootstrapOversizedAuthHeaderRejectedBeforePayload(t *testing.T) {
 // comparison, the locked expiry recheck, and one-time token consumption.
 // real I/O: opens real QUIC UDP sockets.
 func TestBootstrapConsumeIsExpiryGuardedAndAtomic(t *testing.T) {
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), 1, time.Minute)
 	defer func() { _ = server.Close() }()
 	token, err := base64.StdEncoding.DecodeString(readiness.Token)
 	require.NoError(t, err)
@@ -873,7 +872,7 @@ func TestSendAuthRecordJoinsBlockedSendBeforeErase(t *testing.T) {
 // next one is served.
 // real I/O: opens real QUIC UDP sockets.
 func TestStalledAuthenticationIsBounded(t *testing.T) {
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), 1, time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*testDeadline)
 	defer cancel()
 	accepted := acceptAsync(server, ctx)

@@ -69,6 +69,7 @@ func TestHelperBootstrapProcess(t *testing.T) {
 		}
 		_, _ = ping.Read(make([]byte, 1))
 		_, _ = fmt.Fprintln(report, "pong")
+		os.Exit(0)
 	case "garbage":
 		_, _ = fmt.Printf("{\"token\":%q\n", helperToken)
 	case "exit":
@@ -193,6 +194,11 @@ func TestBootstrapForwardsReadinessAndLeavesTheHelperRunning(t *testing.T) {
 	_, err = ping.Write([]byte{1})
 	require.NoError(t, err)
 	require.Equal(t, "pong\n", run.readLine(t), "the helper survives the end of ctx")
+
+	// It then exits, and Bootstrap waits for it: a zombie would still get signals.
+	// Nothing else tells when that is done.
+	require.Eventually(t, func() bool { return unix.Kill(run.pid, 0) == unix.ESRCH }, helperWait, time.Millisecond)
+	run.pid = 0
 }
 
 // real I/O: spawns real subprocesses.

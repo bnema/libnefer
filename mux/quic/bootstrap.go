@@ -215,13 +215,16 @@ type Server struct {
 	tokenHash, nonceHash []byte
 }
 
-// NewServer listens on a free UDP port of every network interface, so that the
-// client can connect directly. It makes a new certificate and new credentials,
+// NewServer listens on a free UDP port of every network interface, in the range
+// of c if it has one, so that the client can connect directly. It makes a new certificate and new credentials,
 // valid once and for 15 seconds.
 //
 // The caller sends the Readiness to the client, after setting SSHAddress if it
 // knows it. A zero HandshakeIdleTimeout means 3 s here.
-func NewServer(c Config) (*Server, Readiness, error) {
+func NewServer(c Config) (*Server, Readiness, error) { return newServerOf(c, 1) }
+
+// newServerOf is NewServer for a client that may have streams streams open.
+func newServerOf(c Config, streams int64) (*Server, Readiness, error) {
 	if c.HandshakeIdleTimeout == 0 {
 		c.HandshakeIdleTimeout = authBudget
 	}
@@ -232,7 +235,7 @@ func NewServer(c Config) (*Server, Readiness, error) {
 	if err != nil {
 		return nil, Readiness{}, err
 	}
-	ln, err := listen(":0", cert, c, defaultMaxPending)
+	ln, err := listenPorts(cert, c, streams)
 	if err != nil {
 		return nil, Readiness{}, err
 	}

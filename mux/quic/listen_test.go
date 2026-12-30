@@ -18,7 +18,7 @@ func acceptAny(l *listener) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openPeer(ctx, conn)
+	return l.openPeer(ctx, conn)
 }
 
 // dialSilent connects to server without sending the credentials.
@@ -88,7 +88,7 @@ func TestCloseEndsQueuedConnections(t *testing.T) {
 func TestAcceptAfterClose(t *testing.T) {
 	for name, lifetime := range map[string]time.Duration{"valid": time.Minute, "expired": -time.Minute} {
 		t.Run(name, func(t *testing.T) {
-			server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, lifetime)
+			server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), 1, lifetime)
 			token, nonce := readiness.Token, readiness.Nonce
 			record, _, err := Readiness{Token: token, Nonce: nonce, Fingerprint: readiness.Fingerprint}.decode()
 			require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestAcceptAfterClose(t *testing.T) {
 // for a slot.
 // real I/O: opens real QUIC UDP sockets.
 func TestCloseEndsRunningAccepts(t *testing.T) {
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), 1, time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 	for range 3 {
@@ -155,7 +155,7 @@ func TestAcceptStopsListening(t *testing.T) {
 // real I/O: opens real QUIC UDP sockets.
 func TestClientsWaitForASlot(t *testing.T) {
 	const clients, bound = 5, 2
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), bound, time.Minute)
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), bound, time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*testDeadline)
 	defer cancel()
 	for range clients {
@@ -184,7 +184,7 @@ func TestClientsWaitForASlot(t *testing.T) {
 // ones queued behind it.
 // real I/O: opens real QUIC UDP sockets.
 func TestQueuedClientsDoNotReplaceTheClient(t *testing.T) {
-	server, readiness := newTestServer(t, serverQUICConfig(testConfig), 1, time.Minute)
+	server, readiness := newTestServer(t, serverQUICConfig(testConfig, 1), 1, time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), testDeadline)
 	defer cancel()
 	client, err := Dial(ctx, dialTestAddr(t, readiness), readiness, testConfig, testDeadline)

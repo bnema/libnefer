@@ -109,6 +109,8 @@ type dialer struct {
 	preferred netip.AddrPort
 	// preferredBudget bounds the attempt at preferred.
 	preferredBudget time.Duration
+	// streams is set for a Session.
+	streams bool
 }
 
 // newDialer prepares a dial to addr. timeout bounds the whole dial: name
@@ -128,20 +130,28 @@ func newDialer(addr string, config Config, fingerprint []byte, timeout time.Dura
 	}
 }
 
+// validate reports a dialer that cannot work.
+func (d dialer) validate() error {
+	if err := d.config.Validate(); err != nil {
+		return err
+	}
+	if len(d.fingerprint) != sha256.Size {
+		return errFingerprint
+	}
+	if d.addr == "" {
+		return errors.New("quic: empty dial address")
+	}
+	if d.timeout < 0 {
+		return errors.New("quic: negative dial timeout")
+	}
+	return nil
+}
+
 // dial tries the preferred address, then each resolved one, until a server with
 // the right fingerprint answers. If none does, it returns a *DialError.
 func (d dialer) dial(ctx context.Context) (*Conn, error) {
-	if err := d.config.Validate(); err != nil {
+	if err := d.validate(); err != nil {
 		return nil, err
-	}
-	if len(d.fingerprint) != sha256.Size {
-		return nil, errFingerprint
-	}
-	if d.addr == "" {
-		return nil, errors.New("quic: empty dial address")
-	}
-	if d.timeout < 0 {
-		return nil, errors.New("quic: negative dial timeout")
 	}
 	ctx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
@@ -208,7 +218,8 @@ func (d dialer) attempt(ctx context.Context, addr *net.UDPAddr, budget time.Dura
 		_ = packetConn.Close()
 		return nil, withoutPeerText(err)
 	}
-	return newConn(conn, stream, packetConn), nil
+	packetConn.roams.Store(d.streams)
+	return newConn(conn, stream, packetConn, d.streams), nil
 }
 
 func (d dialer) connect(ctx context.Context, packetConn net.PacketConn, addr net.Addr, budget time.Duration) (*quicgo.Conn, error) {
@@ -217,7 +228,7 @@ func (d dialer) connect(ctx context.Context, packetConn net.PacketConn, addr net
 		ctx, cancel = context.WithTimeout(ctx, budget)
 		defer cancel()
 	}
-	return quicgo.Dial(ctx, packetConn, addr, clientTLSConfig(d.config, d.fingerprint), clientQUICConfig(d.config))
+	return quicgo.Dial(ctx, packetConn, addr, clientTLSConfig(d.config, d.fingerprint), clientQUICConfig(d.config, d.streams))
 }
 
 // openStream opens the single stream and sends the dial probe. The server sees
@@ -238,12 +249,16 @@ func openStream(ctx context.Context, conn *quicgo.Conn) (*quicgo.Stream, error) 
 }
 
 // listenUDPFor binds a local socket of the address family of remote.
-func listenUDPFor(remote *net.UDPAddr) (*net.UDPConn, error) {
+func listenUDPFor(remote *net.UDPAddr) (*roamingConn, error) {
 	local := &net.UDPAddr{IP: net.IPv6unspecified}
 	if remote.IP.To4() != nil {
 		local.IP = net.IPv4zero
 	}
-	return net.ListenUDP("udp", local)
+	conn, err := net.ListenUDP("udp", local)
+	if err != nil {
+		return nil, err
+	}
+	return &roamingConn{UDPConn: conn}, nil
 }
 
 // resolveAddrs returns the address of a literal IP, or every distinct address

@@ -23,7 +23,7 @@ func TestQUICMessageRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, fingerprint, 32)
 
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 
@@ -62,7 +62,7 @@ func TestQUICMessageRoundTrip(t *testing.T) {
 func TestQUICWrongFingerprintFails(t *testing.T) {
 	cert, _, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 	accepted := make(chan struct{})
@@ -78,7 +78,7 @@ func TestQUICWrongFingerprintFails(t *testing.T) {
 }
 
 func TestQUICConfigUsesTunnelSafeInitialPacketSize(t *testing.T) {
-	for _, config := range []*quicgo.Config{clientQUICConfig(testConfig), serverQUICConfig(testConfig)} {
+	for _, config := range []*quicgo.Config{clientQUICConfig(testConfig, false), clientQUICConfig(testConfig, true), serverQUICConfig(testConfig, 1)} {
 		require.Equal(t, uint16(1200), config.InitialPacketSize)
 	}
 }
@@ -89,12 +89,12 @@ func TestQUICConfigValidation(t *testing.T) {
 	require.NoError(t, err)
 	negative := testConfig
 	negative.KeepAlivePeriod = -time.Second
-	_, err = listen("", cert, negative, 4)
+	_, err = listen("", cert, negative, 4, 1)
 	require.ErrorIs(t, err, errTimeout)
-	_, err = listen("", cert, testConfig, -1)
+	_, err = listen("", cert, testConfig, -1, 1)
 	require.Error(t, err)
 	// Empty addr selects loopback, never the wildcard.
-	listener, err := listen("", cert, testConfig, 4)
+	listener, err := listen("", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 	require.Contains(t, listener.addr(), "127.0.0.1")
@@ -152,7 +152,7 @@ func TestQUICResolveAddrsExpandsLiteralsAndHonorsContext(t *testing.T) {
 func TestQUICDialFallsBackAcrossResolvedAddresses(t *testing.T) {
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 	accepted := make(chan *Conn, 1)
@@ -194,7 +194,7 @@ func TestQUICDialFallsBackAcrossResolvedAddresses(t *testing.T) {
 func TestQUICCloseReportsEOF(t *testing.T) {
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 
@@ -227,7 +227,7 @@ func TestQUICCloseReportsEOF(t *testing.T) {
 func TestQUICCloseUnblocksRecv(t *testing.T) {
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 4)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 4, 1)
 	require.NoError(t, err)
 	defer func() { _ = listener.close() }()
 
@@ -270,8 +270,7 @@ func dialTestPair(t *testing.T, maxStreams int64) (*Conn, *Conn) {
 	t.Helper()
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	conf := serverQUICConfig(testConfig)
-	conf.MaxIncomingStreams = maxStreams
+	conf := serverQUICConfig(testConfig, maxStreams)
 	listener, err := listenQUIC("127.0.0.1:0", serverTLSConfig(cert, testConfig.Protocol), conf, 4)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.close() })
@@ -376,7 +375,7 @@ func TestQUICDelayedExtraStreamEnforced(t *testing.T) {
 func TestQUICDialHasNoStartupGraceLatency(t *testing.T) {
 	cert, fingerprint, err := generateCert(testConfig.ServerName)
 	require.NoError(t, err)
-	listener, err := listen("127.0.0.1:0", cert, testConfig, 16)
+	listener, err := listen("127.0.0.1:0", cert, testConfig, 16, 1)
 	require.NoError(t, err)
 	accepted := make(chan *Conn, 16)
 	acceptorDone := make(chan struct{})
@@ -506,7 +505,7 @@ func TestConfigRequiresNames(t *testing.T) {
 		{Config{ServerName: "test-server"}, errProtocol},
 		{Config{Protocol: "test/1"}, errServerName},
 	} {
-		_, err := listen("", cert, test.config, 4)
+		_, err := listen("", cert, test.config, 4, 1)
 		require.ErrorIs(t, err, test.want)
 		_, err = newDialer("127.0.0.1:1", test.config, fingerprint, time.Second).dial(context.Background())
 		require.ErrorIs(t, err, test.want)
@@ -546,7 +545,7 @@ func TestWireFormat(t *testing.T) {
 	})
 
 	t.Run("server", func(t *testing.T) {
-		listener, err := listen("", cert, testConfig, 0)
+		listener, err := listen("", cert, testConfig, 0, 1)
 		require.NoError(t, err)
 		defer func() { _ = listener.close() }()
 		conn, err := quicgo.DialAddr(ctx, listener.addr(), clientTLSConfig(testConfig, fingerprint), nil)

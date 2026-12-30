@@ -35,8 +35,7 @@ type Helper struct {
 // are the null device, and its standard output is closed once the line is read.
 //
 // On success the helper keeps running, whatever happens to ctx: it must end by
-// itself. Bootstrap does not wait for it, so a caller that outlives the helper
-// keeps a zombie process until it exits. On error the helper is killed.
+// itself. On error the helper is killed.
 //
 // The errors never contain the readiness.
 func Bootstrap(ctx context.Context, h Helper, out io.Writer) error {
@@ -71,7 +70,8 @@ func Bootstrap(ctx context.Context, h Helper, out io.Writer) error {
 		_ = cmd.Wait()
 		return err
 	}
-	return cmd.Process.Release()
+	go func() { _ = cmd.Wait() }() // no zombie, should the caller outlive it
+	return nil
 }
 
 func forwardReadiness(ctx context.Context, r io.Reader, connection string, out io.Writer) error {

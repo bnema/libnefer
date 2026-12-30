@@ -4,8 +4,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"slices"
+	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	quicgo "github.com/quic-go/quic-go"
@@ -25,18 +29,41 @@ const (
 type listener struct {
 	ln         *quicgo.Listener
 	maxPending int
+	streams    bool // for a Session
 
 	closeOnce sync.Once
 	closeErr  error
 }
 
 // listen binds addr, or a loopback port when addr is empty. A zero maxPending
-// selects defaultMaxPending.
-func listen(addr string, cert tls.Certificate, config Config, maxPending int) (*listener, error) {
+// selects defaultMaxPending. A client may have streams streams open.
+func listen(addr string, cert tls.Certificate, config Config, maxPending int, streams int64) (*listener, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	return listenQUIC(addr, serverTLSConfig(cert, config.Protocol), serverQUICConfig(config), maxPending)
+	ln, err := listenQUIC(addr, serverTLSConfig(cert, config.Protocol), serverQUICConfig(config, streams), maxPending)
+	if err != nil {
+		return nil, err
+	}
+	ln.streams = streams > 1
+	return ln, nil
+}
+
+// listenPorts is listen on every network interface, at a free port of config.
+func listenPorts(cert tls.Certificate, config Config, streams int64) (*listener, error) {
+	if config.FirstPort == 0 {
+		return listen(":0", cert, config, defaultMaxPending, streams)
+	}
+	count := config.LastPort - config.FirstPort + 1
+	start := rand.IntN(count)
+	for i := range count {
+		addr := ":" + strconv.Itoa(config.FirstPort+(start+i)%count)
+		ln, err := listen(addr, cert, config, defaultMaxPending, streams)
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) {
+			return ln, err
+		}
+	}
+	return nil, fmt.Errorf("quic: no free port from %d to %d", config.FirstPort, config.LastPort)
 }
 
 // listenQUIC is listen with explicit QUIC settings.
@@ -77,7 +104,7 @@ func (l *listener) first(ctx context.Context, budget time.Duration, check func(c
 		clients.Go(func() {
 			defer func() { <-slots }()
 			defer cancel()
-			conn, err := openPeer(clientCtx, raw)
+			conn, err := l.openPeer(clientCtx, raw)
 			if err != nil {
 				return
 			}
@@ -160,14 +187,14 @@ func waitSlot(ctx context.Context, slots chan struct{}, clients []admitted) erro
 	}
 }
 
-// openPeer waits for the client's stream. It closes conn on failure.
-func openPeer(ctx context.Context, conn *quicgo.Conn) (*Conn, error) {
+// openPeer waits for the client's first stream. It closes conn on failure.
+func (l *listener) openPeer(ctx context.Context, conn *quicgo.Conn) (*Conn, error) {
 	stream, err := conn.AcceptStream(ctx)
 	if err != nil {
 		_ = conn.CloseWithError(codeReset, "stream contract")
 		return nil, err
 	}
-	return newConn(conn, stream, nil), nil
+	return newConn(conn, stream, nil, l.streams), nil
 }
 
 // close stops the listener and closes the connections still in its queue, which
