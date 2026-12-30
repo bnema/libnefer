@@ -174,15 +174,16 @@ type (
 // These are the concrete internal option types, aliased so the constructors
 // below can return them without a second implementation.
 type (
-	commonOption      = ui.CommonOption
-	disabledOption    = ui.DisabledOption
-	focusableOption   = ui.FocusableOption
-	noKeyScrollOption = ui.NoKeyScrollOption
-	textOffsetOption  = ui.TextOffsetOption
-	pinnedOption      = ui.PinnedOption
-	blocksOption      = ui.BlocksOption
-	openOption        = ui.OpenOption
-	tooltipOption     = ui.TooltipOption
+	commonOption       = ui.CommonOption
+	disabledOption     = ui.DisabledOption
+	focusableOption    = ui.FocusableOption
+	noKeyScrollOption  = ui.NoKeyScrollOption
+	clickThroughOption = ui.ClickThroughOption
+	textOffsetOption   = ui.TextOffsetOption
+	pinnedOption       = ui.PinnedOption
+	blocksOption       = ui.BlocksOption
+	openOption         = ui.OpenOption
+	tooltipOption      = ui.TooltipOption
 )
 
 // Key identifies an element among its siblings across frames.
@@ -213,6 +214,13 @@ func Disabled(v bool) disabledOption { return ui.Disabled(v) }
 // focus: it is no Tab stop and a press on it leaves the focus where it was.
 // Other containers ignore it.
 func Focusable(v bool) focusableOption { return ui.Focusable(v) }
+
+// ClickThrough(true) leaves the pointer to what is under a container: neither it nor
+// what it holds is hovered, pressed or scrolled. The keyboard still reaches them. For
+// what is only decoration, such as a surface that moves behind the elements. A Layer
+// with it is never Dismissed, and leaves Escape to those under it. On the root, it
+// covers the layers, menus and dialogs too.
+func ClickThrough(v bool) clickThroughOption { return ui.ClickThrough(v) }
 
 // NoKeyScroll(true) stops navigation keys (arrows, Page Up/Down, Home, End,
 // Space) from scrolling a scroll container (Scroll, VirtualList, Table,

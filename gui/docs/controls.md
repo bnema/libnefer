@@ -58,6 +58,7 @@ Events are snapshots: query them as often as you like.
 | `Placeholder`, `Password` | Editors |
 | `Open` | Menus and `Select`: you own the open state |
 | `NoKeyScroll` | Leave navigation keys to the app |
+| `ClickThrough` | Containers that only decorate: the pointer goes to what is under them |
 
 ## Lists and tables
 

@@ -116,6 +116,103 @@ func TestPointerHitsRow(t *testing.T) {
 	require.Equal(t, []int{3}, m.clicked, "only the row under the pointer activates")
 }
 
+// throughModel is a list, and over it a surface with something to press.
+type throughModel struct {
+	through, hovered bool
+	first            int
+	clicked, inside  int
+	held             bool
+}
+
+func throughView(f *gui.Frame, m *throughModel) {
+	root := f.Root(gui.Inline("margin:0;padding:0")).Stack()
+	rows := root.Column().Rect(0, 0, 200, 100).VirtualList(100, 20, nil, gui.Inline("height:100px"))
+	m.first, m.hovered = rows.First(), false
+	for i := rows.First(); i < rows.Last(); i++ {
+		p, ev := rows.Row(i).Pressable(gui.Inline("height:20px"))
+		p.Text("row")
+		m.hovered = m.hovered || ev.Hovered()
+		if ev.Activated() {
+			m.clicked++
+		}
+	}
+	over := root.Stack(gui.Key("over"), gui.ClickThrough(m.through)).Rect(0, 0, 200, 100)
+	p, ev := over.Pressable(gui.Key("inside"), gui.Focusable(true))
+	p.Rect(0, 0, 200, 100)
+	m.held = ev.Held()
+	if ev.Activated() {
+		m.inside++
+	}
+}
+
+func newThrough(t *testing.T, through bool) (*gui.Renderer, *throughModel, func()) {
+	t.Helper()
+	r, err := guitest.NewRenderer(gui.RendererConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, r.Close()) })
+	r.Resize(200, 100, 1)
+	m := &throughModel{through: through}
+	var out gui.Output
+	draw := func() {
+		t.Helper()
+		r.Invalidate()
+		_, err := r.Render(&out, m, throughView)
+		require.NoError(t, err)
+	}
+	draw()
+	r.Input(&gui.Input{Kind: gui.InputPointerMotion, X: 50, Y: 50})
+	draw()
+	return r, m, draw
+}
+
+// A surface over a list leaves it the pointer with ClickThrough, but not the keyboard.
+func TestClickThrough(t *testing.T) {
+	button := func(r *gui.Renderer, pressed bool) {
+		kind := gui.InputPointerRelease
+		if pressed {
+			kind = gui.InputPointerPress
+		}
+		r.Input(&gui.Input{Kind: kind, X: 50, Y: 50, Button: btnLeft, Pressed: pressed})
+	}
+	for _, through := range []bool{true, false} {
+		r, m, draw := newThrough(t, through)
+		require.Equal(t, through, m.hovered)
+		button(r, true)
+		button(r, false)
+		draw()
+		require.Equal(t, through, m.clicked == 1)
+		require.Equal(t, through, m.inside == 0)
+		r.Input(&gui.Input{Kind: gui.InputPointerAxis, X: 50, Y: 50, DY: 1000})
+		for range 3 {
+			draw()
+		}
+		require.Equal(t, through, m.first > 0, "the wheel")
+	}
+	t.Run("keyboard", func(t *testing.T) {
+		r, m, draw := newThrough(t, true)
+		for range 2 { // the list comes first
+			key(r, keyTab, "")
+			draw()
+		}
+		key(r, keyReturn, "")
+		draw()
+		require.Equal(t, 1, m.inside)
+	})
+	t.Run("while it is held", func(t *testing.T) {
+		r, m, draw := newThrough(t, false)
+		button(r, true)
+		draw()
+		require.True(t, m.held)
+		m.through = true
+		draw()
+		require.True(t, m.held)
+		button(r, false)
+		draw()
+		require.False(t, m.held)
+		require.Zero(t, m.inside+m.clicked)
+	})
+}
+
 // focusModel has two keyed lists, a nested one inside a keyed column, under
 // a keyed root; a column elsewhere reuses the key "box", and a layer holds a
 // third list. inView is FocusWithin("b") read during the build.

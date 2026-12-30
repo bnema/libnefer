@@ -316,6 +316,40 @@ func TestLayerWheelStops(t *testing.T) {
 	}
 }
 
+// A layer that only decorates takes no part in what dismisses the others.
+func TestClickThroughLayer(t *testing.T) {
+	r := layerRuntime("")
+	popup, over := 0, 0
+	view := func(f *Frame) {
+		opener := f.Root().Box(Key("opener"))
+		l, ev := f.Layer(Key("popup"))
+		l.Box().Rect(100, 100, 50, 50)
+		if ev.Dismissed() {
+			popup++
+		}
+		d, ev := f.Layer(Key("over"), ClickThrough(true))
+		d.Box().Anchor(opener, SideBelow, 0)
+		d.Box().Rect(100, 100, 50, 50)
+		if ev.Dismissed() {
+			over++
+		}
+	}
+	r.Build(view)
+	click(r, view, 110, 110)
+	if popup != 0 {
+		t.Fatal("a press on the popup, through the decoration, dismissed it")
+	}
+	click(r, view, 5, 5)
+	if popup != 1 {
+		t.Fatalf("a press on what the decoration is anchored to: %d", popup)
+	}
+	r.route(key("Escape"))
+	r.Build(view)
+	if popup != 2 || over != 0 {
+		t.Fatalf("Escape: popup %d, decoration %d", popup, over)
+	}
+}
+
 func TestLayerEscapeSkipsHiddenLayers(t *testing.T) {
 	r := layerRuntime(`.hidden{display:none}`)
 	var d0, d1, d2 int

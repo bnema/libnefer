@@ -370,6 +370,35 @@ func TestScrollbarOuterBarWins(t *testing.T) {
 	}
 }
 
+// A scroller that becomes ClickThrough under a resting pointer lets go of it.
+func TestScrollbarHoverClickThrough(t *testing.T) {
+	h := newScrollHarness()
+	through, hovered := false, false
+	view := func(f *Frame) {
+		root := f.Root().Stack()
+		under, ev := root.Pressable(Key("under"))
+		under.Rect(0, 0, 200, 400)
+		hovered = ev.Hovered()
+		root.Scroll(Key("s"), ClickThrough(through)).Rect(0, 0, 200, 400).Box(Inline("height:4000px"))
+	}
+	build := func() {
+		h.r.Redraw()
+		h.r.Build(view)
+		h.r.Build(view)
+	}
+	build()
+	h.r.route(platformInput{Kind: "motion", X: 196, Y: 100})
+	build()
+	if h.r.state.barHover.id == "" || hovered {
+		t.Fatalf("bar %q, under hovered %v", h.r.state.barHover.id, hovered)
+	}
+	through = true
+	build()
+	if h.r.state.barHover.id != "" || !hovered {
+		t.Fatalf("once through: bar %q, under hovered %v", h.r.state.barHover.id, hovered)
+	}
+}
+
 func TestScrollbarHoverHidesRowHover(t *testing.T) {
 	h := newVirtual(1000, 20)
 	h.listHeight = "height:200px;width:200px"

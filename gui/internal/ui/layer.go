@@ -213,7 +213,8 @@ func (r *runtime) visibleLayers() []*element {
 // dismissOnPress queues "dismiss" for every visible layer above the one
 // holding hit. A press on (or inside) the anchor target of a layer's direct
 // child counts as a press in that layer, so an opener never dismisses its own
-// menu. It reports whether anything was queued.
+// menu. A ClickThrough layer takes no part in it. It reports whether anything was
+// queued.
 func (r *runtime) dismissOnPress(hit *element) bool {
 	layers := r.visibleLayers()
 	if len(layers) == 0 {
@@ -232,6 +233,9 @@ func (r *runtime) dismissOnPress(hit *element) bool {
 	}
 	owner := interactive(hit)
 	for j, l := range layers {
+		if l.clickThrough {
+			continue
+		}
 		for _, c := range l.children {
 			if !c.hasAnchor || c.anchor.Point {
 				continue
@@ -243,16 +247,22 @@ func (r *runtime) dismissOnPress(hit *element) bool {
 			}
 		}
 	}
+	queued := false
 	for _, l := range layers[k+1:] {
-		r.pending = append(r.pending, inputEvent{Target: l.identity, Kind: "dismiss"})
+		if !l.clickThrough {
+			r.pending, queued = append(r.pending, inputEvent{Target: l.identity, Kind: "dismiss"}), true
+		}
 	}
-	return k+1 < len(layers)
+	return queued
 }
 
-// topLayer is the topmost visible layer, or nil.
+// topLayer is the topmost visible layer that is not ClickThrough, or nil.
 func (r *runtime) topLayer() *element {
-	if layers := r.visibleLayers(); len(layers) > 0 {
-		return layers[len(layers)-1]
+	layers := r.visibleLayers()
+	for i := len(layers) - 1; i >= 0; i-- {
+		if !layers[i].clickThrough {
+			return layers[i]
+		}
 	}
 	return nil
 }

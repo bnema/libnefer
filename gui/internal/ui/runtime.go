@@ -475,7 +475,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.state.space = nil
 		r.redraw = true
 	}
-	if r.rehitBar {
+	if r.rehitBar || r.state.barHover.id != "" && !scrolling { // its scroller can be ClickThrough now
 		r.rehitBar = false
 		s := &r.state
 		if s.barDrag.bar.id == "" {

@@ -176,7 +176,7 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	}
 	n.PinRows, n.Pinned = scrollsRowsX(e), e.pinned
 	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
-	n.NoHit = e.layerKind == layerTooltip
+	n.NoHit = e.layerKind == layerTooltip || e.clickThrough
 	if offset, ok := r.state.scroll[n.ID]; ok {
 		n.ScrollX, n.ScrollY = offset.W, offset.H
 	}

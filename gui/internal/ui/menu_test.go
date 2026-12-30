@@ -180,6 +180,26 @@ func TestMenuKeyNavigation(t *testing.T) {
 	}
 }
 
+// The keys go to a menu under a layer that only decorates.
+func TestMenuUnderClickThroughLayer(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	items := fourItems(&hits, &open)
+	view := func(f *Frame) {
+		items(f)
+		over, _ := f.Layer(ClickThrough(true))
+		over.Box().Rect(0, 0, 400, 400)
+	}
+	r.Build(view)
+	click(r, view, 5, 5)
+	press(r, view, "down")
+	press(r, view, "return")
+	if hits != [4]int{1} || open {
+		t.Fatalf("hits %v, open %v", hits, open)
+	}
+}
+
 func TestMenuPointerThenKey(t *testing.T) {
 	r := menuRuntime()
 	var hits [4]int

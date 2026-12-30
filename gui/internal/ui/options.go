@@ -87,6 +87,8 @@ func applyOption(e *element, o any) {
 		e.focusable = o.focusable
 	case TextOffsetOption:
 		e.textBase, e.hasTextBase = o.base, true
+	case ClickThroughOption:
+		e.clickThrough = o.through
 	case NoKeyScrollOption:
 		e.noKeyScroll = o.off
 	case BlocksOption:
@@ -178,6 +180,15 @@ func (FocusableOption) container(*element) {}
 // a SplitPane, Focusable(false) takes its splitter out of the focus: no Tab
 // stop, and a press does not move the focus. Other containers ignore it.
 func Focusable(v bool) FocusableOption { return FocusableOption{v} }
+
+// ClickThroughOption is the concrete type of ClickThrough. Exported only so the
+// root facade can return it.
+type ClickThroughOption struct{ through bool }
+
+func (ClickThroughOption) container(*element) {}
+
+// ClickThrough(true) leaves the pointer to what is under a container.
+func ClickThrough(v bool) ClickThroughOption { return ClickThroughOption{v} }
 
 // NoKeyScrollOption is the concrete type of NoKeyScroll. Exported only so the
 // root facade can return it.
