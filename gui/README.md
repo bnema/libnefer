@@ -103,6 +103,7 @@ For `NewRenderer` and `host`, on Linux:
 |---|---|
 | `gui` | Write views; drive a `Renderer` with your own Wayland client ([runtime](docs/runtime.md)) |
 | `gui/host` | Show a view on a [`wayland`](../wayland/README.md) window, layer or lock surface |
+| `gui/motion` | Choose effects, curves and springs for [animations](docs/motion.md) |
 | `gui/guitest` | Test views without a GPU or compositor |
 
 A game or another program with its own Vulkan device draws the frames itself, on Windows too: see `NewDrawRenderer`.
@@ -142,13 +143,14 @@ if m.count != 1 {
 ```sh
 cd examples
 go run ./demo    # document editor: split panes, tree, table, themes
+go run ./motion  # animations, with sliders and slow motion
 go run ./layer   # layer surface with click-through areas
 go run ./lock    # session lock demo; authenticates nothing, read its header first
 ```
 
 ## Documentation
 
-- [Controls](docs/controls.md), [layout](docs/layout.md) and [CSS](docs/css.md)
+- [Controls](docs/controls.md), [layout](docs/layout.md), [CSS](docs/css.md) and [motion](docs/motion.md)
 - [Runtime](docs/runtime.md): drive a `Renderer` without `host`
 - [Performance](docs/performance.md) and [troubleshooting](docs/troubleshooting.md)
 

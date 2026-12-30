@@ -1,0 +1,53 @@
+app {
+  --base: #16171b; --panel: #1d1f24; --raised: #272a31; --line: #30333c; --ink: #eceef2; --dim: #9a9faa; --accent: #5b8def;
+  display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; padding: 16px; row-gap: 16px;
+  background: var(--base); color: var(--ink); font-size: 14px; line-height: 1.4; accent-color: var(--accent);
+}
+row, column, stack, box, pressable, button, slider, checkbox, select { box-sizing: border-box; }
+row { display: flex; flex-direction: row; align-items: center; }
+column { display: flex; flex-direction: column; }
+.top { height: 40px; flex-shrink: 0; column-gap: 32px; }
+.logo { font-size: 20px; font-weight: 700; }
+.tabs { width: 528px; height: 32px; }
+.tab, .tab-current { border-radius: 16px; text-align: center; line-height: 32px; color: var(--dim); cursor: pointer; transition: color 200ms ease-out; }
+.tab:hover, .tab-current { color: var(--ink); }
+.pill { border-radius: 16px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.body { flex-grow: 1; min-height: 0; align-items: stretch; column-gap: 16px; }
+.panel { flex-shrink: 0; padding: 16px; row-gap: 8px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.left { width: 240px; }
+.right { width: 280px; row-gap: 5px; }
+.title { font-size: 13px; font-weight: 700; color: var(--dim); margin-top: 4px; }
+.hint { font-size: 13px; color: var(--dim); }
+.center { text-align: center; }
+.name { height: 18px; font-size: 13px; }
+.grow { flex-grow: 1; }
+.stage { flex-grow: 1; border-radius: 12px; background: #121316; border: 1px solid var(--line); overflow: hidden; }
+.actions { justify-content: center; column-gap: 12px; }
+button, select { padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--ink); cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+button:hover, select:hover { background: #333741; border-color: #4a4f5c; }
+button.primary { background: #2f64ab; border-color: #2f64ab; }
+button.primary:hover { background: #3a78cc; }
+button:focus-visible, select:focus-visible, slider:focus-visible, checkbox:focus-visible, pressable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { padding: 20px; row-gap: 10px; border-radius: 16px; background: var(--raised); border: 1px solid #444955; box-shadow: 0 12px 36px rgba(0,0,0,0.45); }
+.big { font-size: 26px; font-weight: 700; }
+.swatches { column-gap: 0; }
+.swatch { width: 34px; height: 34px; border-radius: 17px; margin-right: -8px; border: 2px solid var(--raised); }
+.tile { border-radius: 14px; text-align: center; line-height: 104px; font-size: 22px; font-weight: 700; cursor: pointer; }
+.opened { border-radius: 14px; font-size: 18px; line-height: 80px; }
+.red { background: #a8434f; } .orange { background: #b0622f; } .green { background: #3f8350; }
+.teal { background: #2f7f88; } .blue { background: #3f70b8; } .purple { background: #7a5db4; }
+.track { border-radius: 30px; background: var(--panel); border: 1px solid var(--line); }
+.ball { border-radius: 20px; background: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
+.hover { width: 120px; height: 100px; line-height: 100px; text-align: center; border-radius: 12px; background: var(--raised); cursor: pointer; transition: all 300ms ease-in-out; }
+.hover-color:hover { background: #3f70b8; }
+.hover-shadow { box-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+.hover-shadow:hover { box-shadow: 0 16px 40px rgba(91,141,239,0.55); }
+.hover-radius:hover { border-radius: 50px; }
+.plot { height: 110px; border-radius: 8px; background: #121316; overflow: hidden; flex-shrink: 0; }
+.rule { background: var(--line); }
+.dot { border-radius: 2px; background: var(--accent); }
+backdrop { background: rgba(0,0,0,0.5); }
+dialog { width: 340px; }
+menu { padding: 4px; border: 1px solid #444955; border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgba(0,0,0,0.5); }
+menuitem { border-radius: 6px; }
+menuitem:hover { background: #3a3f4a; }

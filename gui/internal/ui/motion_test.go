@@ -6,6 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bnema.dev/libnefer/gui/internal/css"
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/motion"
 	"github.com/stretchr/testify/require"
@@ -305,6 +306,33 @@ func TestShared(t *testing.T) {
 		s.rest()
 		require.Empty(t, s.groups())
 		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+// What travels is over its siblings, with the picture it takes over from.
+func TestSharedIsOnTop(t *testing.T) {
+	onStage(t, painted+`.c{background:lime}`, func(s *stage) {
+		view := func(first string, x float64) func(Node) {
+			return func(root Node) {
+				shared(first, x, 50)(root)
+				root.Box(Key("sibling"), Class("c")).Rect(20, 0, 50, 20)
+			}
+		}
+		s.show(view("a", 0))
+		s.show(view("b", 100))
+		s.after(50 * time.Millisecond)
+		var order string
+		for _, c := range s.r.output.Display {
+			if c.Op == "rect" {
+				order += map[css.Color]string{{R: 1, A: 1}: "a", {B: 1, A: 1}: "b", {G: 1, A: 1}: "c"}[c.Color]
+			}
+		}
+		require.Equal(t, "cab", order)
+		s.groups()
+		s.after(48 * time.Millisecond)
+		require.Less(t, s.groups()[0].Look.Opacity, 0.1, "the old one is not cut off at the end")
+		s.rest()
+		require.Empty(t, s.groups())
 	})
 }
 

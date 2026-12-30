@@ -73,17 +73,30 @@ item or row.
 | accent-color | C; checkbox, radio, switch, slider, progress | #3584e4 | yes |
 | scrollbar-width | `auto`, `thin`, `none` (no bar) | auto | no |
 | scrollbar-color | `auto`, or thumb and track colors | auto | yes |
+| transition | `none`, or comma list of `property time [curve] [delay]` | none | no |
 | --* | any tokens | none | yes |
 
 A column flex item does not shrink below its content, unless it scrolls, clips
 or is an editor. Give an item that wraps a scroller `min-height: 0`, so that the
 scroller takes the overflow.
 
+## Transitions
+
+```css
+button { transition: background-color 120ms ease-out, box-shadow 200ms; }
+```
+
+- Properties: `color`, `background-color`, `border-color`, `outline-color`,
+  `accent-color`, `opacity`, `border-radius`, `box-shadow`, and `all` of these.
+- Curves: `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`,
+  `cubic-bezier()`, `steps(n)`, and `spring(bounce)` with a bounce from -1 to 1.
+- What moves, comes or goes is animated [from Go](motion.md).
+
 ## Not supported
 
 `*`, attribute, sibling, `:not()` and pseudo-element selectors; nesting and
 at-rules (`@media`); `calc`, `min`, `max`, `clamp` and viewport units; grid,
-positioning, `z-index`, transforms, transitions, animations, background images,
+positioning, `z-index`, transforms, `@keyframes`, background images,
 `direction` and `revert`. Rounded corners do not round `overflow` clips.
 
 ## Element types

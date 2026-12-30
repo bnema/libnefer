@@ -320,7 +320,10 @@ func (v *mover) seenAt(now time.Time) layout.Rect {
 func (v *mover) step(now time.Time) (moving bool) {
 	if v.heir != nil {
 		box, at := v.group.Box, v.heir.seenAt(now)
-		v.group.Look = placed(motion.Still, box, at.X-box.X, at.Y-box.Y, ratio(at.W, box.W), ratio(at.H, box.H))
+		l := motion.Still
+		// Its shape is not quite that of its heir: it is gone at the end.
+		l.Opacity = min(1, 4*(1-min(v.heir.show.At(now), 1)))
+		v.group.Look = placed(l, box, at.X-box.X, at.Y-box.Y, ratio(at.W, box.W), ratio(at.H, box.H))
 		return v.heir.travels(now) || v.heir.show.Moving(now)
 	}
 	l := v.effectLook(now)
@@ -416,6 +419,7 @@ func (r *runtime) animate(f *Frame, out *layout.Output) {
 	for _, v := range m.all {
 		m.active = v.step(m.clock) || m.active
 	}
+	r.raise(f, out)
 	r.drawGhosts(f, out)
 	clear(m.fresh)
 	clear(m.missing)
@@ -639,19 +643,7 @@ func (r *runtime) inherit(heir, v *mover) {
 // keep copies the picture of v from what follows its group-push. The groups in it
 // stop where they are, except those of missing that go away in their own way.
 func (v *mover) keep(display []layout.Command, missing []*mover) {
-	depth, end := 1, 0
-	for ; end < len(display); end++ {
-		switch display[end].Op {
-		case "group-push":
-			depth++
-		case "group-pop":
-			depth--
-		}
-		if depth == 0 {
-			break
-		}
-	}
-	v.commands = slices.Clone(display[:end])
+	v.commands = slices.Clone(display[:groupEnd(display)])
 	for i := range v.commands {
 		c := &v.commands[i]
 		c.ID = "" // nothing looks for it any more
@@ -684,6 +676,52 @@ func (v *mover) keep(display []layout.Command, missing []*mover) {
 		group := *c.Group
 		c.Group = &group
 	}
+}
+
+// raise draws what takes over from another element after its siblings: it can cross
+// them on its way.
+func (r *runtime) raise(f *Frame, out *layout.Output) {
+	for _, v := range r.motion.all {
+		if v.spec.shared == "" || v.e.parent == nil || !v.travels(r.motion.clock) {
+			continue
+		}
+		from := slices.IndexFunc(out.Display, func(c layout.Command) bool { return c.Group == &v.group })
+		if from < 0 {
+			continue
+		}
+		size := groupEnd(out.Display[from+1:]) + 2
+		r.indexPaint(f.root, out)
+		if to := r.endOf(v.e.parent, len(out.Display)); to > from+size {
+			group := slices.Clone(out.Display[from : from+size])
+			copy(out.Display[from:], out.Display[from+size:to])
+			copy(out.Display[to-size:], group)
+		}
+	}
+}
+
+// endOf returns the display index after all that e holds.
+func (r *runtime) endOf(e *element, end int) int {
+	if sp, ok := r.paintIndex[idKey(e.identity)]; ok && sp.pop >= 0 {
+		return sp.pop
+	}
+	return r.slotAfter(e, end)
+}
+
+// groupEnd returns the index of the group-pop of the group whose content display
+// begins with.
+func groupEnd(display []layout.Command) int {
+	depth := 1
+	for i := range display {
+		switch display[i].Op {
+		case "group-push":
+			depth++
+		case "group-pop":
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(display)
 }
 
 // drawGhosts puts the pictures of what is gone in the display list, where they
@@ -741,8 +779,5 @@ func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
 			}
 		}
 	}
-	if sp, ok := r.paintIndex[g.parent]; ok && sp.pop >= 0 {
-		return sp.pop
-	}
-	return r.slotAfter(parent, len(out.Display))
+	return r.endOf(parent, len(out.Display))
 }

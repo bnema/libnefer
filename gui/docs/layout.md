@@ -68,6 +68,6 @@ if m.open {
 
 ## Limits
 
-- No grid, positioning, `z-index`, transforms or `align-content`.
+- No grid, positioning, `z-index` or `align-content`. To move or scale a picture, see [motion](motion.md).
 - No baseline alignment and no margin collapsing.
 - With a tree deeper than 256 levels, `Render` returns an error.
