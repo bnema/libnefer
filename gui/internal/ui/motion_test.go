@@ -543,15 +543,24 @@ func TestStepsDoNotAllocate(t *testing.T) {
 // Input that waited asks for a view, even when it changes nothing.
 func TestHeldInputAsksForAView(t *testing.T) {
 	onStage(t, painted, func(s *stage) {
-		view := func(root Node) { root.Pressable(Key("p"), Class("a")) }
-		s.show(view)
-		s.rest()
-		for _, kind := range []string{"press", "release", "press", "release", "motion"} {
-			s.r.route(platformInput{Kind: kind, X: 5, Y: 5, Button: pointerPrimary})
+		hold := false
+		view := func(root Node) {
+			root.Pressable(Key("p"), Class("a"))
+			if hold {
+				(&Renderer{rt: s.r}).HoldInput()
+			}
 		}
+		s.show(view)
+		s.r.route(platformInput{Kind: "motion", X: 5, Y: 5})
+		s.rest()
+		hold = true
+		s.show(view)
+		s.r.route(platformInput{Kind: "motion", X: 5, Y: 5})
+		hold = false
 		s.rest()
 		at, waits := (&Renderer{rt: s.r}).Deadline()
 		require.False(t, waits && !at.After(time.Now()), "the deadline stays elapsed")
+		require.Empty(t, s.r.held)
 	})
 }
 
@@ -574,8 +583,8 @@ func TestPanicInAnEffect(t *testing.T) {
 		wrong = false
 		require.True(t, s.r.mu.TryLock(), "unlocked")
 		s.r.mu.Unlock()
-		s.r.Redraw()
 		s.rest()
+		require.Empty(t, s.groups(), "it goes on")
 	})
 }
 
@@ -718,4 +727,106 @@ func TestMeasureHasTheSameClock(t *testing.T) {
 	_, _, err := r.Measure(&struct{}{}, func(f *Frame, _ *struct{}) { f.Root(); seen = f.Clock() }, 100)
 	require.NoError(t, err)
 	require.Equal(t, time.Unix(5000, 0), seen)
+}
+
+// A container only speaks for what is directly in it.
+func TestLeavingAndLayers(t *testing.T) {
+	onStage(t, `backdrop,dialog{background:red}`+painted, func(s *stage) {
+		s.r.motion.config.Dialog = motion.Both(motion.Scale(0.5), even)
+		open := true
+		away := Leaving(motion.Phase{Effect: motion.Fly(100, 0), Timing: even})
+		frame := func(child bool) {
+			s.r.Redraw()
+			require.True(t, s.r.Build(func(f *Frame) {
+				f.Root(away)
+				layer, _ := f.Layer(Key("layer"), away)
+				if child {
+					layer.Box(Key("a"), Class("a"), Transition(motion.Both(motion.Fade(), even))).Rect(0, 0, 50, 20)
+				}
+				f.Dialog(&open)
+			}))
+		}
+		frame(true)
+		open = false
+		frame(false)
+		s.view = nil
+		time.Sleep(50 * time.Millisecond)
+		require.True(t, s.r.Build(nil))
+		var flown []float64
+		for _, g := range s.groups() {
+			flown = append(flown, g.Look.X)
+		}
+		slices.Sort(flown)
+		require.Len(t, flown, 3)
+		require.InDelta(t, 50, flown[2], 1e-6, "what is in the layer")
+		require.InDelta(t, 0, flown[0], 1e-6)
+		require.InDelta(t, 0, flown[1], 1e-6, "not the dialog")
+	})
+}
+
+func TestSharedWithADialog(t *testing.T) {
+	onStage(t, `backdrop,dialog{background:red} dialog{width:200px;height:100px;padding:0;border-width:0;min-width:0}`+painted, func(s *stage) {
+		s.r.motion.config.Dialog = motion.Both(motion.Scale(0.5), even)
+		open := false
+		view := func(root Node) {
+			if !open {
+				shared("a", 0, 50)(root)
+			}
+			root.frame.Dialog(&open, Shared("one", even))
+		}
+		s.show(view)
+		open = true
+		s.show(view)
+		s.rest()
+		open = false
+		s.show(view)
+		s.after(50 * time.Millisecond)
+		var card, fades int
+		for _, g := range s.groups() {
+			if g.Box.W == 50 && g.Look.ScaleX > 1 {
+				card++
+			}
+			if g.Box.W == 200 {
+				fades++
+			}
+		}
+		require.Equal(t, 1, card, "the card comes from the place of the dialog")
+		require.Equal(t, 1, fades, "which is drawn once")
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+func TestScalingLookDoesNotJump(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		l := motion.Still
+		l.ScaleX, l.ScaleY = 1.5, 1.5
+		s.show(nothing)
+		s.show(func(root Node) {
+			root.Box(Key("a"), Class("a"), Look(l), Transition(motion.Transition{In: motion.Phase{Effect: motion.Scale(0.5), Timing: even}, Out: motion.Phase{Effect: motion.Fade(), Timing: even}})).Rect(0, 0, 200, 20)
+		})
+		s.after(50 * time.Millisecond)
+		left := func() float64 { g := s.only(); return cornered(g.Look, g.Box).X }
+		before := left()
+		require.InDelta(t, -12.5, before, 1e-6)
+		s.show(nothing)
+		require.InDelta(t, before, left(), 1e-6)
+	})
+}
+
+func TestNothingIsKeptAtRest(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		for range 3 {
+			s.show(shared("a", 0, 50))
+			s.show(shared("b", 100, 50))
+		}
+		s.rest()
+		s.show(shared("b", 100, 50))
+		m := &s.r.motion
+		for _, all := range [][]*mover{m.fresh[:cap(m.fresh)], m.missing[:cap(m.missing)], m.raised[:cap(m.raised)], m.ghosts[:cap(m.ghosts)]} {
+			for _, v := range all {
+				require.Nil(t, v)
+			}
+		}
+	})
 }

@@ -45,6 +45,9 @@ func (g openGroup) close(quads []Quad, window layout.Rect, scale float64) []Quad
 		return quads[:g.first]
 	}
 	blur := max(l.Blur, 0) * scale
+	if blur < 0.1 { // nothing to see, and too little for the weights of the shader
+		blur = 0
+	}
 	pad := 1 + math.Ceil(blurReach*blur) // the edges fade into nothing
 	from := intersect(window, layout.Rect{X: math.Floor(content.X) - pad, Y: math.Floor(content.Y) - pad, W: math.Ceil(content.W) + 2*pad + 1, H: math.Ceil(content.H) + 2*pad + 1})
 	box := physical(g.group.Box, scale)

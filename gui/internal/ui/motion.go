@@ -209,6 +209,8 @@ type movers struct {
 	view    bool                // the last view asked for its next frame, see Frame.Animate
 	fresh   []*mover            // reused by animate
 	missing []*mover            // the same
+	raised  []*mover            // the same
+	slots   map[string]int      // by id of a sibling, for ghostSlot; reused
 	built   map[string]*element // by id, of the frame, for drawGhosts; reused
 }
 
@@ -323,6 +325,17 @@ func cornered(l motion.Look, box layout.Rect) motion.Look {
 	return l
 }
 
+// composed applies the look b to what has the look a, each with its own origin.
+func composed(a, b motion.Look, box layout.Rect) motion.Look {
+	if b.ScaleX == 1 && b.ScaleY == 1 || a.ScaleX == 1 && a.ScaleY == 1 && a.X == 0 && a.Y == 0 {
+		return a.With(b)
+	}
+	a, b = cornered(a, box), cornered(b, box)
+	l := a.With(b)
+	l.X, l.Y = a.X*b.ScaleX+b.X, a.Y*b.ScaleY+b.Y
+	return l
+}
+
 // less is a - b, without the origin. more is a + k·b.
 func less(a, b motion.Look) motion.Look {
 	return motion.Look{
@@ -367,7 +380,7 @@ func (v *mover) step(now time.Time) (moving bool) {
 	l := v.effectLook(now)
 	moving = v.show.Moving(now) || v.restLeft.Moving(now)
 	if v.spec.hasLook {
-		l = l.With(v.spec.look)
+		l = composed(l, v.spec.look, v.group.Box)
 	}
 	dx, dy, sx, sy := v.shift.x, v.shift.y, 1.0, 1.0
 	if v.travels(now) || v.commands != nil { // else it is there, whatever the rounding
@@ -415,6 +428,7 @@ func (r *runtime) tryStep(now time.Time) (stepped bool) {
 	defer func() {
 		if !returned {
 			r.mu.Unlock()
+			r.Redraw()
 		}
 	}()
 	stepped = r.stepMotion(now)
@@ -594,41 +608,57 @@ func (r *runtime) enter(v *mover) {
 // in the order they were drawn in: those that hold others come first.
 func (r *runtime) leave(root *element, tree *layout.Result) {
 	m := &r.motion
+	gone := make(map[*layout.Group]*mover, len(m.missing))
+	for _, v := range m.missing {
+		gone[&v.group] = v
+	}
+	heirs := make(map[string]*mover)
+	for _, v := range m.fresh {
+		if v.spec.shared != "" && heirs[v.spec.shared] == nil {
+			heirs[v.spec.shared] = v
+		}
+	}
+	parents := make(map[*identity]*element)
+	built := func(id *identity) *element {
+		e, ok := parents[id]
+		if !ok {
+			e = findPath(root, idKey(id))
+			parents[id] = e
+		}
+		return e
+	}
+	// Those that have an heir come first: they are in no other picture.
 	display := r.output.Display
+	for i := range display {
+		v := gone[display[i].Group]
+		if v == nil || v.commands != nil || v.e == nil || v.spec.shared == "" || r.motionIndex.find(tree, v.id) != nil {
+			continue
+		}
+		if heir := heirs[v.spec.shared]; heir != nil && !heir.inherits {
+			r.inherit(heir, v)
+			// The one it had faded in over goes: its own picture is whole.
+			m.ghosts = slices.DeleteFunc(m.ghosts, func(g *mover) bool { return g.heir == v })
+			v.keep(display[i+1:], nil)
+			m.ghosts = append(m.ghosts, v)
+		}
+	}
 	var beside survivors
 	for i := range display {
-		if display[i].Op != "group-push" {
+		v := gone[display[i].Group]
+		switch {
+		case v == nil || v.heir != nil:
 			continue
-		}
-		k := slices.IndexFunc(m.missing, func(v *mover) bool { return &v.group == display[i].Group })
-		if k < 0 {
-			continue
-		}
-		v := m.missing[k]
-		if v.commands != nil { // it was gone already, and is built out of sight
+		case v.commands != nil: // it was gone already, and is built out of sight
 			if len(v.commands) > 0 {
 				m.ghosts = append(m.ghosts, v)
 			}
 			continue
-		}
-		old := v.e
-		if old == nil || v.within || r.motionIndex.find(tree, v.id) != nil {
+		case v.e == nil || v.within || r.motionIndex.find(tree, v.id) != nil:
 			continue // in a picture that it is a part of, see keep, or it only lost its options
-		}
-		if j := slices.IndexFunc(m.fresh, func(w *mover) bool { return v.spec.shared != "" && w.spec.shared == v.spec.shared }); j >= 0 {
-			if heir := m.fresh[j]; !heir.inherits {
-				r.inherit(heir, v)
-				// The one it had faded in over goes: its own picture is whole.
-				m.ghosts = slices.DeleteFunc(m.ghosts, func(g *mover) bool { return g.heir == v })
-				v.keep(display[i+1:], nil)
-				m.ghosts = append(m.ghosts, v)
-				continue
-			}
-		}
-		if !r.goes(v, old, root, tree, &beside) {
+		case !r.goes(v, v.e, built, tree, &beside):
 			continue
 		}
-		v.keep(display[i+1:], m.missing)
+		v.keep(display[i+1:], gone)
 		m.goAway(v)
 		for _, in := range v.inner {
 			m.goAway(in)
@@ -667,8 +697,9 @@ func (s *survivors) after(p *element, i int, there func(*element) bool) []string
 }
 
 // goes reports whether an element that is not there any more goes away with a
-// transition, and notes where its picture stays. root is the new frame.
-func (r *runtime) goes(v *mover, old, root *element, tree *layout.Result, beside *survivors) bool {
+// transition, and notes where its picture stays. built finds an element of the new
+// frame.
+func (r *runtime) goes(v *mover, old *element, built func(*identity) *element, tree *layout.Result, beside *survivors) bool {
 	there := func(e *element) bool { return r.motionIndex.find(tree, idKey(e.identity)) != nil }
 	p := around(old)
 	for p != nil && !there(p) {
@@ -680,7 +711,7 @@ func (r *runtime) goes(v *mover, old, root *element, tree *layout.Result, beside
 	if p == nil {
 		return false
 	}
-	if now := findPath(root, idKey(p.identity)); now != nil && now.leads && p == around(old) {
+	if now := built(old.parent.identity); now != nil && now.leads {
 		v.spec.transition.Out = *now.leaving
 	}
 	if v.spec.transition.Out.Effect == nil {
@@ -716,9 +747,18 @@ func (r *runtime) inherit(heir, v *mover) {
 }
 
 // keep copies the picture of v from what follows its group-push. The groups in it
-// stop where they are, except those of missing that go away in their own way.
-func (v *mover) keep(display []layout.Command, missing []*mover) {
-	v.commands = slices.Clone(display[:groupEnd(display)])
+// stop where they are, except those of gone that go away in their own way, or that have
+// an heir.
+func (v *mover) keep(display []layout.Command, gone map[*layout.Group]*mover) {
+	display = display[:groupEnd(display)]
+	v.commands = make([]layout.Command, 0, len(display))
+	for i := 0; i < len(display); i++ {
+		if in := gone[display[i].Group]; in != nil && in.heir != nil {
+			i += groupEnd(display[i+1:]) + 1 // its heir has its picture
+			continue
+		}
+		v.commands = append(v.commands, display[i])
+	}
 	for i := range v.commands {
 		c := &v.commands[i]
 		c.ID = "" // nothing looks for it any more
@@ -742,11 +782,9 @@ func (v *mover) keep(display []layout.Command, missing []*mover) {
 		if c.Group == nil {
 			continue
 		}
-		if k := slices.IndexFunc(missing, func(in *mover) bool {
-			return &in.group == c.Group && in.spec.everywhere && in.spec.transition.Out.Effect != nil
-		}); k >= 0 {
-			missing[k].within = true
-			v.inner = append(v.inner, missing[k])
+		if in := gone[c.Group]; in != nil && in.spec.everywhere && in.spec.transition.Out.Effect != nil {
+			in.within = true
+			v.inner = append(v.inner, in)
 			continue
 		}
 		group := *c.Group
@@ -758,15 +796,16 @@ func (v *mover) keep(display []layout.Command, missing []*mover) {
 // them on its way. Several of them keep their order.
 func (r *runtime) raise(f *Frame, out *layout.Output) {
 	m := &r.motion
-	raised := m.missing[:0]
+	raised := m.raised[:0]
 	for _, v := range m.all {
 		if v.spec.shared != "" && v.e != nil && v.e.parent != nil && v.travels(m.clock) {
 			raised = append(raised, v)
 		}
 	}
-	if m.missing = raised; len(raised) == 0 {
+	if m.raised = raised; len(raised) == 0 {
 		return
 	}
+	defer clear(raised)
 	at := func(v *mover) int {
 		return slices.IndexFunc(out.Display, func(c layout.Command) bool { return c.Group == &v.group })
 	}
@@ -820,10 +859,11 @@ func (r *runtime) drawGhosts(f *Frame, out *layout.Output) {
 	}
 	r.indexPaint(f.root, out)
 	if m.built == nil {
-		m.built = make(map[string]*element)
+		m.built, m.slots = make(map[string]*element), make(map[string]int)
 	}
 	index(m.built, f.root)
 	defer clear(m.built)
+	clear(m.slots)
 	r.paintCmds, r.deferred = r.paintCmds[:0], r.deferred[:0]
 	kept := m.ghosts[:0]
 	for _, g := range m.ghosts {
@@ -852,6 +892,27 @@ func index(all map[string]*element, e *element) {
 	}
 }
 
+// slotBefore returns the display index of the first of some siblings that is painted,
+// or -1. The lists of siblings that went together have the same end: each id is looked
+// at once in a frame.
+func (m *movers) slotBefore(ids []string) int {
+	at, n := -1, 0
+	for ; n < len(ids); n++ {
+		if known, ok := m.slots[ids[n]]; ok {
+			at = known
+			break
+		}
+		if sibling := m.built[ids[n]]; sibling != nil && sibling.paintFirst >= 0 {
+			at = sibling.paintFirst
+			break
+		}
+	}
+	for _, id := range ids[:n] {
+		m.slots[id] = at
+	}
+	return at
+}
+
 // ghostSlot returns where in the display list the picture of g goes, or -1.
 func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
 	if g.heir != nil {
@@ -872,10 +933,8 @@ func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {
 		origin := contentOrigin(n)
 		g.shift = point{origin.x - g.origin.x, origin.y - g.origin.y}
 	}
-	for _, id := range g.before {
-		if sibling := r.motion.built[id]; sibling != nil && sibling.paintFirst >= 0 {
-			return sibling.paintFirst
-		}
+	if at := r.motion.slotBefore(g.before); at >= 0 {
+		return at
 	}
 	return r.endOf(parent, len(out.Display))
 }
