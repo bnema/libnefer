@@ -210,7 +210,7 @@ type movers struct {
 	fresh   []*mover            // reused by animate
 	missing []*mover            // the same
 	raised  []*mover            // the same
-	slots   map[string]int      // by id of a sibling, for ghostSlot; reused
+	slots   map[rest]int        // by the end of a list, for slotBefore; reused
 	built   map[string]*element // by id, of the frame, for drawGhosts; reused
 }
 
@@ -627,7 +627,7 @@ func (r *runtime) leave(root *element, tree *layout.Result) {
 		}
 		return e
 	}
-	// Those that have an heir come first: they are in no other picture.
+	// Those that have an heir are found first: no other picture has them.
 	display := r.output.Display
 	for i := range display {
 		v := gone[display[i].Group]
@@ -638,15 +638,17 @@ func (r *runtime) leave(root *element, tree *layout.Result) {
 			r.inherit(heir, v)
 			// The one it had faded in over goes: its own picture is whole.
 			m.ghosts = slices.DeleteFunc(m.ghosts, func(g *mover) bool { return g.heir == v })
-			v.keep(display[i+1:], nil)
-			m.ghosts = append(m.ghosts, v)
 		}
 	}
 	var beside survivors
 	for i := range display {
 		v := gone[display[i].Group]
 		switch {
-		case v == nil || v.heir != nil:
+		case v == nil:
+			continue
+		case v.heir != nil:
+			v.keep(display[i+1:], gone)
+			m.ghosts = append(m.ghosts, v)
 			continue
 		case v.commands != nil: // it was gone already, and is built out of sight
 			if len(v.commands) > 0 {
@@ -782,7 +784,7 @@ func (v *mover) keep(display []layout.Command, gone map[*layout.Group]*mover) {
 		if c.Group == nil {
 			continue
 		}
-		if in := gone[c.Group]; in != nil && in.spec.everywhere && in.spec.transition.Out.Effect != nil {
+		if in := gone[c.Group]; in != nil && v.heir == nil && in.spec.everywhere && in.spec.transition.Out.Effect != nil {
 			in.within = true
 			v.inner = append(v.inner, in)
 			continue
@@ -859,7 +861,7 @@ func (r *runtime) drawGhosts(f *Frame, out *layout.Output) {
 	}
 	r.indexPaint(f.root, out)
 	if m.built == nil {
-		m.built, m.slots = make(map[string]*element), make(map[string]int)
+		m.built, m.slots = make(map[string]*element), make(map[rest]int)
 	}
 	index(m.built, f.root)
 	defer clear(m.built)
@@ -892,13 +894,20 @@ func index(all map[string]*element, e *element) {
 	}
 }
 
+// rest is the end of a list of siblings: its first id, and how many there are. Lists
+// that begin and end alike in one frame are the same.
+type rest struct {
+	first, last string
+	n           int
+}
+
 // slotBefore returns the display index of the first of some siblings that is painted,
-// or -1. The lists of siblings that went together have the same end: each id is looked
-// at once in a frame.
+// or -1. The lists of siblings that went together end alike: each end is looked at once
+// in a frame.
 func (m *movers) slotBefore(ids []string) int {
 	at, n := -1, 0
 	for ; n < len(ids); n++ {
-		if known, ok := m.slots[ids[n]]; ok {
+		if known, ok := m.slots[restOf(ids[n:])]; ok {
 			at = known
 			break
 		}
@@ -907,11 +916,13 @@ func (m *movers) slotBefore(ids []string) int {
 			break
 		}
 	}
-	for _, id := range ids[:n] {
-		m.slots[id] = at
+	for k := range n {
+		m.slots[restOf(ids[k:])] = at
 	}
 	return at
 }
+
+func restOf(ids []string) rest { return rest{ids[0], ids[len(ids)-1], len(ids)} }
 
 // ghostSlot returns where in the display list the picture of g goes, or -1.
 func (r *runtime) ghostSlot(g *mover, f *Frame, out *layout.Output) int {

@@ -830,3 +830,61 @@ func TestNothingIsKeptAtRest(t *testing.T) {
 		}
 	})
 }
+
+// A card and its picture both go on in a larger card: each is drawn once.
+func TestSharedInShared(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		card := func(key string, w float64) func(Node) {
+			return func(root Node) {
+				c := root.Stack(Key(key), Class("a"), Shared("card", even))
+				c.Rect(0, 0, w, 100)
+				c.Box(Key(key+"-picture"), Class("b"), Shared("picture", even)).Rect(10, 10, w/2, 20)
+			}
+		}
+		s.show(card("small", 100))
+		s.show(card("large", 300))
+		s.after(50 * time.Millisecond)
+		old := 0
+		for _, c := range s.r.output.Display {
+			if c.Op == "rect" && c.Color.B == 1 && c.Rect.W == 50 {
+				old++
+			}
+		}
+		require.Equal(t, 1, old)
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
+// Those that go at different times each stay under what came after them.
+func TestGoneAtDifferentTimes(t *testing.T) {
+	onStage(t, painted+`.over{background:lime}`, func(s *stage) {
+		view := func(a, b, over bool) func(Node) {
+			return func(root Node) {
+				if a {
+					fadeBox("a", 0)(root)
+				}
+				if b {
+					fadeBox("b", 0)(root)
+				}
+				root.Box(Key("unpainted")).Rect(0, 0, 50, 20)
+				if over {
+					root.Box(Key("over"), Class("over")).Rect(0, 0, 50, 20)
+				}
+			}
+		}
+		s.show(view(true, true, false))
+		s.show(view(false, true, false))
+		s.after(10 * time.Millisecond)
+		s.show(view(false, true, true))
+		s.show(view(false, false, true))
+		require.Len(t, s.r.motion.ghosts, 2)
+		order := ""
+		for _, c := range s.r.output.Display {
+			if c.Op == "rect" {
+				order += map[bool]string{true: "o", false: "g"}[c.Color.G > 0]
+			}
+		}
+		require.Contains(t, order, "go", "b is under what follows it")
+	})
+}
