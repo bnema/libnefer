@@ -10,6 +10,7 @@ import (
 	"bnema.dev/libnefer/gui/internal/css"
 	"bnema.dev/libnefer/gui/internal/edit"
 	"bnema.dev/libnefer/gui/internal/layout"
+	"bnema.dev/libnefer/gui/motion"
 )
 
 // Identity is a path of sibling-local keys or positional element identities.
@@ -142,11 +143,15 @@ type element struct {
 	hasFixedW, hasFixedH bool
 	motion               *motionSpec // of the options, when moves is set; reused
 	moves                bool
+	leaving              *motion.Phase // Leaving option
 	look                 *restyled     // storage of computed, when restyled is set; reused
 	own                  *css.Computed // that of the style sheet then
 	restyled             bool
 	ln                   layout.Node // reused by layoutTree; never read after layout.Layout returns
 }
+
+// Frame returns the frame that n was built in.
+func (n Node) Frame() *Frame { return n.frame }
 
 func (n Node) valid() bool {
 	return n.frame != nil && n.frame.active && n.generation == n.frame.generation && n.element != nil

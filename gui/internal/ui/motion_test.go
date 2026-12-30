@@ -218,6 +218,26 @@ func TestTransitionIsLocal(t *testing.T) {
 	})
 }
 
+func TestLeaving(t *testing.T) {
+	onStage(t, painted, func(s *stage) {
+		page := func(key string, by float64) func(Node) {
+			return func(root Node) {
+				holder := root.Stack(Key("pages"), Leaving(motion.Phase{Effect: motion.Fly(by, 0), Timing: even}))
+				holder.Rect(0, 0, 200, 100)
+				holder.Box(Key(key), Class("a"), Transition(motion.Both(motion.Fade(), even))).Rect(0, 0, 50, 20)
+			}
+		}
+		s.show(page("a", 10))
+		s.show(page("b", 100))
+		s.after(50 * time.Millisecond)
+		all := s.groups()
+		require.Len(t, all, 2)
+		require.InDelta(t, 50, all[0].Look.X+all[1].Look.X, 1e-6, "as the parent says now")
+		s.rest()
+		require.Empty(t, s.r.motion.ghosts)
+	})
+}
+
 func TestGlide(t *testing.T) {
 	onStage(t, painted, func(s *stage) {
 		at := func(x, y float64) func(Node) {

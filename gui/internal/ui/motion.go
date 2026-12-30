@@ -33,7 +33,8 @@ func (m *Motion) speed() float64 {
 	return 1
 }
 
-// MotionOption is the concrete type of Transition, Glide, Morph, Shared and Look.
+// MotionOption is the concrete type of Transition, Leaving, Glide, Morph, Shared and
+// Look.
 // It belongs to every option family. Exported only so the root facade can return
 // it.
 type MotionOption struct {
@@ -51,6 +52,7 @@ const (
 	motionMorph
 	motionShared
 	motionLook
+	motionLeaving
 )
 
 func (MotionOption) container(*element)   {}
@@ -62,9 +64,13 @@ func (MotionOption) heading(*element)     {}
 func (MotionOption) menu(*element)        {}
 func (MotionOption) item(*element)        {}
 
-// Transition, Glide, Morph, Shared and Look are documented in the root package.
+// Transition, Leaving, Glide, Morph, Shared and Look are documented in the root
+// package.
 func Transition(t motion.Transition) MotionOption {
 	return MotionOption{kind: motionTransition, transition: t}
+}
+func Leaving(p motion.Phase) MotionOption {
+	return MotionOption{kind: motionLeaving, transition: motion.Transition{Out: p}}
 }
 func Glide(t motion.Timing) MotionOption { return timed(motionGlide, "", t) }
 func Morph(t motion.Timing) MotionOption { return timed(motionMorph, "", t) }
@@ -92,6 +98,11 @@ type motionSpec struct {
 }
 
 func (o MotionOption) apply(e *element) {
+	if o.kind == motionLeaving { // it does not move itself
+		out := o.transition.Out
+		e.leaving = &out
+		return
+	}
 	s := e.motions()
 	switch o.kind {
 	case motionTransition:
@@ -411,7 +422,7 @@ func (r *runtime) animate(f *Frame, out *layout.Output) {
 		}
 	}
 	if len(m.missing) > 0 && !restyled {
-		r.leave(out.Tree)
+		r.leave(f.root, out.Tree)
 	}
 	for _, v := range m.fresh {
 		r.enter(v)
@@ -527,7 +538,7 @@ func (v *mover) heirOf(ghosts []*mover) bool {
 
 // leave keeps the pictures of what is not in the new frame, whose layout is tree,
 // in the order they were drawn in: those that hold others come first.
-func (r *runtime) leave(tree *layout.Result) {
+func (r *runtime) leave(root *element, tree *layout.Result) {
 	m := &r.motion
 	display := r.output.Display
 	for i := range display {
@@ -559,7 +570,7 @@ func (r *runtime) leave(tree *layout.Result) {
 				continue
 			}
 		}
-		if !r.goes(v, old, tree) {
+		if !r.goes(v, old, root, tree) {
 			continue
 		}
 		if g := m.holder(v); g != nil {
@@ -593,11 +604,8 @@ func (m *movers) holder(v *mover) *mover {
 }
 
 // goes reports whether an element that is not there any more goes away with a
-// transition, and notes where its picture stays.
-func (r *runtime) goes(v *mover, old *element, tree *layout.Result) bool {
-	if v.spec.transition.Out.Effect == nil {
-		return false
-	}
+// transition, and notes where its picture stays. root is the new frame.
+func (r *runtime) goes(v *mover, old, root *element, tree *layout.Result) bool {
 	there := func(e *element) bool { return r.motionIndex.find(tree, idKey(e.identity)) != nil }
 	p := around(old)
 	for p != nil && !there(p) {
@@ -607,6 +615,12 @@ func (r *runtime) goes(v *mover, old *element, tree *layout.Result) bool {
 		p = p.parent
 	}
 	if p == nil {
+		return false
+	}
+	if now := findPath(root, idKey(p.identity)); now != nil && now.leaving != nil && p == around(old) {
+		v.spec.transition.Out = *now.leaving
+	}
+	if v.spec.transition.Out.Effect == nil {
 		return false
 	}
 	v.parent, v.inParent, v.before = idKey(p.identity), p == old.parent, nil

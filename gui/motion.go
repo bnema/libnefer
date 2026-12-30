@@ -20,6 +20,11 @@ type motionOption = ui.MotionOption
 // with it. An element that is back while it still goes turns around.
 func Transition(t motion.Transition) motionOption { return ui.Transition(t) }
 
+// Leaving is how the animated children of a container that go away in this frame do
+// so, instead of the Out of their own Transition: for what is known only then, such
+// as the direction of a change of page.
+func Leaving(p motion.Phase) motionOption { return ui.Leaving(p) }
+
 // Glide moves an element to its new place in its parent, instead of jumping there.
 // Its new size shows at once.
 func Glide(t motion.Timing) motionOption { return ui.Glide(t) }

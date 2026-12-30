@@ -19,6 +19,7 @@ Give the element a `Key`. When it is not built any more, its last picture goes a
 | Option | What it animates |
 |---|---|
 | `Transition` | An element that comes or goes, unless its parent does too |
+| `Leaving` | On the parent: how its animated children go away in this frame |
 | `Glide`, `Morph` | A new place in the parent; `Morph` stretches to the new size too |
 | `Shared` | An element that takes over from another one with the same key |
 | `Look` | Nothing by itself: opacity, place, size, cut and blur that you give |
