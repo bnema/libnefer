@@ -176,7 +176,8 @@ const (
 type movers struct {
 	config  Motion
 	all     map[string]*mover
-	ghosts  []*mover // that are gone, as long as they are seen
+	styles  map[string]*styleMotion // of the elements with a CSS transition
+	ghosts  []*mover                // that are gone, as long as they are seen
 	clock   time.Time
 	last    time.Time // real time of clock
 	active  bool      // some mover was moving in the last frame

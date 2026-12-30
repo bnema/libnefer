@@ -17,13 +17,14 @@ type Shadow struct {
 	Color              Color
 }
 type Value struct {
-	Length   Length
-	Color    Color
-	Color2   Color // scrollbar-color track
-	Number   float64
-	Keyword  string
-	Families []string
-	Shadows  []Shadow
+	Length      Length
+	Color       Color
+	Color2      Color // scrollbar-color track
+	Number      float64
+	Keyword     string
+	Families    []string
+	Shadows     []Shadow
+	Transitions []Transition
 }
 
 func finite(s string) (float64, bool) {
@@ -387,7 +388,7 @@ func initial(name string) string {
 		return "1"
 	case "background-color":
 		return "transparent"
-	case "box-shadow":
+	case "box-shadow", "transition":
 		return "none"
 	case "width", "height", "min-width", "min-height", "max-width", "max-height", "flex-basis", "align-self", "cursor":
 		return "auto"
@@ -448,6 +449,10 @@ func parseValue(name, s string, current Color, font, root float64) (Value, bool)
 		return out, ok
 	}
 	switch name {
+	case "transition":
+		var ok bool
+		out.Transitions, ok = parseTransitions(s)
+		return out, ok
 	case "opacity", "flex-grow", "flex-shrink":
 		v, ok := finite(s)
 		if !ok || v < 0 || name == "opacity" && v > 1 {

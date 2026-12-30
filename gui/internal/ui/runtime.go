@@ -311,6 +311,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	// overwriting that newer input with this frame's snapshot.
 	if f.root != nil {
 		f.refresh(f.root)
+		r.motion.dropStyles(gen)
 		drag := r.state.barDrag
 		undo := r.commitVirtualScrolls(f.virtuals)
 		input := r.layoutTree(f.root)

@@ -142,6 +142,9 @@ type element struct {
 	hasFixedW, hasFixedH bool
 	motion               *motionSpec // of the options, when moves is set; reused
 	moves                bool
+	look                 *restyled     // storage of computed, when restyled is set; reused
+	own                  *css.Computed // that of the style sheet then
+	restyled             bool
 	ln                   layout.Node // reused by layoutTree; never read after layout.Layout returns
 }
 
@@ -207,6 +210,7 @@ func (f *Frame) compute(e *element) {
 // links, which only serve identity reuse while building.
 func (f *Frame) refresh(e *element) {
 	f.compute(e)
+	f.transition(e)
 	if len(e.spans) > 0 {
 		f.resolveSpans(e)
 	}
