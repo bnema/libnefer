@@ -72,6 +72,27 @@ vec3 videoColor(vec2 uv) {
     y = 1.164384 * (y - 16.0 / 255.0);
     return clamp(vec3(y + 1.792741 * cr, y - .213249 * cb - .532909 * cr, y + 2.112402 * cb), 0.0, 1.0);
 }
+
+// Premultiplied color of the picture of a group at a pixel, which stays in the
+// part that was drawn.
+vec4 groupColor(vec2 at) {
+    return texture(imageTexture, clamp(at, fragSideTop.xy + .5, fragSideTop.zw - .5) / vec2(textureSize(imageTexture, 0)));
+}
+
+// The same, blurred in one direction by a Gaussian of that radius.
+vec4 groupBlur(vec2 at, vec2 direction, float radius) {
+    float gap = max(1.0, radius * 3.0 / 24.0);
+    int count = int(ceil(radius * 3.0 / gap));
+    vec4 sum = groupColor(at);
+    float total = 1.0;
+    for (int i = 1; i <= count; i++) {
+        float d = float(i) * gap;
+        float weight = exp(-.5 * d * d / (radius * radius));
+        sum += weight * (groupColor(at + d * direction) + groupColor(at - d * direction));
+        total += 2.0 * weight;
+    }
+    return sum / total;
+}
 #endif
 
 #ifdef OVERLAY
@@ -100,6 +121,11 @@ void main() {
         vec4 texel = texture(imageTexture, fragAtlas.xy);
         float alpha = texel.a * fragColor.a * coverage;
         outColor = vec4(texel.rgb * alpha, alpha);
+        return;
+    }
+    if (fragKind > 7.5) {
+        vec4 texel = fragShadow.z > 0.0 ? groupBlur(fragAtlas.xy, fragShadow.xy, fragShadow.z) : groupColor(fragAtlas.xy);
+        outColor = texel * fragColor.a * cover(roundedDistance(p, fragShape, vec4(0.0)));
         return;
     }
     if (fragKind > 6.5) {

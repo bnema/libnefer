@@ -13,7 +13,8 @@ const AtlasPages = 4
 // Instance is a physical-pixel list quad. Color is straight sRGB; the shader
 // premultiplies it. Clip uses x/y/width/height, radii are TL/TR/BR/BL.
 // KindLayer.x = 6 samples set 1 binding 0 as a 2D image texture, and 7 as the
-// planes of a video.
+// planes of a video. 8 is the picture of a group, premultiplied: UV and Sides[0]
+// are then in pixels, and Shadow holds the direction and the radius of a blur.
 type Instance struct {
 	Bounds [4]float32
 	Color  [4]float32
@@ -41,7 +42,22 @@ type Batch struct {
 	First, Count uint32
 	Source       image.Image
 	Texture      *ImageTexture
+	Pass         Pass
+	Area         [4]int32 // x, y, width, height that PassBegin and PassBlur draw in
 }
+
+// Open reports whether other quads can join the batch.
+func (b *Batch) Open() bool { return b.Source == nil && b.Pass == PassDraw }
+
+// Pass is what a batch does to the picture that is drawn in. Groups nest.
+type Pass uint8
+
+const (
+	PassDraw  Pass = iota // draws in the current one
+	PassBegin             // begins the picture of a group, without instances
+	PassBlur              // blurs it one way, just before PassEnd
+	PassEnd               // draws it in the one around
+)
 
 // ImageTexture owns a GPU image and the descriptor slot assigned by the cache.
 // Its lifetime is gated by the last frame fence that sampled it.

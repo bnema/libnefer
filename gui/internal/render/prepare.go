@@ -13,6 +13,7 @@ import (
 	"bnema.dev/libnefer/gui/internal/layout"
 	"bnema.dev/libnefer/gui/internal/presentation/vkdevice"
 	"bnema.dev/libnefer/gui/internal/text"
+	"bnema.dev/libnefer/gui/motion"
 	"github.com/go-text/typesetting/font"
 )
 
@@ -35,8 +36,11 @@ type Quad struct {
 	Shadow [4]float64
 	Inset  bool
 	// Cells holds the ready instances of a "cells" quad, which uses no other
-	// field.
+	// field but Rect and Clip, their bounds.
 	Cells *[]vkdevice.Instance
+	// From is the part of the window that a group is drawn in, before its look
+	// moves it to Rect.
+	From layout.Rect
 }
 
 type Frame struct {
@@ -159,13 +163,18 @@ func (p *Preparer) textGlyph(face *text.Face, key text.Key) (text.Placement, err
 // its page as used. Invalid commands are left for PrepareInto to report.
 func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip layout.Rect) error {
 	var stackBuf [8]layout.Rect
-	stack := stackBuf[:0]
+	stack, window := stackBuf[:0], clip
 	for _, cmd := range commands {
 		switch cmd.Op {
 		case "clip-push":
 			stack = append(stack, clip)
 			clip = intersect(clip, physical(cmd.Rect, scale))
-		case "clip-pop":
+		case "group-push":
+			stack = append(stack, clip)
+			if cmd.Group != nil && cmd.Group.Look != motion.Still {
+				clip = window
+			}
+		case "clip-pop", "group-pop":
 			if len(stack) > 0 {
 				clip, stack = stack[len(stack)-1], stack[:len(stack)-1]
 			}
@@ -273,7 +282,9 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 	frame := Frame{Quads: quads[:0]}
 	clip := layout.Rect{W: float64(width), H: float64(height)}
 	var stackBuf [8]layout.Rect // nested clips beyond this depth grow on the heap
-	stack := stackBuf[:0]
+	stack, window := stackBuf[:0], clip
+	var groupBuf [4]openGroup
+	groups := groupBuf[:0]
 	// Once every page exists a grid may evict glyphs that text is about to
 	// use: text then takes its room before any grid does.
 	full := p.Atlas.PagesUsed() == p.Atlas.MaxPages
@@ -294,6 +305,26 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 			}
 			clip = stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
+			continue
+		case "group-push":
+			if cmd.Group == nil {
+				return Frame{}, fmt.Errorf("render: group %q has no look", cmd.ID)
+			}
+			g := openGroup{group: cmd.Group, first: len(frame.Quads), clip: clip, clips: len(stack)}
+			if !g.still() {
+				// The clip is for the place that the look gives it.
+				clip = window
+				frame.Quads = append(frame.Quads, Quad{Op: "group-push"})
+			}
+			groups = append(groups, g)
+			continue
+		case "group-pop":
+			if len(groups) == 0 || groups[len(groups)-1].clips != len(stack) {
+				return Frame{}, fmt.Errorf("render: unbalanced group-pop")
+			}
+			g := groups[len(groups)-1]
+			groups, clip = groups[:len(groups)-1], g.clip
+			frame.Quads = g.close(frame.Quads, window, scale)
 			continue
 		case "text", "preedit-text":
 			blend := p.blend(cmd.Color)
@@ -392,6 +423,9 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 	}
 	if len(stack) > 0 {
 		return Frame{}, fmt.Errorf("render: unbalanced clip-push")
+	}
+	if len(groups) > 0 {
+		return Frame{}, fmt.Errorf("render: unbalanced group-push")
 	}
 	if p.owed {
 		// The previous frame's uploads may never have reached the GPU. Full pages

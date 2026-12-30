@@ -289,19 +289,24 @@ func (cp *imageCopy) regions() (r [3]vulkan.BufferImageCopy, n uint32) {
 }
 
 func (c *imageCache) create(source image.Image, slot int) (_ *gpuImage, err error) {
-	d := c.device
-	t := &gpuImage{Texture: ImageTexture{Set: c.sets[slot]}}
-	defer func() {
-		if err != nil {
-			c.destroy(t)
-		}
-	}()
 	width, height, _ := textureSize(source)
 	format := vulkan.Format(vulkan.FormatR8g8b8a8Unorm)
 	if _, ok := source.(*vi.Video); ok {
 		format = vulkan.FormatR8Unorm
 	}
-	ci := vulkan.ImageCreateInfo{SType: vulkan.StructureTypeImageCreateInfo, ImageType: vulkan.ImageType2d, Format: format, Extent: vulkan.Extent3D{Width: uint32(width), Height: uint32(height), Depth: 1}, MipLevels: 1, ArrayLayers: 1, Samples: vulkan.SampleCount1Bit, Tiling: vulkan.ImageTilingOptimal, Usage: vulkan.ImageUsageSampledBit | vulkan.ImageUsageTransferDstBit, SharingMode: vulkan.SharingModeExclusive, InitialLayout: vulkan.ImageLayoutUndefined}
+	return c.texture(width, height, format, vulkan.ImageUsageSampledBit|vulkan.ImageUsageTransferDstBit, c.sets[slot])
+}
+
+// texture creates an image in the memory of the GPU, which set samples.
+func (c *imageCache) texture(width, height int, format vulkan.Format, usage vulkan.ImageUsageFlags, set vulkan.DescriptorSet) (_ *gpuImage, err error) {
+	d := c.device
+	t := &gpuImage{Texture: ImageTexture{Set: set}}
+	defer func() {
+		if err != nil {
+			c.destroy(t)
+		}
+	}()
+	ci := vulkan.ImageCreateInfo{SType: vulkan.StructureTypeImageCreateInfo, ImageType: vulkan.ImageType2d, Format: format, Extent: vulkan.Extent3D{Width: uint32(width), Height: uint32(height), Depth: 1}, MipLevels: 1, ArrayLayers: 1, Samples: vulkan.SampleCount1Bit, Tiling: vulkan.ImageTilingOptimal, Usage: usage, SharingMode: vulkan.SharingModeExclusive, InitialLayout: vulkan.ImageLayoutUndefined}
 	if err = vulkan.Check(d.Dispatch.CreateImage(d.Logical, &ci, nil, &t.Image)); err != nil {
 		return nil, err
 	}

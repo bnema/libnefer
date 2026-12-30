@@ -130,12 +130,12 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	cache.evictions, cache.frame = p.Atlas.Evictions(), p.frame
 	for y := range cache.rows {
 		if back := &cache.rows[y].back; len(*back) > 0 {
-			quads = append(quads, Quad{Op: "cells", Cells: back})
+			quads = append(quads, Quad{Op: "cells", Cells: back, Rect: clip, Clip: clip})
 		}
 	}
 	for y := range cache.rows {
 		if front := &cache.rows[y].front; len(*front) > 0 {
-			quads = append(quads, Quad{Op: "cells", Cells: front})
+			quads = append(quads, Quad{Op: "cells", Cells: front, Rect: clip, Clip: clip})
 		}
 	}
 	return cellCursor(quads, g, &place, m, line, scale), nil

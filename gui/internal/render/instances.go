@@ -68,7 +68,7 @@ func (b *ListBuffer) Release() {
 // drawn reports whether the operation draws an instance.
 func drawn(op string) bool {
 	switch op {
-	case "rect", "selection", "caret", "preedit-underline", "preedit-caret", "glyph", "border", "outline", "shadow", "image", "cells":
+	case "rect", "selection", "caret", "preedit-underline", "preedit-caret", "glyph", "border", "outline", "shadow", "image", "cells", "group-push", "group-pop":
 		return true
 	}
 	return false
@@ -87,12 +87,19 @@ func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch,
 		if !drawn(op) {
 			continue
 		}
-		if op == "cells" {
+		blurred := op == "group-pop" && frame.Quads[i].Shadow[2] > 0
+		switch {
+		case op == "cells":
 			drawCount += len(*frame.Quads[i].Cells)
-		} else {
+		case blurred:
+			drawCount += 2
+		case op != "group-push":
 			drawCount++
 		}
-		if op == "image" {
+		if blurred {
+			batchCount++
+		}
+		if op == "image" || op == "group-push" || op == "group-pop" {
 			batchCount++
 			open = false
 		} else if !open {
@@ -119,8 +126,16 @@ func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch,
 			stats.Skipped[q.Op]++
 			continue
 		}
+		switch q.Op {
+		case "group-push":
+			batches = append(batches, vkdevice.Batch{Pass: vkdevice.PassBegin, Area: area(q.From)})
+			continue
+		case "group-pop":
+			out, batches = appendGroupEnd(out, batches, q)
+			continue
+		}
 		if q.Op == "cells" {
-			if len(batches) == 0 || batches[len(batches)-1].Source != nil {
+			if len(batches) == 0 || !batches[len(batches)-1].Open() {
 				batches = append(batches, vkdevice.Batch{First: uint32(len(out))})
 			}
 			batches[len(batches)-1].Count += uint32(len(*q.Cells))
@@ -129,7 +144,7 @@ func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch,
 		}
 		if q.Op == "image" {
 			batches = append(batches, vkdevice.Batch{First: uint32(len(out)), Count: 1, Source: q.Image})
-		} else if len(batches) == 0 || batches[len(batches)-1].Source != nil {
+		} else if len(batches) == 0 || !batches[len(batches)-1].Open() {
 			batches = append(batches, vkdevice.Batch{First: uint32(len(out)), Count: 1})
 		} else {
 			batches[len(batches)-1].Count++

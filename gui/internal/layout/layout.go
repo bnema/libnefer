@@ -11,6 +11,7 @@ import (
 
 	"bnema.dev/libnefer/gui/internal/css"
 	"bnema.dev/libnefer/gui/internal/text"
+	"bnema.dev/libnefer/gui/motion"
 	"github.com/go-text/typesetting/di"
 )
 
@@ -335,6 +336,14 @@ type Command struct {
 	Runs    []Run       `json:",omitempty"`
 	Image   image.Image `json:"-"`
 	Cells   *CellPaint  `json:"-"`
+	Group   *Group      `json:"-"` // of a group-push
+}
+
+// Group is what is drawn between a group-push and its group-pop: as one picture,
+// with a look of its own. It is read when the frame is drawn.
+type Group struct {
+	Look motion.Look
+	Box  Rect // what the look refers to
 }
 type Run struct {
 	Start, End    int

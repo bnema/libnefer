@@ -51,6 +51,7 @@ func (t *listTarget) Draw(display []layout.Command, scale float64, out *session.
 			return false, errors.New("gui: draw list: images are not supported")
 		}
 	}
+	instances = render.Flatten(instances, batches)
 	clear(t.uploads) // the pixels of the last frame
 	t.uploads = t.uploads[:0]
 	for _, u := range frame.Uploads {

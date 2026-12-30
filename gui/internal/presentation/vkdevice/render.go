@@ -35,6 +35,7 @@ type Frame struct {
 	// signaled again after the frame's fence completes.
 	signalExported bool
 	scratch        frameScratch
+	painter        painter
 }
 
 // frameScratch holds the Vulkan info structs and out-parameters of one
@@ -86,6 +87,10 @@ func (d *Device) NewFrame(img *Image) (_ *Frame, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if d.frames == nil {
+		d.frames = make(map[*Frame]struct{})
+	}
+	d.frames[f] = struct{}{}
 	return f, nil
 }
 
@@ -162,6 +167,9 @@ func (f *Frame) record(img *Image, pipe *Pipeline, width, height int32, initial,
 	// Checked before recording starts: a refusal leaves nothing recording.
 	if len(instances) > 0 {
 		for _, batch := range batches {
+			if batch.Pass == PassBegin {
+				continue
+			}
 			if batch.Count == 0 || uint64(batch.First)+uint64(batch.Count) > uint64(len(instances)) {
 				return fmt.Errorf("invalid list batch range")
 			}
@@ -169,6 +177,9 @@ func (f *Frame) record(img *Image, pipe *Pipeline, width, height int32, initial,
 				return fmt.Errorf("image batch has no GPU texture")
 			}
 		}
+	}
+	if err = pipe.needGroups(width, height, batches); err != nil {
+		return err
 	}
 	sc := &f.scratch
 	sc.begin = vulkan.CommandBufferBeginInfo{SType: vulkan.StructureTypeCommandBufferBeginInfo, Flags: vulkan.CommandBufferUsageOneTimeSubmitBit}
@@ -200,11 +211,9 @@ func (f *Frame) record(img *Image, pipe *Pipeline, width, height int32, initial,
 	*barrier = vulkan.ImageMemoryBarrier2{SType: vulkan.StructureTypeImageMemoryBarrier2, SrcStageMask: vulkan.PipelineStage2None, DstStageMask: vulkan.PipelineStage2ColorAttachmentOutputBit, DstAccessMask: vulkan.Access2ColorAttachmentWriteBit, OldLayout: old, NewLayout: vulkan.ImageLayoutColorAttachmentOptimal, SrcQueueFamilyIndex: ^uint32(0), DstQueueFamilyIndex: ^uint32(0), Image: img.Image, SubresourceRange: rangeInfo}
 	*dependency = vulkan.DependencyInfo{SType: vulkan.StructureTypeDependencyInfo, ImageMemoryBarrierCount: 1, ImageMemoryBarriers: barrier}
 	d.CmdPipelineBarrier2(f.Commands, dependency)
-	clear := vulkan.ClearValue{}
-	sc.attachment = vulkan.RenderingAttachmentInfo{SType: vulkan.StructureTypeRenderingAttachmentInfo, ImageView: f.View, ImageLayout: vulkan.ImageLayoutColorAttachmentOptimal, LoadOp: vulkan.AttachmentLoadOpClear, StoreOp: vulkan.AttachmentStoreOpStore, ClearValue: clear}
-	area := vulkan.Rect2D{Extent: vulkan.Extent2D{Width: uint32(width), Height: uint32(height)}}
-	sc.rendering = vulkan.RenderingInfo{SType: vulkan.StructureTypeRenderingInfo, RenderArea: area, LayerCount: 1, ColorAttachmentCount: 1, ColorAttachments: &sc.attachment}
-	d.CmdBeginRendering(f.Commands, &sc.rendering)
+	paint := &f.painter
+	*paint = painter{f: f, pipe: pipe, img: img.Image, area: rect2D([4]int32{2: width, 3: height}), open: paint.open[:0]}
+	paint.begin(f.View, paint.area, true)
 	d.CmdBindPipeline(f.Commands, vulkan.PipelineBindPointGraphics, pipe.Handle)
 	// The fragment shader statically references both descriptor sets even
 	// for non-image draws. Bind a valid initialized image set before any
@@ -216,14 +225,14 @@ func (f *Frame) record(img *Image, pipe *Pipeline, width, height int32, initial,
 	if len(instances) > 0 {
 		sc.offset = 0
 		d.CmdBindVertexBuffers(f.Commands, 0, 1, &f.instances.Buffer, &sc.offset)
-		for _, batch := range batches {
-			if batch.Source != nil {
-				d.CmdBindDescriptorSets(f.Commands, vulkan.PipelineBindPointGraphics, pipe.Layout, 1, 1, &batch.Texture.Set, 0, nil)
-			}
-			d.CmdDraw(f.Commands, 6, batch.Count, 0, batch.First)
+		for i := range batches {
+			paint.paint(&batches[i])
 		}
 	}
-	d.CmdEndRendering(f.Commands)
+	paint.end()
+	// The groups used the same scratch.
+	*barrier = vulkan.ImageMemoryBarrier2{SType: vulkan.StructureTypeImageMemoryBarrier2, SrcQueueFamilyIndex: ^uint32(0), DstQueueFamilyIndex: ^uint32(0), Image: img.Image, SubresourceRange: rangeInfo}
+	*dependency = vulkan.DependencyInfo{SType: vulkan.StructureTypeDependencyInfo, ImageMemoryBarrierCount: 1, ImageMemoryBarriers: barrier}
 	if capture && f.Readback != nil {
 		barrier.SrcStageMask = vulkan.PipelineStage2ColorAttachmentOutputBit
 		barrier.SrcAccessMask = vulkan.Access2ColorAttachmentWriteBit
@@ -321,6 +330,7 @@ func (f *Frame) Close() {
 		return
 	}
 	_ = f.Wait()
+	delete(f.device.frames, f)
 	d := f.device.Dispatch
 	if f.Signal != nil {
 		f.Signal.Close()

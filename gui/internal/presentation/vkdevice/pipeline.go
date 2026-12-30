@@ -15,6 +15,7 @@ type Pipeline struct {
 	device *Device
 	Handle vulkan.Pipeline
 	Layout vulkan.PipelineLayout
+	groups groupImages
 }
 
 // NewListPipeline creates an instanced, premultiplied-alpha quad pipeline. It
@@ -114,6 +115,7 @@ func (p *Pipeline) Close() {
 	if p == nil || p.device == nil {
 		return
 	}
+	p.closeGroups()
 	if p.Handle != 0 {
 		p.device.Dispatch.DestroyPipeline(p.device.Logical, p.Handle, nil)
 		p.Handle = 0
