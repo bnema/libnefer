@@ -25,7 +25,7 @@ func (d *TextDrag) Track(rows Rows, src TextSource) {
 			d.unit = TextUnit(min(clicks, 3) - 1) // known before pos
 			d.Press(src, d.pos(hit), clicks)
 		}
-	case ev.Dragging() && ok:
+	case (ev.Dragging() || ev.DragEnded()) && ok: // the last motion can come with the release
 		d.Move(src, d.pos(hit))
 	}
 	switch {
