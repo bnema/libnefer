@@ -132,7 +132,7 @@ func interactive(e *element) *element {
 
 // pressHover is the identity of the pressable owning a hit element, or nil.
 func pressHover(hit *element) *identity {
-	if t := interactive(hit); t != nil && pressLike(t.typ) {
+	if t := interactive(hit); t != nil && takesPress(t) {
 		return t.identity
 	}
 	return nil

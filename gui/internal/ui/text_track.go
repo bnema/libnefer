@@ -15,11 +15,12 @@ func (d *TextDrag) Track(rows Rows, src TextSource) {
 		return
 	}
 	x, y := ev.Pointer()
+	moved := ev.Dragging() || ev.DragEnded() // the last motion can come with the release
 	if ev.Pressed() {
 		d.Release() // of a gesture whose release was lost
 		px, py := x, y
 		if ev.Released() {
-			px, py = ev.Origin() // the whole gesture came in one frame
+			px, py = ev.Origin() // another edge came in the same frame
 		}
 		hit, ok := rows.textRow(px, py)
 		if !ok {
@@ -32,12 +33,12 @@ func (d *TextDrag) Track(rows Rows, src TextSource) {
 		} else {
 			d.Press(src, d.pos(hit, unitOfClicks(clicks)), clicks)
 		}
-		if ev.Dragging() {
-			x, y = rows.box.frame.state.x, rows.box.frame.state.y // it moved since
+		if ev.Held() { // a release in this frame ended the gesture before
+			moved = ev.Dragging()
+			x, y = rows.box.frame.state.x, rows.box.frame.state.y
 		}
 	}
-	// The last motion can come with the release.
-	if ev.Dragging() || ev.DragEnded() {
+	if moved {
 		if hit, ok := rows.textRow(x, y); ok {
 			d.Move(src, d.pos(hit, d.unit))
 		}

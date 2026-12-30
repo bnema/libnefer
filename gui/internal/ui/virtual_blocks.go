@@ -11,8 +11,8 @@ import (
 )
 
 // Block is content of its own height that a VirtualList shows after one of its
-// rows. It is not a row: row indexes, selection, Press and TextAt rows ignore
-// it, unless Text is set.
+// rows. It is not a row: row indexes and selection ignore it, and so do Press
+// and TextAt unless Text is set.
 type Block struct {
 	After    int     // the row it follows; -1 is before the first row
 	Key      string  // unique in the list: identifies its state and measured height

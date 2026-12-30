@@ -222,6 +222,24 @@ func TestTrackTakesAWholeGestureInOneFrame(t *testing.T) {
 	})
 }
 
+func TestTrackStartsAfreshAfterAReleaseInTheSameFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProse(t, 5)
+		x, y := p.start(t, "0")
+		x2, y2 := p.start(t, "2")
+		p.pointer("motion", x, y)
+		p.pointer("press", x, y)
+		p.pointer("motion", x2+300, y2)
+		time.Sleep(time.Second)
+		p.place("release", x2+300, y2)
+		p.place("motion", x, y)
+		p.place("press", x, y)
+		p.build()
+		assert.True(t, p.drag.Empty(), "%q", p.selected())
+		assert.True(t, p.drag.Active())
+	})
+}
+
 func TestTrackDropsASelectionOnRowsThatGo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := newProse(t, 8)
@@ -234,12 +252,13 @@ func TestTrackDropsASelectionOnRowsThatGo(t *testing.T) {
 		require.False(t, p.drag.Empty())
 
 		// The press is read on the rows of the last frame, which had more.
+		time.Sleep(time.Second)
 		p.texts, p.blocks = p.texts[:2], p.blocks[:2]
-		p.pointer("motion", x4, y4)
-		p.pointer("press", x4, y4)
-		p.pointer("release", x4, y4)
-		p.settle()
+		p.place("motion", x4, y4)
+		p.place("press", x4, y4)
+		p.build()
 		assert.True(t, p.drag.Empty())
+		assert.False(t, p.drag.Active())
 	})
 }
 

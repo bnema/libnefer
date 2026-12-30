@@ -1263,6 +1263,8 @@ func rowList(target *element) *element {
 		switch p.typ {
 		case "vlrow":
 			row = true
+		case "tablebody", "list", "tree": // they own what is in them
+			return nil
 		case "virtuallist":
 			if row {
 				return p
